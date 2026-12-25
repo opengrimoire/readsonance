@@ -79,8 +79,9 @@ impl From<ModelError> for Obstacle {
 impl Queue {
     /// Reads the list again. A track in work continues if it is still there.
     pub(crate) async fn load(&mut self, library: &Library) -> Result<(), AnalysisError> {
-        let files = library.unheard_files().await?;
+        // A scan can add tracks between the two. In this order, they never look finished.
         let count = library.music_count().await?;
+        let files = library.unheard_files().await?;
         let waiting: HashSet<i64> = files.iter().map(|file| file.file).collect();
         self.files = files;
         self.tracks = count.tracks;
