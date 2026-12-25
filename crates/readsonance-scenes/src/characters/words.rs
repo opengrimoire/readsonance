@@ -60,6 +60,13 @@ const PERSON_VERBS: &str = "\
     iba corrió sentó levantó tomó dio vio oyó habló hablaba comenzó empezó quiso quería creyó \
     creía estaba quedó hizo cogió llegó acercó bajó subió se";
 
+/// Verbs of the list above that say who speaks.
+const SPEECH_VERBS: &str = "\
+    said says asked asks replied answered cried exclaimed whispered shouted murmured muttered \
+    returned added continued remarked observed inquired enquired declared \
+    dijo dice decía preguntó preguntaba respondió respondía contestó contestaba replicó exclamó \
+    gritó murmuró añadió repuso repitió continuó prosiguió interrumpió observó";
+
 /// Words before the name of a place.
 const PLACE_WORDS: &str = "in into at near through within around across towards outside inside \
     reached via en hacia desde";
@@ -114,6 +121,7 @@ static TITLE_OF: LazyLock<HashMap<&str, Title>> = LazyLock::new(|| {
 struct Meaning {
     is_abbreviation: bool,
     is_person_verb: bool,
+    is_speech_verb: bool,
     is_before_place: bool,
     is_particle: bool,
     is_article: bool,
@@ -130,6 +138,7 @@ static MEANING_OF: LazyLock<HashMap<&str, Meaning>> = LazyLock::new(|| {
     };
     mark(ABBREVIATIONS, |word| word.is_abbreviation = true);
     mark(PERSON_VERBS, |word| word.is_person_verb = true);
+    mark(SPEECH_VERBS, |word| word.is_speech_verb = true);
     mark(PLACE_WORDS, |word| word.is_before_place = true);
     mark(PARTICLES, |word| word.is_particle = true);
     mark(ARTICLES, |word| word.is_article = true);
@@ -153,6 +162,10 @@ pub(super) fn is_abbreviation(word: &str) -> bool {
 
 pub(super) fn is_person_verb(key: &str) -> bool {
     meaning(key).is_person_verb
+}
+
+pub(super) fn is_speech_verb(key: &str) -> bool {
+    meaning(key).is_speech_verb
 }
 
 pub(super) fn is_before_place(key: &str) -> bool {

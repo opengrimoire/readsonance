@@ -6,7 +6,7 @@ use readsonance_book::Book;
 
 use super::tokens::{Case, Gap, Token, tokens};
 use super::words::{self, Title};
-use super::{Mention, story};
+use super::{Mention, Role, Spelling, story};
 
 /// A word can be a name when it has a capital letter inside sentences at least once for this many
 /// times that it is written in small letters.
@@ -35,8 +35,8 @@ pub(super) struct Name {
 /// What the book says around a form of a name.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Form {
-    /// Each way to write it, with its title, and how often it occurs.
-    pub(super) written: HashMap<String, u32>,
+    /// Each way to write it, with its title.
+    pub(super) spellings: HashMap<String, Spelling>,
     pub(super) mentions: Vec<Mention>,
     /// Times that it has a title or does what only a person does.
     pub(super) as_person: u32,
@@ -137,29 +137,41 @@ fn read(
     }
 
     let form = found.entry(Name { title, words }).or_default();
-    form.mentions.push(Mention {
-        section,
-        offset: tokens[start].start,
-    });
-    let written = written(text, &tokens[index], &tokens[last]);
-    *form.written.entry(written).or_default() += 1;
 
     let previous = index.checked_sub(1).map(|index| &tokens[index]);
     let next = tokens.get(last + 1);
-    let is_verb = |token: Option<&Token>| {
-        token.is_some_and(|token| {
-            token.case == Case::Other && words::is_person_verb(&token.text.to_lowercase())
-        })
-    };
     let is_near = |gap: Gap| gap != Gap::Sentence;
+    let has_verb = |is_verb: fn(&str) -> bool| {
+        let is_verb =
+            |token: &Token| token.case == Case::Other && is_verb(&token.text.to_lowercase());
+        (is_near(tokens[index].before) && previous.is_some_and(is_verb))
+            || next.is_some_and(|next| next.before == Gap::Space && is_verb(next))
+    };
     // Somebody speaks to a person, as in "Come here, Jim."
     let is_called =
         tokens[index].before != Gap::Space && next.is_none_or(|next| next.before != Gap::Space);
-    let is_person = title.is_some()
-        || is_called
-        || (is_near(tokens[index].before) && is_verb(previous))
-        || (next.is_some_and(|next| next.before == Gap::Space) && is_verb(next));
+    let is_person = title.is_some() || is_called || has_verb(words::is_person_verb);
     form.as_person += u32::from(is_person);
+    let mention = Mention {
+        section,
+        offset: tokens[start].start,
+        role: if tokens[index].is_said {
+            Role::Named
+        } else if has_verb(words::is_speech_verb) {
+            Role::Speaks
+        } else {
+            Role::Present
+        },
+    };
+    form.mentions.push(mention);
+    let written = written(text, &tokens[index], &tokens[last]);
+    let spelling = form.spellings.entry(written);
+    let new = |text: &String| Spelling {
+        text: text.clone(),
+        count: 0,
+        first: mention,
+    };
+    spelling.or_insert_with_key(new).count += 1;
     if let Some(previous) = previous
         && tokens[index].before == Gap::Space
     {

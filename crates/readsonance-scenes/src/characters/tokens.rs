@@ -36,6 +36,8 @@ pub(super) struct Token<'a> {
     pub(super) case: Case,
     /// It has the possessive ending of English, so the next word is not part of its name.
     pub(super) is_possessive: bool,
+    /// Somebody of the story says it, and not the narrator.
+    pub(super) is_said: bool,
 }
 
 /// The words of a paragraph.
@@ -43,6 +45,7 @@ pub(super) fn tokens(paragraph: &Paragraph) -> Vec<Token<'_>> {
     let text = paragraph.text.as_str();
     let mut found: Vec<Token> = Vec::new();
     let mut gap = Gap::Sentence;
+    let mut speech = Speech::of(text);
     let mut offset = paragraph.start;
     // The place in bytes and the offset where the open word starts.
     let mut open: Option<(usize, u32)> = None;
@@ -56,9 +59,10 @@ pub(super) fn tokens(paragraph: &Paragraph) -> Vec<Token<'_>> {
             open.get_or_insert((place, offset));
         } else {
             if let Some((from, start)) = open.take() {
-                found.push(token(&text[from..place], start, gap));
+                found.push(token(&text[from..place], start, gap, speech.is_open()));
                 gap = Gap::Space;
             }
+            speech.read(character);
             let is_short = character == '.'
                 && next == Some(' ')
                 && found.last().is_some_and(|last| is_abbreviation(last.text));
@@ -71,12 +75,57 @@ pub(super) fn tokens(paragraph: &Paragraph) -> Vec<Token<'_>> {
         }
     }
     if let Some((from, start)) = open {
-        found.push(token(&text[from..], start, gap));
+        found.push(token(&text[from..], start, gap, speech.is_open()));
     }
     found
 }
 
-fn token(text: &str, start: u32, before: Gap) -> Token<'_> {
+/// Whether the narrator or somebody of the story has the word, in one paragraph.
+struct Speech {
+    /// The mark that ends the open quotation.
+    closes: Option<char>,
+    /// The paragraph starts with a dash, as Spanish books write what somebody says. Then each dash
+    /// changes between the speaker and the narrator.
+    has_dashes: bool,
+    is_after_dash: bool,
+}
+
+impl Speech {
+    fn of(text: &str) -> Self {
+        Self {
+            closes: None,
+            has_dashes: text.trim_start().starts_with(is_dash),
+            is_after_dash: false,
+        }
+    }
+
+    fn is_open(&self) -> bool {
+        self.closes.is_some() || self.is_after_dash
+    }
+
+    fn read(&mut self, character: char) {
+        if self.closes == Some(character) {
+            self.closes = None;
+        } else if self.closes.is_none() {
+            self.closes = match character {
+                '“' => Some('”'),
+                '«' => Some('»'),
+                '‘' => Some('’'),
+                '"' => Some('"'),
+                _ => None,
+            };
+        }
+        if self.has_dashes && is_dash(character) {
+            self.is_after_dash = !self.is_after_dash;
+        }
+    }
+}
+
+fn is_dash(character: char) -> bool {
+    matches!(character, '—' | '–' | '―')
+}
+
+fn token(text: &str, start: u32, before: Gap, is_said: bool) -> Token<'_> {
     let whole = text;
     let text = ["'s", "’s"]
         .iter()
@@ -88,6 +137,7 @@ fn token(text: &str, start: u32, before: Gap) -> Token<'_> {
         before,
         case: case(text),
         is_possessive: text.len() < whole.len(),
+        is_said,
     }
 }
 

@@ -27,6 +27,8 @@ usage: lab COMMAND
       Prints the size and the first chapters of each book.
   characters BOOKS_DIR LISTS_DIR
       Compares the characters of books with the lists in a folder.
+  leaders CUES_JSONL BOOKS_DIR
+      Prints who leads the scenes of each book.
   spans BOOKS_JSON BOOKS_DIR COUNT SPANS_JSONL TEXTS_DIR
       Chooses the places to label, and writes their text for the people or models that label them.
   tracks SOURCES_JSONL RULES_JSON TRACKS_JSONL
@@ -71,6 +73,7 @@ fn run(arguments: &[&str]) -> Result<(), LabError> {
     let paths: Vec<&Path> = values.iter().map(Path::new).collect();
     match (*command, paths.as_slice()) {
         ("characters", [books, lists]) => characters::run(books, lists),
+        ("leaders", [cues, books]) => characters::leaders(cues, books),
         ("outline", [list, folder]) => books::outline(list, folder),
         ("spans", [list, folder, _, output, texts]) => {
             spans::choose(list, folder, values[2].parse()?, output, texts)

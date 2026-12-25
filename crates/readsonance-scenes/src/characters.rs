@@ -5,15 +5,18 @@
 
 mod forms;
 mod join;
+mod lead;
 mod tokens;
 mod words;
 
 use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 
 use readsonance_book::{Book, Paragraph, ParagraphKind};
 
 use forms::{Form, Name};
+pub use lead::leader;
 
 /// A name with fewer mentions is not a character that a reader remembers.
 const LEAST_MENTIONS: usize = 8;
@@ -24,6 +27,17 @@ const PART_LENGTH: u32 = 5_000;
 /// The most characters of a book.
 const MAX_CHARACTERS: usize = 40;
 
+/// What the book does with a name in one place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Role {
+    /// Somebody of the story says the name. The person can be far away.
+    Named,
+    /// The narrator names the person.
+    Present,
+    /// The narrator says that the person speaks.
+    Speaks,
+}
+
 /// A place where the book names a character.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Mention {
@@ -31,17 +45,74 @@ pub struct Mention {
     pub section: u32,
     /// Counted characters of the section before the name.
     pub offset: u32,
+    /// What the book does with the name.
+    pub role: Role,
+}
+
+impl Mention {
+    /// The section and the characters before the name, which can be compared with other places.
+    pub fn place(&self) -> (u32, u32) {
+        (self.section, self.offset)
+    }
+}
+
+/// A way to write the name of somebody.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Spelling {
+    /// The name as the book writes it, with its title.
+    pub text: String,
+    /// How often the book writes it.
+    pub count: u32,
+    /// The first time. Before it, the reader does not know this name.
+    pub first: Mention,
+}
+
+impl Spelling {
+    /// Adds the uses of another spelling that counts as this one.
+    fn add(&mut self, other: Self) {
+        if other.count > self.count {
+            self.text = other.text;
+        }
+        self.count += other.count;
+        self.first = self.first.min(other.first);
+    }
 }
 
 /// Somebody of the story. The names are text of the book, so they never leave the device.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Character {
-    /// The most usual way to name them.
-    pub name: String,
     /// Every way to name them, the most usual first.
-    pub forms: Vec<String>,
-    /// Where the book names them, in reading order.
+    pub spellings: Vec<Spelling>,
+    /// Where the book names them, in reading order. There is always one.
     pub mentions: Vec<Mention>,
+}
+
+impl Character {
+    /// The most usual way to name them.
+    pub fn name(&self) -> &str {
+        self.spellings
+            .first()
+            .map_or("", |spelling| spelling.text.as_str())
+    }
+
+    /// The most usual name among those that the book has used before a place. A name can tell what
+    /// happens later, so nobody sees one that they have not read.
+    pub fn name_before(&self, place: (u32, u32)) -> Option<&str> {
+        let mut spellings = self.spellings.iter();
+        spellings
+            .find(|spelling| spelling.first.place() < place)
+            .map(|spelling| spelling.text.as_str())
+    }
+
+    /// The mentions from a place to another one, without the last.
+    pub fn mentions_between(&self, start: (u32, u32), end: (u32, u32)) -> &[Mention] {
+        let before = |place| {
+            self.mentions
+                .partition_point(|mention| mention.place() < place)
+        };
+        let (from, to) = (before(start), before(end));
+        self.mentions.get(from..to).unwrap_or_default()
+    }
 }
 
 /// The characters of a book, the most important first.
@@ -54,7 +125,7 @@ pub fn characters(book: &Book) -> Vec<Character> {
     found.sort_by_cached_key(|character| {
         let parts = Reverse(parts(character));
         let mentions = Reverse(character.mentions.len());
-        (parts, mentions, character.name.clone())
+        (parts, mentions, character.name().to_owned())
     });
     found.truncate(MAX_CHARACTERS);
     found
@@ -92,19 +163,27 @@ fn is_person(forms: &[(Name, Form)]) -> bool {
 
 fn character(forms: Vec<(Name, Form)>) -> Character {
     let mut mentions = Vec::new();
-    let mut written = Vec::new();
+    // The ways that differ only in capital letters are one.
+    let mut spellings: BTreeMap<String, Spelling> = BTreeMap::new();
     for (_, form) in forms {
         mentions.extend(form.mentions);
-        written.extend(form.written);
+        for spelling in form.spellings.into_values() {
+            match spellings.entry(spelling.text.to_lowercase()) {
+                Entry::Vacant(place) => {
+                    place.insert(spelling);
+                }
+                Entry::Occupied(mut known) => known.get_mut().add(spelling),
+            }
+        }
     }
     mentions.sort_unstable();
-    written.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
-    let mut seen = HashSet::new();
-    let mut names: Vec<String> = written.into_iter().map(|(name, _)| name).collect();
-    names.retain(|name| seen.insert(name.to_lowercase()));
+    let mut spellings: Vec<Spelling> = spellings.into_values().collect();
+    spellings.sort_by(|left, right| {
+        let count = right.count.cmp(&left.count);
+        count.then_with(|| left.text.cmp(&right.text))
+    });
     Character {
-        name: names.first().cloned().unwrap_or_default(),
-        forms: names,
+        spellings,
         mentions,
     }
 }
@@ -119,7 +198,7 @@ mod tests {
         let text = sentences.join(" ").repeat(10).replace(".", ". ");
         characters(&book(&[&format!("<p>{text}</p>")]))
             .into_iter()
-            .map(|character| (character.name, character.mentions.len()))
+            .map(|character| (character.name().to_owned(), character.mentions.len()))
             .collect()
     }
 
@@ -181,10 +260,7 @@ mod tests {
         let filler = "They talked about the weather for a long time. ".repeat(150);
         let again = format!("Later Rocco smiled. {filler}").repeat(10);
         let names = characters(&book(&[&format!("<p>{once}</p><p>{again}</p>")]));
-        let names: Vec<_> = names
-            .iter()
-            .map(|character| character.name.as_str())
-            .collect();
+        let names: Vec<_> = names.iter().map(|character| character.name()).collect();
         assert_eq!(names, ["Rocco", "Anselmo"]);
     }
 }

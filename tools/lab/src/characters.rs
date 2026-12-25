@@ -4,11 +4,12 @@ use std::fs::File;
 use std::path::Path;
 use std::time::Instant;
 
-use readsonance_book::{Book, Limits};
-use readsonance_scenes::{Character, characters};
+use readsonance_book::{Book, Limits, Locator};
+use readsonance_scenes::{Character, characters, leader};
 use serde::Deserialize;
 
-use crate::files::{LabError, read_json};
+use crate::files::{LabError, read_json, read_lines};
+use crate::scenes::Cues;
 
 /// How many characters of the app are looked at, because the app shows about this many.
 const SHOWN: usize = 10;
@@ -99,18 +100,51 @@ pub fn run(books: &Path, lists: &Path) -> Result<(), LabError> {
 /// The person with the usual name of a character.
 fn who<'a>(list: &'a List, character: &Character) -> Option<&'a Person> {
     let mut people = list.main.iter().chain(&list.others);
-    let mut known = character.forms.iter().take(3);
+    let mut known = character.spellings.iter().take(3);
     known
-        .find_map(|form| people.clone().find(|person| person.has(form)))
-        .or_else(|| people.find(|person| person.has(&character.name)))
+        .find_map(|form| people.clone().find(|person| person.has(&form.text)))
+        .or_else(|| people.find(|person| person.has(character.name())))
 }
 
 fn describe(character: &Character, list: &List) -> String {
     let who = who(list, character).map_or("NOBODY", |person| person.name.as_str());
-    let forms: Vec<_> = character.forms.iter().take(8).map(String::as_str).collect();
+    let forms: Vec<_> = character
+        .spellings
+        .iter()
+        .take(8)
+        .map(|form| form.text.as_str())
+        .collect();
     format!(
         "{who}: {} x {}",
         character.mentions.len(),
         forms.join(" | ")
     )
+}
+
+/// Prints who leads the scenes of each book.
+pub fn leaders(cues: &Path, books: &Path) -> Result<(), LabError> {
+    for Cues { book: id, sheet } in read_lines::<Cues>(cues)? {
+        let file = File::open(books.join(format!("{id}.epub")))?;
+        let book = Book::read(file, Limits::default())?;
+        let found = characters(&book);
+        let place = |place: Locator| (place.section, place.offset);
+        let leaders: Vec<_> = sheet
+            .scenes
+            .iter()
+            .map(|scene| leader(&found, place(scene.start), place(scene.end)))
+            .collect();
+        let led = leaders.iter().flatten().count();
+        println!("{id}: {led} of {} scenes have a leader", leaders.len());
+        for (index, character) in found.iter().enumerate() {
+            let led: Vec<_> = (0..)
+                .zip(&leaders)
+                .filter(|(_, leader)| **leader == Some(index))
+                .map(|(scene, _): (usize, _)| scene)
+                .collect();
+            if index < THEMES || led.len() > 1 {
+                println!("  {:2} {}: {led:?}", index + 1, character.name());
+            }
+        }
+    }
+    Ok(())
 }
