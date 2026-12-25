@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "about": "How the matching is judged. The scene has the tags of the labelers and the track has the words of its artist. The tags that the method produced are never used here. These numbers were chosen on the development set with only the random rate and the best possible rate, before any method was measured.",
+  "fits": {
+    "shared_functions": 1,
+    "mood_distance_at_most": 0.5,
+    "energy_distance_at_most": 0.35,
+    "tension_distance_at_most": 0.35
+  },
+  "clashes_with_any": {
+    "mood_distance_at_least": 0.9,
+    "energy_distance_at_least": 0.55,
+    "tension_distance_at_least": 0.55
+  },
+  "tracks_per_scene": 3,
+  "about_tracks_per_scene": "The rates are the mean of the three best tracks of each choice, because the app cannot repeat one track. The random choice is the mean of all tracks. No choice may stay silent.",
+  "pass": {
+    "fits_times_random_at_least": 1.5,
+    "clashes_times_random_at_most": 0.5,
+    "better_than_chapter": "The rate of fits less the rate of clashes is higher than with one mood per chapter."
+  },
+  "bootstrap": { "draws": 10000, "seed": 20261224, "interval": 0.95 }
+}
