@@ -24,6 +24,8 @@ __pycache__/
 **/gen/android/keystore.properties
 *.jks
 *.keystore
+# Everybody can sign a test package with this key, so it protects nothing
+!**/gen/android/app/test.keystore
 
 # Environment
 .env

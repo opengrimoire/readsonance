@@ -1,6 +1,9 @@
 //! Commands of the analysis of the open book and of the music.
 
+#[cfg(desktop)]
 use std::path::Path;
+#[cfg(mobile)]
+use std::path::PathBuf;
 
 use readsonance_analysis::{Analysis, AnalysisError, InstalledModel, Status, Subject};
 use readsonance_library::Library;
@@ -8,6 +11,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::error::{AppError, ErrorCode};
+#[cfg(desktop)]
 use crate::resources::resource;
 use crate::state::App;
 
@@ -16,6 +20,7 @@ const CHANGED: &str = "analysis-changed";
 /// The folder of the models inside the data folder of the app.
 const MODELS: &str = "models";
 /// The folder of the library that runs the models, in the resources of the app.
+#[cfg(desktop)]
 const RUNTIME: &str = "runtime";
 #[cfg(windows)]
 const RUNTIME_FILE: &str = "onnxruntime.dll";
@@ -31,7 +36,11 @@ struct Changed {
 
 /// Starts the analysis, and sends its changes to the window.
 pub fn start(tauri: &AppHandle, library: Library) -> Result<Analysis, Box<dyn std::error::Error>> {
+    #[cfg(desktop)]
     let runtime = resource(tauri, Path::new(RUNTIME).join(RUNTIME_FILE))?;
+    // The package of a phone has it next to the library of the app, and the system finds it by name.
+    #[cfg(mobile)]
+    let runtime = PathBuf::from(RUNTIME_FILE);
     let models = tauri.path().app_local_data_dir()?.join(MODELS);
     let analysis = Analysis::start(
         library,

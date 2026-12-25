@@ -22,6 +22,8 @@ thiserror.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
+rcgen.workspace = true
 sha2.workspace = true
 zip.workspace = true
 

@@ -17,6 +17,7 @@ use crate::state::App;
 /// The event with the result of adding files.
 pub const BOOKS_ADDED: &str = "books-added";
 /// The event that says that a second start of the app brought a book.
+#[cfg(desktop)]
 pub const BOOK_OPENED: &str = "book-opened";
 /// The event that says whether files are over the window.
 pub const FILES_OVER: &str = "files-over";

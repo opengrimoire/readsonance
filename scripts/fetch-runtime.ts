@@ -1,8 +1,10 @@
 /**
- * Gets the official ONNX Runtime library for this computer, which runs the models.
+ * Gets the official ONNX Runtime library, which runs the models.
  *
- * Usage: `pnpm run fetch:runtime`. The files go to `apps/client/src-tauri/runtime`, which Git
- * ignores. The app of a debug build reads them from there, and the installer includes them.
+ * Usage: `pnpm run fetch:runtime` for this computer, or `pnpm run fetch:runtime android`. Git
+ * ignores the files. On a computer they go to `apps/client/src-tauri/runtime`, where the app of a
+ * debug build and the installer find them. For Android they go into its project, and `jar` from the
+ * Java development kit must be there.
  */
 
 import { execFileSync } from "node:child_process";
@@ -17,75 +19,127 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 const VERSION = "1.32.0";
-const RELEASES = "https://github.com/microsoft/onnxruntime/releases/download";
+const RELEASES = `https://github.com/microsoft/onnxruntime/releases/download/v${VERSION}`;
+const SOURCE = `https://raw.githubusercontent.com/microsoft/onnxruntime/v${VERSION}`;
+const MAVEN = "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android";
 
-interface Release {
-  /** Name of the archive without its extension. It is also its only folder. */
-  readonly name: string;
-  readonly extension: ".tgz" | ".zip";
-  /** SHA-256 of the archive. */
+const app = resolve(import.meta.dirname, "../apps/client/src-tauri");
+const androidFiles = join(app, "gen/android/app/src/main");
+
+interface Download {
+  readonly address: string;
   readonly sha256: string;
-  readonly library: string;
 }
 
-/** The archives by platform and processor, as Node.js names them. */
-const ARCHIVES: Readonly<Record<string, Release>> = {
-  "linux-x64": {
-    name: `onnxruntime-linux-x64-${VERSION}`,
-    extension: ".tgz",
-    sha256: "bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503",
-    library: "libonnxruntime.so",
-  },
-  "linux-arm64": {
-    name: `onnxruntime-linux-aarch64-${VERSION}`,
-    extension: ".tgz",
-    sha256: "81a46251dd90da4122f4b9ceb4433f836fbc79ee1eddffca7c09033af81a1939",
-    library: "libonnxruntime.so",
-  },
-  "win32-x64": {
-    name: `onnxruntime-win-x64-${VERSION}`,
-    extension: ".zip",
-    sha256: "aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127",
-    library: "onnxruntime.dll",
+interface Runtime extends Download {
+  /** The program that opens the archive, with its arguments before the name of the file. */
+  readonly open: readonly [string, ...string[]];
+  /** The library inside the archive. */
+  readonly library: string;
+  /** The folder where the library goes. */
+  readonly output: string;
+  /** The license of the library and of the code inside it, as files of the archive or alone. */
+  readonly notices: readonly (string | Download)[];
+  /** The folder where the licenses go. */
+  readonly noticesOutput: string;
+}
+
+/** The runtime of a computer. The archive has one folder, with the name of the archive. */
+function forComputer(name: string, extension: string, library: string, sha256: string): Runtime {
+  const output = join(app, "runtime");
+  return {
+    address: `${RELEASES}/${name}${extension}`,
+    sha256,
+    // Windows includes a tar that also reads zip files.
+    open: ["tar", "-xf"],
+    library: `${name}/lib/${library}`,
+    output,
+    notices: [`${name}/LICENSE`, `${name}/ThirdPartyNotices.txt`],
+    noticesOutput: output,
+  };
+}
+
+/** The runtimes by platform and processor, as Node.js names them. */
+const RUNTIMES: Readonly<Record<string, Runtime>> = {
+  "linux-x64": forComputer(
+    `onnxruntime-linux-x64-${VERSION}`,
+    ".tgz",
+    "libonnxruntime.so",
+    "bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503",
+  ),
+  "linux-arm64": forComputer(
+    `onnxruntime-linux-aarch64-${VERSION}`,
+    ".tgz",
+    "libonnxruntime.so",
+    "81a46251dd90da4122f4b9ceb4433f836fbc79ee1eddffca7c09033af81a1939",
+  ),
+  "win32-x64": forComputer(
+    `onnxruntime-win-x64-${VERSION}`,
+    ".zip",
+    "onnxruntime.dll",
+    "aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127",
+  ),
+  android: {
+    address: `${MAVEN}/${VERSION}/onnxruntime-android-${VERSION}.aar`,
+    sha256: "8e8dbb412ed4939675a157702f0c1e3621b436a645af7f7244536ac20bfad628",
+    open: ["jar", "-xf"],
+    library: "jni/arm64-v8a/libonnxruntime.so",
+    output: join(androidFiles, "jniLibs/arm64-v8a"),
+    // This archive has no licenses.
+    notices: [
+      {
+        address: `${SOURCE}/LICENSE`,
+        sha256: "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
+      },
+      {
+        address: `${SOURCE}/ThirdPartyNotices.txt`,
+        sha256: "d8696258afcf9df7827a5e01d6b6d55ee9b461b4e82020f5f48242deb9cc2270",
+      },
+    ],
+    noticesOutput: join(androidFiles, "assets/licenses/onnxruntime"),
   },
 };
-/** The license of the library and of the code inside it. */
-const NOTICES = ["LICENSE", "ThirdPartyNotices.txt"];
 
-const output = resolve(import.meta.dirname, "../apps/client/src-tauri/runtime");
-/** Holds the hash of the archive that the files come from. */
-const stamp = join(output, "archive.sha256");
-
-async function download(address: string): Promise<Buffer> {
+/** Downloads a file and checks its hash. */
+async function download({ address, sha256 }: Download): Promise<Buffer> {
   const answer = await fetch(address);
   if (!answer.ok) throw new Error(`${address} answered with ${String(answer.status)}`);
-  return Buffer.from(await answer.arrayBuffer());
+  const content = Buffer.from(await answer.arrayBuffer());
+  const digest = createHash("sha256").update(content).digest("hex");
+  if (digest !== sha256) throw new Error(`${address} has the unexpected hash ${digest}`);
+  return content;
 }
 
 async function main(): Promise<void> {
-  const platform = `${process.platform}-${process.arch}`;
-  const release = ARCHIVES[platform];
-  if (!release) throw new Error(`There is no known runtime for ${platform}`);
-  if (existsSync(stamp) && readFileSync(stamp, "utf8") === release.sha256) return;
+  const platform = process.argv[2] ?? `${process.platform}-${process.arch}`;
+  const runtime = RUNTIMES[platform];
+  if (!runtime) throw new Error(`There is no known runtime for ${platform}`);
+  const { output, noticesOutput, library, notices } = runtime;
+  // Holds the hash of the archive that the files come from.
+  const stamp = join(noticesOutput, "archive.sha256");
+  if (existsSync(stamp) && readFileSync(stamp, "utf8") === runtime.sha256) return;
 
-  const { name, extension, library } = release;
-  const archive = await download(`${RELEASES}/v${VERSION}/${name}${extension}`);
-  const digest = createHash("sha256").update(archive).digest("hex");
-  if (digest !== release.sha256) throw new Error(`${name} has the unexpected hash ${digest}`);
-
+  const archive = await download(runtime);
   const folder = mkdtempSync(join(tmpdir(), "readsonance-runtime-"));
   try {
-    const file = `archive${extension}`;
+    const file = basename(runtime.address);
     writeFileSync(join(folder, file), archive);
-    // Windows includes a tar that also reads zip files.
-    execFileSync("tar", ["-xf", file], { cwd: folder });
+    const [program, ...options] = runtime.open;
+    execFileSync(program, [...options, file], { cwd: folder });
     mkdirSync(output, { recursive: true });
-    copyFileSync(join(folder, name, "lib", library), join(output, library));
-    for (const notice of NOTICES) copyFileSync(join(folder, name, notice), join(output, notice));
-    writeFileSync(stamp, release.sha256);
+    mkdirSync(noticesOutput, { recursive: true });
+    copyFileSync(join(folder, library), join(output, basename(library)));
+    for (const notice of notices) {
+      if (typeof notice === "string") {
+        copyFileSync(join(folder, notice), join(noticesOutput, basename(notice)));
+      } else {
+        writeFileSync(join(noticesOutput, basename(notice.address)), await download(notice));
+      }
+    }
+    writeFileSync(stamp, runtime.sha256);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

@@ -17,7 +17,7 @@ Each dependency has a reason. Check the license, the maintenance and the advisor
 | `rustfft` | MIT or Apache 2.0 | Turns sound into the picture that the audio model reads. |
 | `symphonia` | MPL 2.0 | Decodes local music files in Rust. Only the formats of the app are on. |
 | `symphonia-adapter-libopus` | MIT or Apache 2.0 | Decodes Opus, which `symphonia` cannot do. It builds `libopus` (BSD), which is C code, so keep it updated. |
-| `rodio` | MIT or Apache 2.0 | Opens the sound output of the system on a computer, through `cpal` (Apache 2.0). Its decoders are off. On Linux it needs ALSA (`libasound2`), which is part of every desktop. |
+| `rodio` | MIT or Apache 2.0 | Opens the sound output of the system, through `cpal` (Apache 2.0). Its decoders are off. On Linux it needs ALSA (`libasound2`), which is part of every desktop. On Android it uses AAudio. |
 | `tauri`, `tauri-build`, `@tauri-apps/api` | MIT or Apache 2.0 | The window, the web view and the commands between them. |
 | `tauri-plugin-dialog` | MIT or Apache 2.0 | The file dialog of the system. |
 | `tauri-plugin-opener` | MIT or Apache 2.0 | Opens a link of a book in the browser, after the app checks it. |
@@ -38,6 +38,7 @@ Each dependency has a reason. Check the license, the maintenance and the advisor
 | `svelte` | MIT | The interface. |
 | `@lucide/svelte` | ISC | The icons. Only the ones in use are in the app. |
 | `foliate-js`, four files at a pinned commit | MIT | Reads the structure of an EPUB and lays out its pages. The files are in `apps/client/src/vendor`, and a test checks that they are unchanged. |
+| `androidx.webkit`, `androidx.appcompat`, `androidx.activity`, `com.google.android.material`, `androidx.lifecycle` | Apache 2.0 | Android only. The web view and the window of Tauri need them. |
 
 ## Models and their runtime
 
@@ -45,7 +46,7 @@ The app downloads each model on first use and checks its size and hash, which ar
 
 | File | License | Reason |
 | --- | --- | --- |
-| ONNX Runtime 1.32.0, official release | MIT | Runs the models. `pnpm run fetch:runtime` gets it, checks its hash and puts it in the package of the app. |
+| ONNX Runtime 1.32.0, official release | MIT | Runs the models. `pnpm run fetch:runtime` gets it, checks its hash and puts it in the package of the app. For Android the library comes from the official package on Maven Central, with `pnpm run fetch:runtime android`. |
 | `intfloat/multilingual-e5-small`, converted by `Xenova/multilingual-e5-small`, 118 MB and 17 MB for its tokenizer | MIT | Reads scenes in many languages. |
 | Audio part of `laion/larger_clap_music_and_speech`, converted by `Xenova/larger_clap_music_and_speech`, 78 MB | Apache 2.0 | Hears what a track is like. |
 
@@ -58,6 +59,7 @@ The app downloads each model on first use and checks its size and hash, which ar
 | `vite`, `@sveltejs/vite-plugin-svelte`, `vitest` | MIT | Build of the interface and tests of TypeScript. |
 | `svelte-check`, `eslint-plugin-svelte`, `prettier-plugin-svelte`, `globals` | MIT | Types, lint and format of Svelte. |
 | `@playwright/test`, `axe-core` | Apache 2.0, MPL 2.0 | Tests of the reader in Chromium, screenshots and accessibility checks. |
+| `rcgen`, `base64` | MIT or Apache 2.0 | Certificates for the tests of the downloads. Both are in the app through other packages. |
 | `@tauri-apps/cli` | MIT or Apache 2.0 | Builds the app. |
 | `cargo-deny` | MIT or Apache 2.0 | Checks licenses, sources and advisories of Rust packages. |
 | `uv`, `ruff`, `mypy`, `pytest` | MIT or Apache 2.0 | Run and check the Python lab. |

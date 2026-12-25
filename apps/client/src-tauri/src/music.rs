@@ -15,8 +15,11 @@ use readsonance_playback::{Pool, Session, SystemOutput, TagsFrom, TagsSummary};
 use readsonance_sync::{Calls, Devices, Press, Read, Stage, StageView, Times};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
+#[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
-use tokio::sync::{Notify, oneshot, watch};
+#[cfg(desktop)]
+use tokio::sync::oneshot;
+use tokio::sync::{Notify, watch};
 
 use crate::error::{AppError, ErrorCode};
 use crate::state::App;
@@ -325,21 +328,35 @@ pub async fn music_overview(app: State<'_, App>) -> Result<MusicOverview, AppErr
 /// Lets the person choose a folder with music. Says whether they chose one.
 #[tauri::command]
 pub async fn choose_music_folder(handle: AppHandle, app: State<'_, App>) -> Result<bool, AppError> {
-    let (send, receive) = oneshot::channel();
-    handle.dialog().file().pick_folder(move |folder| {
-        // The receiver only goes away when the app closes.
-        let _ = send.send(folder);
-    });
-    let folder: Option<PathBuf> = receive
-        .await
-        .map_err(|error| AppError::new(ErrorCode::Internal, error))?
-        .and_then(|folder| folder.into_path().ok());
-    let Some(folder) = folder else {
+    let Some(folder) = pick_folder(&handle).await? else {
         return Ok(false);
     };
     app.library.add_music_folder(&folder).await?;
     app.music.scan_wanted.notify_one();
     Ok(true)
+}
+
+/// Asks for a folder with the window of the system.
+#[cfg(desktop)]
+async fn pick_folder(handle: &AppHandle) -> Result<Option<PathBuf>, AppError> {
+    let (send, receive) = oneshot::channel();
+    handle.dialog().file().pick_folder(move |folder| {
+        // The receiver only goes away when the app closes.
+        let _ = send.send(folder);
+    });
+    let folder = receive
+        .await
+        .map_err(|error| AppError::new(ErrorCode::Internal, error))?;
+    Ok(folder.and_then(|folder| folder.into_path().ok()))
+}
+
+/// The window of the system for a folder does not exist here.
+#[cfg(mobile)]
+async fn pick_folder(_handle: &AppHandle) -> Result<Option<PathBuf>, AppError> {
+    Err(AppError::new(
+        ErrorCode::Request,
+        "a phone cannot choose a folder",
+    ))
 }
 
 /// Forgets a folder. Its files stay as they are.

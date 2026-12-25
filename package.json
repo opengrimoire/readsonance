@@ -22,6 +22,7 @@
     "fetch:runtime": "node scripts/fetch-runtime.ts",
     "build:browser": "node scripts/build-browser.ts",
     "build:app": "pnpm run fetch:runtime && pnpm run build:browser && pnpm --filter @readsonance/client tauri build --config src-tauri/tauri.bundle.conf.json",
+    "build:android": "pnpm run fetch:runtime android && pnpm --filter @readsonance/client tauri android build --apk --target aarch64 --ci",
     "shots": "pnpm --filter @readsonance/client run shots",
     "shots:app": "node scripts/shots-app.ts",
     "build:web": "pnpm --filter @readsonance/client run build",

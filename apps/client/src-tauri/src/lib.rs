@@ -32,6 +32,15 @@ const LIBRARY: &str = "library";
 #[cfg(desktop)]
 const SINGLE: &str = "single";
 
+/// The start of the app on a phone, where the system calls this library.
+#[cfg(mobile)]
+#[tauri::mobile_entry_point]
+fn start() {
+    if let Err(error) = run() {
+        eprintln!("The app stopped: {error}");
+    }
+}
+
 /// Starts the app and returns when it closes.
 ///
 /// # Errors

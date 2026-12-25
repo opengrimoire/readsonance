@@ -142,9 +142,10 @@ impl<M: Model> Access<M> {
 
     pub(crate) fn fail(&mut self, error: &AnalysisError) {
         let problem = match error {
-            AnalysisError::Network(_) | AnalysisError::Answer(_) | AnalysisError::Damaged => {
-                Problem::Download
-            }
+            AnalysisError::Network(_)
+            | AnalysisError::Answer(_)
+            | AnalysisError::Certificates
+            | AnalysisError::Damaged => Problem::Download,
             AnalysisError::Io { .. } => Problem::Disk,
             AnalysisError::Model(_) => Problem::Model,
             AnalysisError::Library(_) | AnalysisError::Gone => Problem::Content,

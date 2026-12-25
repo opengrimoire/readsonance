@@ -16,7 +16,6 @@ mod pool;
 mod scenes;
 mod session;
 mod summary;
-#[cfg(not(target_os = "android"))]
 mod system;
 mod twins;
 mod youtube;
@@ -34,7 +33,6 @@ pub use pool::{Pool, PoolTrack, TagsFrom};
 pub use scenes::{BookScenes, SceneDetails, SceneTags, SceneTrack};
 pub use session::{Reports, Session, SessionError};
 pub use summary::{Part, TagsSummary};
-#[cfg(not(target_os = "android"))]
 pub use system::SystemOutput;
 pub use twins::Twins;
 pub use youtube::{FromTab, order_for_tab};

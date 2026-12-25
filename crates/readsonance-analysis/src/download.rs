@@ -7,9 +7,15 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use readsonance_models::files::ModelFile;
+#[cfg(any(test, target_os = "android"))]
+use reqwest::Certificate;
 use reqwest::header::{CONTENT_RANGE, RANGE};
 use reqwest::{Client, ClientBuilder, Response, StatusCode};
 use rustls::crypto::{CryptoProvider, ring};
+#[cfg(any(test, target_os = "android"))]
+use rustls::pki_types::CertificateDer;
+#[cfg(any(test, target_os = "android"))]
+use rustls::pki_types::pem::PemObject;
 
 use crate::AnalysisError;
 
@@ -19,10 +25,21 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// The longest silence in the middle of a file.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// The certificates that Android trusts, by the order in which the app looks for them. An update of
+/// Google Play renews the first folder on newer versions.
+#[cfg(target_os = "android")]
+const SYSTEM_CERTIFICATES: [&str; 2] = [
+    "/apex/com.android.conscrypt/cacerts",
+    "/system/etc/security/cacerts",
+];
+
 /// A client that accepts only encrypted addresses, also after a redirection. It does not say which
 /// app asks.
 pub(crate) fn secure_client() -> Result<Client, AnalysisError> {
-    Ok(client().https_only(true).build()?)
+    let client = client().https_only(true);
+    #[cfg(target_os = "android")]
+    let client = client.tls_certs_only(certificates(SYSTEM_CERTIFICATES.map(Path::new))?);
+    Ok(client.build()?)
 }
 
 pub(crate) fn client() -> ClientBuilder {
@@ -30,6 +47,39 @@ pub(crate) fn client() -> ClientBuilder {
     Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_TIMEOUT)
+}
+
+/// The certificates in the first folder that has some. The verifier of Android itself needs Java
+/// code and a set of its own, and these are the same files.
+#[cfg(any(test, target_os = "android"))]
+fn certificates<const FOLDERS: usize>(
+    folders: [&Path; FOLDERS],
+) -> Result<Vec<Certificate>, AnalysisError> {
+    for folder in folders {
+        let entries = match std::fs::read_dir(folder) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(source) => return Err(io(folder, source)),
+        };
+        let mut found = Vec::new();
+        for entry in entries {
+            let path = entry.map_err(|source| io(folder, source))?.path();
+            let text = std::fs::read(&path).map_err(|source| io(&path, source))?;
+            // One strange certificate would make the whole client fail.
+            for certificate in CertificateDer::pem_slice_iter(&text).flatten() {
+                let is_usable = rustls::RootCertStore::empty()
+                    .add(certificate.clone())
+                    .is_ok();
+                if is_usable {
+                    found.push(Certificate::from_der(&certificate)?);
+                }
+            }
+        }
+        if !found.is_empty() {
+            return Ok(found);
+        }
+    }
+    Err(AnalysisError::Certificates)
 }
 
 #[expect(
@@ -161,10 +211,14 @@ fn io(path: &Path, source: std::io::Error) -> AnalysisError {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
-    use std::io::{BufRead, BufReader};
+    use std::io::{BufRead, BufReader, Read};
     use std::net::TcpListener;
+    use std::sync::Arc;
     use std::thread::JoinHandle;
 
+    use base64::prelude::{BASE64_STANDARD, Engine};
+    use rustls::pki_types::PrivateKeyDer;
+    use rustls::{ServerConfig, ServerConnection};
     use sha2::{Digest, Sha256};
 
     use super::*;
@@ -253,6 +307,70 @@ mod tests {
             assert_eq!(bytes_on_disk(&file, folder.path()), 0);
             server.join().unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn the_certificates_of_a_folder_are_the_only_ones_that_count() {
+        install_provider();
+        let known = rcgen::generate_simple_self_signed(["127.0.0.1".to_owned()]).unwrap();
+        let other = rcgen::generate_simple_self_signed(["127.0.0.1".to_owned()]).unwrap();
+        let folder = Folder::new();
+        let missing = folder.path().join("missing");
+        // The files of Android have a description after the certificate.
+        let certificate = BASE64_STANDARD.encode(known.cert.der());
+        let text = format!(
+            "-----BEGIN CERTIFICATE-----\n{certificate}\n-----END CERTIFICATE-----\nVersion: 3\n"
+        );
+        std::fs::write(folder.path().join("00673b5b.0"), text).unwrap();
+        std::fs::write(folder.path().join("strange.0"), "not a certificate").unwrap();
+        let strange = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+        std::fs::write(folder.path().join("short.0"), strange).unwrap();
+
+        let found = certificates([&missing, folder.path()]).unwrap();
+        assert_eq!(found.len(), 1);
+        let client = client()
+            .https_only(true)
+            .tls_certs_only(found)
+            .build()
+            .unwrap();
+        for (server, is_trusted) in [(known, true), (other, false)] {
+            let (address, server) = serve_encrypted(&server);
+            let answer = client.get(address).send().await;
+            assert_eq!(answer.is_ok(), is_trusted);
+            server.join().unwrap();
+        }
+
+        let empty = Folder::new();
+        assert!(matches!(
+            certificates([&missing, empty.path()]),
+            Err(AnalysisError::Certificates)
+        ));
+    }
+
+    /// Answers one encrypted request, or none when the client does not trust the certificate.
+    fn serve_encrypted(identity: &rcgen::CertifiedKey<rcgen::KeyPair>) -> (String, JoinHandle<()>) {
+        let provider = CryptoProvider::get_default().unwrap();
+        let key = PrivateKeyDer::try_from(identity.signing_key.serialize_der()).unwrap();
+        let config = ServerConfig::builder_with_provider(Arc::clone(provider))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![identity.cert.der().clone()], key)
+            .unwrap();
+        let mut session = ServerConnection::new(Arc::new(config)).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("https://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut encrypted = rustls::Stream::new(&mut session, &mut stream);
+            let mut request = [0; 1024];
+            if encrypted.read(&mut request).is_ok() {
+                encrypted
+                    .write_all(header("200 OK", 0, "").as_bytes())
+                    .unwrap();
+            }
+        });
+        (address, server)
     }
 
     #[tokio::test]

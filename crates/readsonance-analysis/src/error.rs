@@ -13,6 +13,9 @@ pub enum AnalysisError {
     /// The server gave an answer that is not the file.
     #[error("the server of the model answered with the status {0}")]
     Answer(u16),
+    /// The system has no list of the certificates that it trusts.
+    #[error("the system has no certificates")]
+    Certificates,
     /// A downloaded file is not the expected one.
     #[error("the downloaded file is not the expected one")]
     Damaged,

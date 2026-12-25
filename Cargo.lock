@@ -3671,6 +3671,8 @@ dependencies = [
 name = "readsonance-analysis"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "rcgen",
  "readsonance-book",
  "readsonance-director",
  "readsonance-library",

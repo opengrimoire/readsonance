@@ -113,6 +113,7 @@ impl App {
     }
 
     /// Keeps a file that came after the start, until the interface takes it.
+    #[cfg(desktop)]
     pub fn open_later(&self, file: AddedFile) -> Result<(), AppError> {
         *self.opened_with.lock().map_err(|_| stopped())? = Some(file);
         Ok(())

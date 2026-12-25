@@ -117,8 +117,9 @@ The YouTube rules come from its [terms of service](https://www.youtube.com/stati
 | `pnpm run build:web` | Builds the interface. The Rust code of the app needs it before it compiles. |
 | `pnpm run build:extension` | Builds the browser extension in `extensions/chromium/dist`. |
 | `pnpm run build:browser` | Builds the native host and the extension for the app, which needs them to use YouTube. |
-| `pnpm run fetch:runtime` | Gets the official ONNX Runtime, which runs the models, and checks its hash. Run it once per checkout. |
+| `pnpm run fetch:runtime` | Gets the official ONNX Runtime, which runs the models, and checks its hash. Run it once per checkout. With `android` it gets the one for the Android package. |
 | `pnpm run build:app` | Builds the packages of the app for this system. It gets the runtime and builds the parts for the browser. |
+| `pnpm run build:android` | Builds the Android package for tests, which has its own name and a public key. It needs Java 21, the Android SDK and its NDK, as in `.github/workflows/android.yml`. |
 | `pnpm --filter @readsonance/client tauri dev` | Runs the app. |
 
-`validate` needs `cargo-deny` (`cargo install --locked cargo-deny`), `uv`, the [system libraries of Tauri](https://v2.tauri.app/start/prerequisites/) and Chromium (`pnpm --filter @readsonance/client exec playwright install chromium`). CI runs `validate` on Linux and the Rust tests on Windows, only for pull requests into `dev`.
+`validate` needs `cargo-deny` (`cargo install --locked cargo-deny`), `uv`, the [system libraries of Tauri](https://v2.tauri.app/start/prerequisites/) and Chromium (`pnpm --filter @readsonance/client exec playwright install chromium`). CI runs `validate` on Linux and the Rust tests on Windows. It also builds the Android package and opens it in an emulator. It works only for pull requests into `dev`.

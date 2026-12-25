@@ -21,6 +21,7 @@ readsonance-music = { path = "crates/readsonance-music" }
 readsonance-playback = { path = "crates/readsonance-playback" }
 readsonance-scenes = { path = "crates/readsonance-scenes" }
 readsonance-sync = { path = "crates/readsonance-sync" }
+base64 = "0.23.1"
 getrandom = { version = "0.4.4", features = ["std"] }
 html5ever = "0.40.1"
 if-addrs = "0.15.0"
