@@ -13,14 +13,20 @@ publish = false
 [workspace.dependencies]
 readsonance-book = { path = "crates/readsonance-book" }
 readsonance-director = { path = "crates/readsonance-director" }
+readsonance-models = { path = "crates/readsonance-models" }
 readsonance-music = { path = "crates/readsonance-music" }
 readsonance-scenes = { path = "crates/readsonance-scenes" }
 html5ever = "0.40.1"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["api-24", "load-dynamic", "std"] }
 quick-xml = { version = "0.43.0", features = ["escape-html"] }
+rustfft = "6.4.1"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
+symphonia = { version = "0.6.1", default-features = false, features = ["aac", "aiff", "alac", "flac", "id3v1", "id3v2", "isomp4", "mkv", "mp3", "ogg", "opt-simd", "pcm", "vorbis", "wav"] }
+symphonia-adapter-libopus = "0.3.0"
 thiserror = "2.0.24"
+tokenizers = { version = "1.0.1", default-features = false, features = ["convert", "normalizers", "regex", "unigram"] }
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [workspace.lints.rust]
