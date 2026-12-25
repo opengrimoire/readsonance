@@ -14,7 +14,7 @@ const WEIGHTS: &[u8] = include_bytes!("../data/track-heads-v1.bin");
 /// Version of the way to hear a track: the model, the windows and the measures. An analysis of
 /// another version must be made again. The heads have their own version, which needs no new
 /// analysis, because the tags are never stored.
-pub const METHOD: u32 = 1;
+pub const METHOD: u32 = 2;
 /// Parts of a track that the model hears. More parts were not better in the lab.
 pub const WINDOWS: usize = 3;
 /// A function with less weight is left out.
@@ -69,7 +69,9 @@ pub struct TrackTags {
 pub struct TrackAnalysis {
     /// Length in seconds.
     pub seconds: f64,
-    /// Loudness, peaks and other measures of the whole track.
+    /// How loud the whole track feels, in LUFS (EBU R 128).
+    pub volume: f32,
+    /// Peaks and other measures of the whole track.
     pub signal: Signal,
     /// The direction of the vectors of its windows.
     pub vector: SoundVector,

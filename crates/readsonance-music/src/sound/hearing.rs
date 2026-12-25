@@ -4,6 +4,7 @@ use readsonance_models::{SAMPLE_RATE, WINDOW_SAMPLES};
 
 use super::resample::resample;
 use super::signal::SignalMeter;
+use super::volume::{VolumeMeter, to_stereo};
 use super::{Signal, SoundError, SoundFile};
 
 /// Length of the parts of a track that the audio model hears, in seconds.
@@ -18,6 +19,8 @@ const LENGTH_TOLERANCE: f64 = 2.0;
 pub struct Listening {
     /// Length in seconds.
     pub seconds: f64,
+    /// How loud the whole track feels, in LUFS (EBU R 128).
+    pub volume: f32,
     /// Measures of the whole track.
     pub signal: Signal,
     /// Mono sound at [`SAMPLE_RATE`], ready for the audio model.
@@ -37,12 +40,14 @@ pub struct Hearing {
 struct Pass {
     file: SoundFile,
     meter: SignalMeter,
+    volume: VolumeMeter,
     /// First sample of each window.
     starts: Vec<usize>,
     windows: Vec<Vec<f32>>,
     window_length: usize,
     position: usize,
     mono: Vec<f32>,
+    stereo: Vec<[f32; 2]>,
 }
 
 impl Hearing {
@@ -97,11 +102,13 @@ impl Pass {
         let rate = f64::from(file.rate());
         Self {
             meter: SignalMeter::new(file.rate()),
+            volume: VolumeMeter::new(file.rate()),
             starts: starts.iter().map(|start| (start * rate) as usize).collect(),
             windows: vec![Vec::new(); starts.len()],
             window_length: (WINDOW_SECONDS * rate).ceil() as usize,
             position: 0,
             mono: Vec::new(),
+            stereo: Vec::new(),
             file,
         }
     }
@@ -117,6 +124,8 @@ impl Pass {
             let Some(block) = self.file.next_block()? else {
                 return Ok(true);
             };
+            to_stereo(&block, &mut self.stereo);
+            self.volume.add(&self.stereo);
             self.mono.clear();
             self.mono.extend(
                 block
@@ -141,8 +150,10 @@ impl Pass {
     fn finish(&mut self) -> Listening {
         let rate = self.file.rate();
         let meter = std::mem::replace(&mut self.meter, SignalMeter::new(rate));
+        let volume = std::mem::replace(&mut self.volume, VolumeMeter::new(rate));
         Listening {
             seconds: self.seconds(),
+            volume: volume.finish(),
             signal: meter.finish(),
             windows: std::mem::take(&mut self.windows)
                 .into_iter()

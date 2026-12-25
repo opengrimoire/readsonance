@@ -217,6 +217,7 @@ async fn advance<'model, Listener: SoundListener + 'model>(
             } else {
                 let analysis = TrackAnalysis {
                     seconds: listening.seconds,
+                    volume: listening.volume,
                     signal: listening.signal,
                     vector: SoundVector::from_windows(&vectors).ok_or(ModelError::Output)?,
                 };

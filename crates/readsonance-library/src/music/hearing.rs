@@ -105,12 +105,13 @@ impl Library {
         analysis: &TrackAnalysis,
     ) -> Result<(), LibraryError> {
         sqlx::query(
-            "INSERT OR REPLACE INTO track_analyses (sound, method, seconds, signal, vector)
-             VALUES (?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO track_analyses (sound, method, seconds, volume, signal, vector)
+             VALUES (?, ?, ?, ?, ?, ?)",
         )
         .bind(sound.as_str())
         .bind(METHOD)
         .bind(analysis.seconds)
+        .bind(analysis.volume)
         .bind(serde_json::to_string(&analysis.signal)?)
         .bind(analysis.vector.to_bytes())
         .execute(&self.pool)

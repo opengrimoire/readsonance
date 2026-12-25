@@ -33,6 +33,7 @@ usage: lab COMMAND
   listen FILES_JSONL WINDOWS RUNTIME_LIBRARY MODELS_DIR HEARD_JSONL
       Measures music files and keeps the vectors of the audio model.
   describe HEARD_JSONL TAGS_JSONL
+  volume FILES_JSONL
       Writes the tags that the app hears in the files of `listen`, to compare them with Python.
   training-tracks SOURCES_JSONL RULES_JSON TRACKS_JSONL TRAINING_JSONL
       Chooses more tracks that teach the light classifier. None of them is in the first list.
@@ -88,6 +89,7 @@ fn run(arguments: &[&str]) -> Result<(), LabError> {
             listen::run(files, values[1].parse()?, runtime, models, output)
         }
         ("describe", [heard, output]) => listen::describe(heard, output),
+        ("volume", [files]) => listen::print_volume(files),
         ("scenes", [list, folder, embedded, spans, labels, output]) => {
             scenes::run(list, folder, embedded, spans, labels, output)
         }

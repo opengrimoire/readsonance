@@ -129,3 +129,11 @@ pub fn describe(heard: &Path, output: &Path) -> Result<(), LabError> {
         .collect();
     write_lines(output, &tracks)
 }
+
+/// Prints how loud the app finds each file of a list, in LUFS.
+pub fn print_volume(files: &Path) -> Result<(), LabError> {
+    for input in read_lines::<Input>(files)? {
+        println!("{}\t{:.2}", input.id, listen(&input.path, 0)?.volume);
+    }
+    Ok(())
+}

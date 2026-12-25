@@ -45,8 +45,8 @@ pub struct LocalTrack {
 pub struct HeardTrack {
     /// What it sounds like.
     pub tags: TrackTags,
-    /// Usual loudness, in decibels below the maximum.
-    pub loudness: f32,
+    /// How loud it feels, in LUFS.
+    pub volume: f32,
     /// Where the most intense part is, in seconds.
     pub peak: f64,
 }
@@ -86,7 +86,8 @@ impl Library {
         while start < last.unwrap_or(0) {
             let rows = sqlx::query(
                 "SELECT tracks.*, file.id AS file, file.path, folder.path AS root,
-                 heard.signal, heard.vector, heard.seconds AS heard_seconds
+                 heard.volume, heard.signal, heard.vector,
+                 heard.seconds AS heard_seconds
                  FROM tracks
                  JOIN music_files AS file
                  ON file.track = tracks.id AND file.missing = 0 AND file.problem IS NULL
@@ -194,10 +195,12 @@ fn local_track(row: &SqliteRow, id: String) -> Result<LocalTrack, LibraryError> 
         json_column(row, "signal")?,
         row.try_get::<Option<Vec<u8>>, _>("vector")?,
         row.try_get("heard_seconds")?,
+        row.try_get("volume")?,
     ) {
-        (Some(signal), Some(vector), Some(seconds)) => {
+        (Some(signal), Some(vector), Some(seconds), Some(volume)) => {
             SoundVector::from_bytes(&vector).map(|vector| TrackAnalysis {
                 seconds,
+                volume,
                 signal,
                 vector,
             })
@@ -218,7 +221,7 @@ fn local_track(row: &SqliteRow, id: String) -> Result<LocalTrack, LibraryError> 
         files: vec![row.try_get("file")?],
         heard: heard.map(|heard| HeardTrack {
             tags: heard.describe(words.vocals),
-            loudness: heard.signal.loudness,
+            volume: heard.volume,
             peak: f64::from(heard.signal.peak) * heard.seconds,
         }),
         words,

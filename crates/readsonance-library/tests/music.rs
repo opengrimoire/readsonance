@@ -238,6 +238,7 @@ async fn keeps_what_the_analysis_heard() {
     let heard = listen(&file.path, 1).unwrap();
     let analysis = TrackAnalysis {
         seconds: heard.seconds,
+        volume: heard.volume,
         signal: heard.signal,
         vector: SoundVector::from_windows(&[vec![1.0; 512]]).unwrap(),
     };
@@ -251,8 +252,8 @@ async fn keeps_what_the_analysis_heard() {
     let count = home.library.music_count().await.unwrap();
     assert_eq!((count.tracks, count.heard, count.failed), (1, 1, 0));
     let track = home.library.local_tracks().await.unwrap().remove(0);
-    let loudness = track.heard.unwrap().loudness;
-    assert!((loudness - analysis.signal.loudness).abs() < 0.01);
+    let volume = track.heard.unwrap().volume;
+    assert!((volume - analysis.volume).abs() < 0.01);
     assert_eq!(
         home.library.music_file(track.files[0]).await.unwrap(),
         Some(file.path)
