@@ -45,14 +45,19 @@ The music matching is the product. The reader around it must be good, but it is 
 
 ## Architecture
 
+**Decided:**
+
+- The app has no YouTube player, because a visible video ruins the reading. YouTube plays in a normal browser tab on the computer, and a small browser extension of this project controls it.
+- A reader on any device can control the music of a paired computer. A phone alone plays its local files.
+
 **Proposed:**
 
-- Tauri v2 with Svelte 5. An EPUB is web content and the YouTube player is a web page, so the app needs a web view on every platform anyway.
+- Tauri v2 with Svelte 5. An EPUB is web content, so the app needs a web view on every platform anyway.
 - The reader uses `foliate-js` (MIT) at a pinned commit, because its API is not stable. A strict content policy blocks scripts from books.
 - Domain logic lives in Rust crates that do not depend on Tauri: books, scene analysis, music data, matching and the playback director. The interface shows their state and sends commands.
 - Scenes and tracks are described with one small, versioned vocabulary: mood, energy, tension, setting, function and instruments. Matching compares those tags, so the data stays small, editable and independent of any model.
 - Music data is a set of small static files with tags and links, never audio. The first delivery is over HTTPS, and contributions are pull requests. BitTorrent makes sense only if the project later shares freely licensed audio.
-
+- The playback director runs on the device that makes the sound, and there is only one for a reading session. The device that reads sends its position, the scene tags and the buttons that the person presses.
 - Every book format, PDF included, becomes an EPUB when it is imported. The reader, the positions and the analysis know only EPUB.
 - Sync is small and goes directly between the paired devices of one person on the local network, without a server. It carries positions, choices, themes and analysis. Books travel only by choice, and music never does.
 - A track has its own ID and can have many sources. MusicBrainz IDs and file paths are never required to identify it.
@@ -61,12 +66,14 @@ The music matching is the product. The reader around it must be good, but it is 
 
 ## Rules for music sources
 
-These come from the [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies) and the [required minimum functionality](https://developers.google.com/youtube/terms/required-minimum-functionality), checked on 2026-12-24. Check them again before you change playback.
+The YouTube rules come from its [terms of service](https://www.youtube.com/static?template=terms), checked on 2026-12-24. Check them again before you change playback. The terms forbid access by "automated means", and YouTube has not said whether an extension may choose the next video. This is a gray area, so keep these limits, and keep the app complete without YouTube.
 
-- Play YouTube only in its embedded player. Keep it visible, at least 200 by 200 pixels, with nothing in front of it, and send a `Referer`. Never play it in the background.
-- Only one YouTube player can start by itself at a time, so there is no crossfade between two YouTube tracks.
+- The app and the extension do not use the YouTube API or the embedded player. Both bring the stricter [developer policies](https://developers.google.com/youtube/terms/developer-policies), which require a visible player.
+- The person starts each session. The extension controls only the tab of that session: open a video, play, pause, move to a time and change the volume. It reads only the state of the player, and the address and title of a video that the person adds.
+- Never skip, block, hide or mute an ad, and never change the page.
 - Never download, cache, proxy, separate or analyze YouTube audio, and never scrape YouTube.
-- Do not derive tags or scores from YouTube API data, and do not keep that data for more than 30 days. Music tags come from people, open metadata or audio that the analyst may use. A model may suggest tags from general knowledge, but they stay marked as provisional until a person or an analysis replaces them.
+- Never open YouTube with an automated browser, in tests, CI or development. Use a fake page.
+- Music tags come from people, open metadata or audio that the analyst may use. A model may suggest tags from general knowledge, but they stay marked as provisional until a person or an analysis replaces them.
 - Analyze audio only from files that the user owns or that have an open license.
 - Check the license of each model and dataset. Several good music models, such as MuQ-MuLan and MERT, forbid commercial use and are not allowed here.
 - The mood data of AcousticBrainz is not reliable. Its own team closed the project for that reason.
