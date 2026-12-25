@@ -9,11 +9,10 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 import onnxruntime
-from scipy.stats import rankdata
 from transformers import AutoTokenizer
 
-Matrix = npt.NDArray[np.float64]
-Flags = npt.NDArray[np.bool_]
+from heads import Matrix, area, rank_correlation
+
 Order = npt.NDArray[np.intp]
 
 SCALES = ("mood", "energy", "tension")
@@ -72,18 +71,6 @@ def spread(count: int, wanted: int) -> list[int]:
     """Return the indexes of the windows in the middle of equal parts of a track."""
     wanted = min(wanted, count)
     return [int((part + 0.5) * count / wanted) for part in range(wanted)]
-
-
-def rank_correlation(one: Matrix, two: Matrix) -> float:
-    """Return the Spearman correlation of two columns."""
-    return float(np.corrcoef(rankdata(one), rankdata(two))[0, 1])
-
-
-def area(scores: Matrix, positive: Flags) -> float:
-    """Return how often a track with the tag scores above a track without it."""
-    ranks = rankdata(scores)
-    count, others = int(positive.sum()), int((~positive).sum())
-    return float((ranks[positive].sum() - count * (count + 1) / 2) / (count * others))
 
 
 def chance(measure: Callable[[Order], float], size: int) -> float:

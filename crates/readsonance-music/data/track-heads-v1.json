@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "heads": [
+    {
+      "name": "mood",
+      "bias": 0.036452
+    },
+    {
+      "name": "energy",
+      "bias": 0.446854
+    },
+    {
+      "name": "tension",
+      "bias": 0.421774
+    },
+    {
+      "name": "functions.combat",
+      "bias": 0.128057
+    },
+    {
+      "name": "functions.chase",
+      "bias": 0.076592
+    },
+    {
+      "name": "functions.danger",
+      "bias": 0.385954
+    },
+    {
+      "name": "functions.mystery",
+      "bias": 0.389548
+    },
+    {
+      "name": "functions.grief",
+      "bias": -0.003228
+    },
+    {
+      "name": "functions.wonder",
+      "bias": 0.069121
+    },
+    {
+      "name": "functions.triumph",
+      "bias": -0.001098
+    },
+    {
+      "name": "functions.travel",
+      "bias": -0.01161
+    },
+    {
+      "name": "functions.rest",
+      "bias": 0.263204
+    },
+    {
+      "name": "functions.daily_life",
+      "bias": 0.412225
+    },
+    {
+      "name": "functions.comedy",
+      "bias": -0.011749
+    },
+    {
+      "name": "instruments.strings",
+      "bias": -0.317578
+    },
+    {
+      "name": "instruments.solo_strings",
+      "bias": -0.112866
+    },
+    {
+      "name": "instruments.piano",
+      "bias": 0.105141
+    },
+    {
+      "name": "instruments.harp",
+      "bias": 0.006046
+    },
+    {
+      "name": "instruments.flute",
+      "bias": 0.037012
+    },
+    {
+      "name": "instruments.woodwinds",
+      "bias": 0.010444
+    },
+    {
+      "name": "instruments.brass",
+      "bias": -0.179485
+    },
+    {
+      "name": "instruments.choir",
+      "bias": -0.053829
+    },
+    {
+      "name": "instruments.organ",
+      "bias": 0.110236
+    },
+    {
+      "name": "instruments.drums",
+      "bias": 0.229562
+    },
+    {
+      "name": "instruments.bells",
+      "bias": -0.048788
+    },
+    {
+      "name": "instruments.synthesizer",
+      "bias": 0.27479
+    },
+    {
+      "name": "vocals.voice",
+      "bias": 0.0175
+    },
+    {
+      "name": "vocals.speech",
+      "bias": 0.0
+    }
+  ]
+}
