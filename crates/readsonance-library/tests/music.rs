@@ -332,6 +332,7 @@ async fn keeps_the_videos_of_the_person() {
     let names: Vec<&str> = videos.iter().map(|video| video.title.as_str()).collect();
     assert_eq!(names, ["A storm", "The sea"]);
     assert_eq!(videos[1].id, TrackId::of_video(&first));
+    assert_eq!(home.library.away_tracks().await.unwrap(), []);
 
     let combat = Correction::Functions(Some([Function::Combat].into()));
     home.library

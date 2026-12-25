@@ -13,13 +13,14 @@ use crate::store::Library;
 
 use super::corrections::{ALBUM, ARTIST, SECONDS, TITLE};
 use super::tracks::LocalTrack;
+use super::videos::VIDEO;
 
 /// The most tracks of this kind. A person chooses them one by one or by albums.
 const MOST_AWAY: usize = 10_000;
 
 impl Library {
-    /// The tracks that the person chose on any device and that have no file here, by ID. Their
-    /// texts say which other music is near them.
+    /// The tracks that the person chose on any device and that have no file or video here, by ID.
+    /// Their texts say which other music is near them.
     ///
     /// # Errors
     ///
@@ -44,7 +45,11 @@ impl Library {
              AND album.record = title.record AND album.field = ?4
              LEFT JOIN fields AS seconds ON seconds.kind = title.kind
              AND seconds.record = title.record AND seconds.field = ?5
-             WHERE title.kind = ?1 AND title.field = ?2
+             WHERE title.kind = ?1 AND title.field = ?2 AND NOT EXISTS (
+                 SELECT 1 FROM fields AS video WHERE video.kind = title.kind
+                 AND video.record = title.record AND video.field = ?6
+                 AND video.value <> 'null'
+             )
              ORDER BY title.record",
         )
         .bind(Kind::Track.as_str())
@@ -52,6 +57,7 @@ impl Library {
         .bind(ARTIST)
         .bind(ALBUM)
         .bind(SECONDS)
+        .bind(VIDEO)
         .fetch_all(&self.pool)
         .await?;
         let mut away = BTreeMap::<TrackId, LocalTrack>::new();
