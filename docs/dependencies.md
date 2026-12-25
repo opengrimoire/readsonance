@@ -22,11 +22,12 @@ Each dependency has a reason. Check the license, the maintenance and the advisor
 | `tauri-plugin-dialog` | MIT or Apache 2.0 | The file dialog of the system. |
 | `tauri-plugin-opener` | MIT or Apache 2.0 | Opens a link of a book in the browser, after the app checks it. |
 | `sqlx` | MIT or Apache 2.0 | The local database. Only SQLite is on, which is built from its C source, so keep it updated. |
-| `tokio` | MIT | Runs the database and the background work. |
+| `tokio` | MIT | Runs the database, the background work and the connection with the browser extension. |
 | `url` | MIT or Apache 2.0 | Checks the address of a link before the app opens it. |
 | `reqwest` | MIT or Apache 2.0 | Downloads the models over HTTPS, and only after the person agrees. It sends no user agent. |
 | `libc` | MIT or Apache 2.0 | Two calls. One gives the memory of a model back to the system on Linux. The other lets the interface go before the analysis on Linux and Android. It was already in the app through other packages. |
 | `rustls` | MIT or Apache 2.0 | The encryption of `reqwest`, with `ring`, which builds on every platform without more tools. `ring` has no post-quantum key exchange. That is enough for public files with a known hash. |
+| `getrandom` | MIT or Apache 2.0 | Random numbers of the system, for the secrets between the app and the browser extension. It was already in the app through other packages. |
 | `unicode-normalization` | MIT or Apache 2.0 | Search finds a word with or without its accents. |
 | `svelte` | MIT | The interface. |
 | `@lucide/svelte` | ISC | The icons. Only the ones in use are in the app. |

@@ -13,12 +13,14 @@ publish = false
 [workspace.dependencies]
 readsonance-analysis = { path = "crates/readsonance-analysis" }
 readsonance-book = { path = "crates/readsonance-book" }
+readsonance-browser = { path = "crates/readsonance-browser" }
 readsonance-director = { path = "crates/readsonance-director" }
 readsonance-library = { path = "crates/readsonance-library" }
 readsonance-models = { path = "crates/readsonance-models" }
 readsonance-music = { path = "crates/readsonance-music" }
 readsonance-playback = { path = "crates/readsonance-playback" }
 readsonance-scenes = { path = "crates/readsonance-scenes" }
+getrandom = { version = "0.4.4", features = ["std"] }
 html5ever = "0.40.1"
 libc = "0.2.192"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["api-24", "load-dynamic", "std"] }

@@ -3599,6 +3599,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "readsonance-browser"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.24",
+ "tokio",
+]
+
+[[package]]
 name = "readsonance-director"
 version = "0.1.0"
 dependencies = [
@@ -5412,6 +5424,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-link 0.101.0",
