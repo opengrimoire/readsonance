@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "scales": {
+    "mood": {
+      "low": { "en": "dark, sad and hopeless", "es": "oscuro, triste y sin esperanza" },
+      "high": { "en": "bright, happy and hopeful", "es": "luminoso, alegre y con esperanza" }
+    },
+    "energy": {
+      "low": { "en": "still, slow and quiet", "es": "quieto, lento y silencioso" },
+      "high": { "en": "fast, loud and full of action", "es": "rápido, ruidoso y lleno de acción" }
+    },
+    "tension": {
+      "low": { "en": "relaxed and safe, nothing is at risk", "es": "relajado y seguro, no hay nada en riesgo" },
+      "high": { "en": "tense, something bad can happen at any moment", "es": "tenso, algo malo puede pasar en cualquier momento" }
+    }
+  },
+  "functions": {
+    "combat": { "en": "a fight, a duel or a battle", "es": "una pelea, un duelo o una batalla" },
+    "chase": { "en": "a pursuit, an escape or a race against time", "es": "una persecución, una huida o una carrera contra el tiempo" },
+    "danger": { "en": "a threat is near and the characters are afraid", "es": "una amenaza está cerca y los personajes tienen miedo" },
+    "mystery": { "en": "a secret, a strange clue or something without explanation", "es": "un secreto, una pista extraña o algo sin explicación" },
+    "grief": { "en": "a death, a loss or a painful goodbye", "es": "una muerte, una pérdida o una despedida dolorosa" },
+    "romance": { "en": "love, desire or tenderness between two people", "es": "amor, deseo o ternura entre dos personas" },
+    "wonder": { "en": "amazement at something beautiful, huge or magical", "es": "asombro ante algo hermoso, enorme o mágico" },
+    "triumph": { "en": "a victory, an achievement or a moment of glory", "es": "una victoria, un logro o un momento de gloria" },
+    "travel": { "en": "a journey on a road, by sea or across a land", "es": "un viaje por un camino, por mar o a través de una tierra" },
+    "rest": { "en": "peace, sleep or a quiet moment after an effort", "es": "paz, sueño o un momento tranquilo después de un esfuerzo" },
+    "daily_life": { "en": "ordinary talk, meals, work and home", "es": "conversaciones comunes, comidas, trabajo y hogar" },
+    "comedy": { "en": "a funny, absurd or playful situation", "es": "una situación graciosa, absurda o juguetona" },
+    "ceremony": { "en": "a wedding, a funeral, a coronation, a ball or a religious act", "es": "una boda, un funeral, una coronación, un baile o un acto religioso" }
+  },
+  "settings": {
+    "tavern": { "en": "an inn or a tavern with drinks and company", "es": "una posada o taberna con bebida y compañía" },
+    "town": { "en": "the streets of a town, a city or a market", "es": "las calles de un pueblo, una ciudad o un mercado" },
+    "castle": { "en": "a castle, a palace or a royal court", "es": "un castillo, un palacio o una corte real" },
+    "forest": { "en": "a forest or wild nature", "es": "un bosque o naturaleza salvaje" },
+    "sea": { "en": "the sea, a ship or an island", "es": "el mar, un barco o una isla" },
+    "mountain": { "en": "mountains, cliffs or high places", "es": "montañas, acantilados o lugares altos" },
+    "desert": { "en": "a desert or a dry and hot land", "es": "un desierto o una tierra seca y caliente" },
+    "snow": { "en": "snow, ice or a hard winter", "es": "nieve, hielo o un invierno duro" },
+    "ruins": { "en": "ruins, tombs, caves or abandoned places", "es": "ruinas, tumbas, cuevas o lugares abandonados" },
+    "sacred_place": { "en": "a church, a temple or a holy place", "es": "una iglesia, un templo o un lugar sagrado" },
+    "night": { "en": "night, darkness, the moon and the stars", "es": "noche, oscuridad, la luna y las estrellas" },
+    "rain": { "en": "rain or a storm", "es": "lluvia o una tormenta" },
+    "technology": { "en": "machines, laboratories, computers or spaceships", "es": "máquinas, laboratorios, computadoras o naves espaciales" }
+  },
+  "colors": {
+    "medieval": { "en": "medieval world with knights and villages", "es": "mundo medieval con caballeros y aldeas" },
+    "classical": { "en": "elegant society between the years 1700 and 1900", "es": "sociedad elegante entre los años 1700 y 1900" },
+    "modern": { "en": "the present time, with cars and telephones", "es": "la época actual, con coches y teléfonos" },
+    "futuristic": { "en": "the future, with advanced technology", "es": "el futuro, con tecnología avanzada" },
+    "east_asian": { "en": "China, Japan or Korea", "es": "China, Japón o Corea" },
+    "nordic": { "en": "Vikings and the cold north of Europe", "es": "vikingos y el norte frío de Europa" },
+    "celtic": { "en": "Ireland, Scotland and Celtic legends", "es": "Irlanda, Escocia y leyendas celtas" },
+    "middle_eastern": { "en": "Arabia, Persia or North Africa", "es": "Arabia, Persia o el norte de África" },
+    "western_frontier": { "en": "cowboys and the American frontier", "es": "vaqueros y la frontera del oeste americano" }
+  },
+  "instruments": {
+    "strings": { "en": "string section", "es": "sección de cuerdas" },
+    "solo_strings": { "en": "solo violin or cello", "es": "violín o violonchelo solista" },
+    "piano": { "en": "piano", "es": "piano" },
+    "acoustic_guitar": { "en": "acoustic guitar or lute", "es": "guitarra acústica o laúd" },
+    "electric_guitar": { "en": "electric guitar", "es": "guitarra eléctrica" },
+    "harp": { "en": "harp", "es": "arpa" },
+    "flute": { "en": "flute or whistle", "es": "flauta" },
+    "woodwinds": { "en": "clarinet, oboe or bassoon", "es": "clarinete, oboe o fagot" },
+    "brass": { "en": "trumpets, horns and trombones", "es": "trompetas, trompas y trombones" },
+    "choir": { "en": "choir", "es": "coro" },
+    "organ": { "en": "organ", "es": "órgano" },
+    "drums": { "en": "drums and percussion", "es": "tambores y percusión" },
+    "bells": { "en": "bells, celesta or music box", "es": "campanas, celesta o caja de música" },
+    "accordion": { "en": "accordion", "es": "acordeón" },
+    "synthesizer": { "en": "synthesizer", "es": "sintetizador" },
+    "east_asian_traditional": { "en": "koto, shakuhachi, erhu or pipa", "es": "koto, shakuhachi, erhu o pipa" }
+  }
+}
