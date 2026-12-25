@@ -11,6 +11,7 @@ mod fit;
 mod reading;
 #[cfg(any(test, feature = "simulate"))]
 pub mod simulate;
+mod themes;
 mod track;
 
 pub use choice::Reason;
@@ -21,4 +22,5 @@ pub use director::{
 };
 pub use fit::{Aspect, Fit, Level, Weights, fit};
 
-pub use track::{Choices, FileId, Source, SourceKind, Track};
+pub use themes::{Theme, Version, character_at};
+pub use track::{Choices, FileId, Place, Source, SourceKind, ThemeChoice, Track};

@@ -10,11 +10,13 @@ use std::time::Duration;
 use readsonance_book::Locator;
 use readsonance_music::TagCorrection;
 use readsonance_music::catalog::{Name, TrackId};
-use readsonance_scenes::{CueSheet, Scene};
+use readsonance_scenes::{Character, CueSheet, Scene};
 use serde::Serialize;
 
+mod cast;
 mod plan;
 
+use cast::Cast;
 pub use plan::{BookPlan, Plan, PlannedScene, PlannedTrack, ScenePlan};
 
 use crate::choice::{Before, Choice, Moment, Next, Reason, Situation, choose_near_border, rank};
@@ -43,6 +45,8 @@ pub enum Event {
         /// Whether the whole book is analyzed.
         complete: bool,
     },
+    /// The characters of the book, the most important first.
+    Characters(Vec<Character>),
     /// The part of the book on the screen.
     Shown {
         /// The first character.
@@ -281,6 +285,7 @@ pub struct Director {
     state: State,
     reading: Reading,
     cues: Arc<Cues>,
+    cast: Cast,
     tracks: Arc<BTreeMap<TrackId, Track>>,
     players: BTreeSet<SourceKind>,
     choices: Choices,
@@ -302,6 +307,7 @@ impl Director {
             seed,
             state: State::Off,
             cues: Arc::default(),
+            cast: Cast::default(),
             tracks: Arc::default(),
             players: BTreeSet::new(),
             choices: Choices::default(),
@@ -359,6 +365,7 @@ impl Director {
             Event::Music(on) => self.turn(on, now),
             Event::Opened(sections) => {
                 self.cues = Arc::new(Cues::new(Extent::new(&sections)));
+                self.forget_cast();
                 self.reading.restart();
                 self.forget_scene();
             }
@@ -366,8 +373,10 @@ impl Director {
                 self.cues = Arc::default();
                 self.reading.restart();
                 self.close(now);
+                self.forget_cast();
             }
             Event::Cues { sheet, complete } => self.learn(sheet, complete, now),
+            Event::Characters(characters) => self.meet_characters(characters),
             Event::Shown { start, end } => {
                 let start = self.cues.extent.at(start);
                 let end = self.cues.extent.at(end).max(start + 1);
@@ -376,6 +385,7 @@ impl Director {
             Event::Tracks(tracks) => {
                 let tracks = tracks.into_iter().map(|track| (track.id.clone(), track));
                 self.tracks = Arc::new(tracks.collect());
+                self.suggest();
                 self.recognize();
                 self.obey(now);
             }
@@ -448,6 +458,7 @@ impl Director {
         let said = self.said_here(now);
         let before = self.scene_start(now);
         Arc::make_mut(&mut self.cues).learn(sheet, complete, &self.choices);
+        self.suggest();
         // The borders and the tags move while the book is analyzed. That alone is not a new scene.
         let after = self.scene_start(now);
         if let State::Playing(play) | State::Paused(play) = &mut self.state
@@ -470,6 +481,7 @@ impl Director {
         let said = self.said_here(now);
         self.choices = choices;
         Arc::make_mut(&mut self.cues).follow(&self.choices);
+        self.suggest();
         if self.said_here(now) != said {
             self.forget_scene();
         }
@@ -491,6 +503,7 @@ impl Director {
             self.broken.retain(|source| source.kind() != *kind);
         }
         self.players = players;
+        self.suggest();
         match &self.state {
             State::Playing(play) | State::Planned(play) | State::Paused(play)
                 if !self.players.contains(&play.source.kind()) =>
@@ -577,9 +590,11 @@ impl Director {
         if let Some(lock) = self.lock_on(track, now) {
             return vec![lock];
         }
+        let theme = self.theme_here(track, now).map(Reason::Theme);
         match self.fit_here(track, now) {
             Some((rank, aspects)) if rank >= self.config.least_rank => {
-                aspects.into_iter().map(Reason::Fits).collect()
+                let aspects = aspects.into_iter().map(Reason::Fits);
+                theme.into_iter().chain(aspects).collect()
             }
             _ => vec![Reason::ToItsEnd],
         }
@@ -675,6 +690,7 @@ impl Director {
                     play.set(sound, now);
                 }
                 if sound == Sound::Sounding {
+                    self.cast.keep(play, &self.cues.characters);
                     self.heard.insert(play.track.clone(), now);
                     self.failures.remove(&play.source.kind());
                 }
@@ -726,9 +742,14 @@ impl Director {
 
     /// Ends the current play. `tell` is false when the player already knows.
     fn leave(&mut self, now: Duration, tell: bool) {
-        if let State::Playing(play) | State::Planned(play) | State::Paused(play) = &self.state {
-            if !play.sounded(now).is_zero() {
+        if let State::Playing(play) | State::Planned(play) | State::Paused(play) = &mut self.state {
+            let time = play.sounded(now);
+            if !time.is_zero() {
                 self.heard.insert(play.track.clone(), now);
+                self.cast.count(&play.track, time);
+                // Its time is counted now. It must not count again until another play replaces it.
+                play.sounded = Duration::ZERO;
+                play.since = now;
             }
             if tell {
                 self.commands.push(Command::Stop(play.id));
@@ -774,6 +795,8 @@ impl Director {
             broken: &self.broken,
             heard: &self.heard,
             skipped: &self.skipped,
+            themes: &self.cast.themes,
+            theme_time: self.theme_time(now),
             before,
             seed: self.seed,
         }
@@ -794,6 +817,7 @@ impl Director {
             .map(|next| Next {
                 scene: &next.scene.tags,
                 left,
+                theme: self.theme_to_start(next.leader, now),
             });
         let peak = cue
             .scene
@@ -804,6 +828,7 @@ impl Director {
             scene: &cue.scene.tags,
             next,
             peak,
+            theme: self.theme_to_start(cue.leader, now),
         })
     }
 
@@ -908,6 +933,7 @@ impl Director {
             self.commands.push(Command::Stop(play.id));
             self.fail(now);
         }
+        self.visit(now);
         self.explain(now);
         match &self.state {
             State::Off | State::Paused(_) | State::Unavailable(_) => {}

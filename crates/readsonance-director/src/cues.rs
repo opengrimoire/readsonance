@@ -1,10 +1,12 @@
 //! The scenes of the book, with everything that the person says about them.
 
+use std::sync::Arc;
+
 use readsonance_book::Locator;
 use readsonance_music::TagCorrection;
 use readsonance_music::catalog::TrackId;
 use readsonance_music::vocabulary::Tags;
-use readsonance_scenes::{CueSheet, Scene};
+use readsonance_scenes::{Character, CueSheet, Scene, leader};
 
 use crate::reading::Extent;
 use crate::track::Choices;
@@ -24,6 +26,17 @@ pub(crate) struct Cue {
     pub said: Vec<TagCorrection>,
     /// The track that the person chose for it.
     pub lock: Option<TrackId>,
+    /// The number of the character who leads it.
+    pub leader: Option<usize>,
+    /// The numbers of the characters who are there.
+    pub present: Vec<usize>,
+}
+
+impl Cue {
+    /// How much it counts among the others.
+    pub fn weight(&self) -> f32 {
+        self.scene.words.max(1) as f32
+    }
 }
 
 /// The scenes of the book, as far as they are known.
@@ -35,6 +48,8 @@ pub(crate) struct Cues {
     pub list: Vec<Cue>,
     /// Whether the whole book is analyzed.
     pub complete: bool,
+    /// Everybody who is found in the book.
+    pub characters: Arc<Vec<Character>>,
 }
 
 impl Cues {
@@ -58,10 +73,33 @@ impl Cues {
                 scene,
                 said: Vec::new(),
                 lock: None,
+                leader: None,
+                present: Vec::new(),
             })
             .collect();
         self.complete = complete;
+        self.cast();
         self.follow(choices);
+    }
+
+    /// Takes the characters of the book in place of the ones before.
+    pub fn meet(&mut self, characters: Vec<Character>) {
+        self.characters = Arc::new(characters);
+        self.cast();
+    }
+
+    /// Finds who is in each scene and who leads it.
+    fn cast(&mut self) {
+        let place = |place: Locator| (place.section, place.offset);
+        for cue in &mut self.list {
+            let (start, end) = (place(cue.scene.start), place(cue.scene.end));
+            cue.leader = leader(&self.characters, start, end);
+            cue.present = (0..)
+                .zip(self.characters.iter())
+                .filter(|(_, character)| character.is_present(start, end))
+                .map(|(index, _)| index)
+                .collect();
+        }
     }
 
     /// Gives each scene what the person chose for it. The first choice wins, if a scene has two.

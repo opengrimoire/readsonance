@@ -3,12 +3,13 @@
 use std::path::Path;
 use std::time::Duration;
 
+use readsonance_book::Locator;
 use readsonance_director::simulate::{Habit, Simulation, rank};
-use readsonance_director::{Config, FileId, Source, Track};
+use readsonance_director::{Config, FileId, Source, Theme, Track, Version};
 use readsonance_music::catalog::{CatalogTrack, Link, read_catalog};
 use readsonance_music::vocabulary::{Tags, Vocals};
 use readsonance_music::{Guess, guess};
-use readsonance_scenes::cue_sheet;
+use readsonance_scenes::{characters, cue_sheet, leader};
 
 use crate::books::{BookEntry, Split, load};
 use crate::files::{LabError, read_json};
@@ -93,6 +94,7 @@ pub fn run(
     let only_catalog: Vec<Track> = videos.collect();
     let mixed: Vec<Track> = only_catalog.iter().cloned().chain(files).collect();
     let vectors = read_vectors(passages)?;
+    let mut themed = Themed::default();
     for entry in read_json::<Vec<BookEntry>>(&data.join(BOOKS))? {
         if entry.split != Split::Development {
             continue;
@@ -110,10 +112,18 @@ pub fn run(
                 .map(|section| section.length())
                 .collect(),
             sheet: cue_sheet(&book, &passages, &impressions),
+            characters: characters(&book),
             tracks: only_catalog.clone(),
             seed: SEED,
         };
         println!("{}", entry.id);
+        let themes = simulation.themes();
+        print_themes(&simulation, &themes, &catalog);
+        let here: Vec<&SceneCase> = scenes
+            .iter()
+            .filter(|scene| scene.source == entry.id)
+            .collect();
+        themed.add(&gate, &here, &simulation, &themes)?;
         for habit in Habit::ALL {
             let report = simulation.run(habit, Duration::from_hours(HOURS));
             println!("  catalog, {habit:?}: {report}");
@@ -131,6 +141,7 @@ pub fn run(
         let report = only_names.run(Habit::Steady, Duration::from_hours(HOURS));
         println!("  only the words of the titles, Steady: {report}");
     }
+    themed.print();
     Ok(())
 }
 
@@ -224,4 +235,157 @@ fn compare(gate: &Gate, scenes: &[SceneCase], tracks: &[Pair]) -> Result<(), Lab
         );
     }
     Ok(())
+}
+
+/// Prints the themes of a book, and how many scenes of each character they serve.
+fn print_themes(book: &Simulation, themes: &[Theme], catalog: &[CatalogTrack]) {
+    for theme in themes {
+        let character = &book.characters[theme.character];
+        let tracks: Vec<&CatalogTrack> = theme
+            .tracks
+            .iter()
+            .filter_map(|id| catalog.iter().find(|track| track.id == *id))
+            .collect();
+        let led = book.sheet.scenes.iter().filter(|scene| {
+            let place = |place: Locator| (place.section, place.offset);
+            leader(&book.characters, place(scene.start), place(scene.end)) == Some(theme.character)
+        });
+        let (mut all, mut served) = (0, 0);
+        for scene in led {
+            let fits = |track: &&CatalogTrack| {
+                rank(&scene.tags, &track.known().tags, &book.config) >= book.config.least_rank
+            };
+            all += 1;
+            served += usize::from(tracks.iter().any(fits));
+        }
+        let work = tracks.first().and_then(|track| track.work.as_ref());
+        println!(
+            "  {}: {}, music for {served} of {all} scenes",
+            character.name(),
+            work.map_or("no soundtrack", |work| work.as_str()),
+        );
+        for track in tracks {
+            let tags = track.known().tags;
+            println!(
+                "    {:?}: {} (energy {:.1}, tension {:.1}, mood {:.1})",
+                Version::of(&tags),
+                track.title.as_str(),
+                tags.energy.map_or(f32::NAN, f32::from),
+                tags.tension.map_or(f32::NAN, f32::from),
+                tags.mood.map_or(f32::NAN, f32::from),
+            );
+        }
+    }
+}
+
+/// How good the choices are without themes, and in the worst case with them: every theme can always
+/// start, and its tracks never play elsewhere.
+#[derive(Default)]
+struct Themed {
+    /// The scenes of a character with a theme, and the others.
+    led: [Quality; 2],
+    other: [Quality; 2],
+}
+
+/// The sums of some scenes.
+#[derive(Default)]
+struct Quality {
+    scenes: usize,
+    served: usize,
+    fits: f64,
+    clashes: f64,
+}
+
+impl Themed {
+    fn add(
+        &mut self,
+        gate: &Gate,
+        scenes: &[&SceneCase],
+        book: &Simulation,
+        themes: &[Theme],
+    ) -> Result<(), LabError> {
+        let owner = |track: &Track| {
+            let mut owners = themes.iter();
+            owners.find(|theme| theme.tracks.contains(&track.id))
+        };
+        let is_known =
+            |tags: &Tags| tags.mood.is_some() && tags.energy.is_some() && tags.tension.is_some();
+        for scene in scenes {
+            let who = leader(&book.characters, scene.range.0, scene.range.1);
+            let who = who.filter(|who| themes.iter().any(|theme| theme.character == *who));
+            let sums = if who.is_some() {
+                &mut self.led
+            } else {
+                &mut self.other
+            };
+            for (with_themes, sums) in [false, true].into_iter().zip(sums) {
+                let mut ranks = Vec::new();
+                for track in book.tracks.iter().filter(|track| is_known(&track.tags)) {
+                    let mut value = rank(&scene.scene, &track.tags, &book.config);
+                    if value < book.config.least_rank {
+                        continue;
+                    }
+                    if with_themes && let Some(theme) = owner(track) {
+                        if who != Some(theme.character) {
+                            continue;
+                        }
+                        value += book.config.theme;
+                    }
+                    ranks.push((value, verdict(gate, &scene.label, &track.tags)?));
+                }
+                sums.add(&ranks, book.config.near_best);
+            }
+        }
+        Ok(())
+    }
+
+    fn print(&self) {
+        println!("the catalog without themes, and in the worst case with them");
+        for (name, sums) in [
+            ("scenes of a character with a theme", &self.led),
+            ("other scenes", &self.other),
+        ] {
+            for (kind, sums) in ["without", "with"].iter().zip(sums) {
+                let count = sums.served.max(1) as f64;
+                println!(
+                    "  {name}, {kind}: music in {} of {}, fits {:.2}, clashes {:.2}",
+                    sums.served,
+                    sums.scenes,
+                    sums.fits / count,
+                    sums.clashes / count,
+                );
+            }
+        }
+        for (index, kind) in ["without", "with"].iter().enumerate() {
+            let sum = |read: fn(&Quality) -> f64| read(&self.led[index]) + read(&self.other[index]);
+            let count = sum(|sums| sums.served as f64).max(1.0);
+            println!(
+                "  all scenes, {kind}: fits {:.3}, clashes {:.3}",
+                sum(|sums| sums.fits) / count,
+                sum(|sums| sums.clashes) / count,
+            );
+        }
+    }
+}
+
+impl Quality {
+    /// Adds a scene with the tracks that can play in it. Each of the best ones is as probable.
+    fn add(&mut self, ranks: &[(f32, (bool, bool))], near_best: f32) {
+        self.scenes += 1;
+        let best = ranks.iter().map(|(rank, _)| *rank).fold(f32::MIN, f32::max);
+        let near: Vec<(bool, bool)> = ranks
+            .iter()
+            .filter(|(rank, _)| *rank >= best - near_best)
+            .map(|(_, verdict)| *verdict)
+            .collect();
+        if near.is_empty() {
+            return;
+        }
+        let share = |read: fn(&(bool, bool)) -> bool| {
+            near.iter().filter(|verdict| read(verdict)).count() as f64 / near.len() as f64
+        };
+        self.served += 1;
+        self.fits += share(|verdict| verdict.0);
+        self.clashes += share(|verdict| verdict.1);
+    }
 }

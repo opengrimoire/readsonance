@@ -7,6 +7,8 @@ use readsonance_music::catalog::{Name, TrackId, VideoId};
 use readsonance_music::vocabulary::{Style, Tags, Vocals};
 use serde::{Deserialize, Serialize};
 
+use crate::Config;
+
 /// The number of a music file on this device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct FileId(pub i64);
@@ -65,6 +67,13 @@ pub struct Track {
     pub peak: Option<Duration>,
 }
 
+impl Track {
+    /// How long it probably plays.
+    pub(crate) fn expected(&self, config: &Config) -> Duration {
+        self.length.unwrap_or(config.usual_length)
+    }
+}
+
 /// What the person chose for the book. It is stored outside of the director.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Choices {
@@ -80,6 +89,21 @@ pub struct Choices {
     /// The tags of a scene, by a place inside the scene. The first one wins when two are about the
     /// same part of one scene.
     pub scene_tags: Vec<(Locator, TagCorrection)>,
+    /// The themes of characters, by a place that names them. The first one wins when two are about the
+    /// same character.
+    pub themes: Vec<(Place, ThemeChoice)>,
     /// Allows songs with words. Speech never plays.
     pub lyrics: bool,
+}
+
+/// The section and the characters before a name in the book. It says who somebody is without a name.
+pub type Place = (u32, u32);
+
+/// What a character has instead of the theme that the app would suggest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ThemeChoice {
+    /// No theme.
+    Off,
+    /// These tracks.
+    Tracks(Vec<TrackId>),
 }

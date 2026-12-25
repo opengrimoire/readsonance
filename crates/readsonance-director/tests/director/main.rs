@@ -6,6 +6,8 @@
     reason = "a test stops at the first surprise"
 )]
 
+mod themes;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 

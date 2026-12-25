@@ -5,6 +5,7 @@ use std::time::Duration;
 use readsonance_book::Locator;
 
 use crate::Config;
+use crate::track::Place;
 
 /// A move this short says nothing about the speed.
 const LEAST_MEASURE: u64 = 300;
@@ -36,18 +37,23 @@ impl Extent {
 
     /// Characters of the book before a place. A place outside of the book moves to its end.
     pub fn at(&self, place: Locator) -> u64 {
-        let section = usize::try_from(place.section).unwrap_or(usize::MAX);
+        self.of((place.section, place.offset))
+    }
+
+    /// The same, for a section and an offset.
+    pub fn of(&self, (section, offset): Place) -> u64 {
+        let section = usize::try_from(section).unwrap_or(usize::MAX);
         match (
             self.starts.get(section),
             self.starts.get(section.saturating_add(1)),
         ) {
-            (Some(start), Some(end)) => (start + u64::from(place.offset)).min(*end),
+            (Some(start), Some(end)) => (start + u64::from(offset)).min(*end),
             _ => self.length(),
         }
     }
 
     /// The section and the offset of a character of the book.
-    pub fn place(&self, point: u64) -> (u32, u32) {
+    pub fn place(&self, point: u64) -> Place {
         let section = self
             .starts
             .partition_point(|start| *start <= point)

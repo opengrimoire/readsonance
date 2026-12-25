@@ -446,6 +446,7 @@ impl Conductor {
                 .iter()
                 .map(|(place, id)| (*place, known(id)))
                 .collect(),
+            themes: Vec::new(),
             scene_tags: self.choices.scene_tags.clone(),
             style: self.choices.style,
             lyrics: self.choices.lyrics,

@@ -9,21 +9,19 @@ use std::time::Duration;
 use readsonance_book::Locator;
 use readsonance_music::catalog::TrackId;
 use readsonance_music::vocabulary::Tags;
-use readsonance_scenes::CueSheet;
+use readsonance_scenes::{Character, CueSheet};
 
 use crate::choice::{self, Moment};
 use crate::reading::Extent;
 use crate::{
     Change, Command, Config, Director, Event, PlayId, Reason, Signal, Silence, Sound, SourceKind,
-    Status, Track,
+    Status, Theme, Track,
 };
 
 /// Counted characters on one screen.
 const SCREEN: u64 = 1500;
 /// Time from the command until the track sounds.
 const START_DELAY: Duration = Duration::from_secs(2);
-/// Length of a track that has no known length.
-const USUAL_LENGTH: Duration = Duration::from_mins(3);
 
 /// How well a track fits a scene, as the director sees it, from -1 to 1.
 pub fn rank(scene: &Tags, track: &Tags, config: &Config) -> f32 {
@@ -31,6 +29,7 @@ pub fn rank(scene: &Tags, track: &Tags, config: &Config) -> f32 {
         scene,
         next: None,
         peak: None,
+        theme: None,
     };
     choice::rank(&moment, track, config).0
 }
@@ -70,6 +69,8 @@ pub struct Simulation {
     pub sections: Vec<u32>,
     /// The scenes.
     pub sheet: CueSheet,
+    /// The characters, the most important first.
+    pub characters: Vec<Character>,
     /// Every track.
     pub tracks: Vec<Track>,
     /// Changes the order of equal tracks.
@@ -99,6 +100,16 @@ pub struct Report {
     pub idle: Duration,
     /// The longest time without music while the person reads.
     pub longest_silence: Duration,
+    /// Time with music.
+    pub music: Duration,
+    /// The part of it with a track that belongs to a theme.
+    pub themed: Duration,
+    /// Plays because of a theme.
+    pub theme_starts: u32,
+    /// Themes that started again before they rested.
+    pub hasty_themes: u32,
+    /// Different characters whose theme started.
+    pub heard_characters: usize,
 }
 
 impl Report {
@@ -112,6 +123,11 @@ impl Report {
         self.silence.as_secs_f32() / self.reading().as_secs_f32().max(f32::MIN_POSITIVE)
     }
 
+    /// The part of the music that belongs to a theme.
+    pub fn themed_share(&self) -> f32 {
+        self.themed.as_secs_f32() / self.music.as_secs_f32().max(f32::MIN_POSITIVE)
+    }
+
     fn reading(&self) -> Duration {
         self.time.saturating_sub(self.idle)
     }
@@ -122,7 +138,8 @@ impl fmt::Display for Report {
         write!(
             formatter,
             "{:.1} h, scene changes/h {:.1}, continuations/h {:.1}, tracks {}, repeats {} \
-             ({} needless), without music {:.1} % (longest {} s), nobody reads {} min",
+             ({} needless), without music {:.1} % (longest {} s), nobody reads {} min, \
+             themes/h {:.1} of {} characters, {:.0} % of the music ({} hasty)",
             self.time.as_secs_f32() / 3600.0,
             self.per_hour(self.scene_changes),
             self.per_hour(self.continuations),
@@ -132,6 +149,10 @@ impl fmt::Display for Report {
             self.silent_share() * 100.0,
             self.longest_silence.as_secs(),
             self.idle.as_secs() / 60,
+            self.per_hour(self.theme_starts),
+            self.heard_characters,
+            self.themed_share() * 100.0,
+            self.hasty_themes,
         )
     }
 }
@@ -166,23 +187,14 @@ impl Simulation {
             tracks: BTreeSet::new(),
             player: None,
             silent_since: Some(Duration::ZERO),
-            rest: self.config.rest,
+            config: &self.config,
+            characters: BTreeSet::new(),
             lengths,
         };
-        let first = [
-            Event::Tracks(self.tracks.clone()),
-            Event::Players([SourceKind::Files, SourceKind::Youtube].into()),
-            Event::Opened(self.sections.clone()),
-            Event::Cues {
-                sheet: self.sheet.clone(),
-                complete: true,
-            },
-            Event::Music(true),
-        ];
         let mut now = Duration::ZERO;
-        for event in first {
+        for event in self.opening().into_iter().chain([Event::Music(true)]) {
             let commands = director.handle(now, event);
-            run.obey(commands, now, &director.status());
+            run.obey(commands, now, &director);
         }
         let mut moves = moves.into_iter().peekable();
         loop {
@@ -200,7 +212,7 @@ impl Simulation {
             if next > length {
                 break;
             }
-            run.pass(now, next, &director.status());
+            run.pass(now, next, &director);
             now = next;
             let commands = if next_move == Some(now)
                 && let Some((_, place)) = moves.next()
@@ -221,14 +233,38 @@ impl Simulation {
             } else {
                 director.tick(now)
             };
-            run.obey(commands, now, &director.status());
+            run.obey(commands, now, &director);
             if moves.peek().is_none() {
                 break;
             }
         }
         run.report.time = now;
         run.report.tracks = run.tracks.len();
+        run.report.heard_characters = run.characters.len();
         run.report
+    }
+
+    /// The themes that the characters get.
+    pub fn themes(&self) -> Vec<Theme> {
+        let mut director = Director::new(self.config.clone(), self.seed, BTreeMap::new());
+        for event in self.opening() {
+            director.handle(Duration::ZERO, event);
+        }
+        director.themes().to_vec()
+    }
+
+    /// What happens when the book opens.
+    fn opening(&self) -> [Event; 5] {
+        [
+            Event::Tracks(self.tracks.clone()),
+            Event::Players([SourceKind::Files, SourceKind::Youtube].into()),
+            Event::Opened(self.sections.clone()),
+            Event::Cues {
+                sheet: self.sheet.clone(),
+                complete: true,
+            },
+            Event::Characters(self.characters.clone()),
+        ]
     }
 
     /// The place of a character of the book.
@@ -259,15 +295,16 @@ struct Run<'a> {
     tracks: BTreeSet<TrackId>,
     player: Option<Player>,
     silent_since: Option<Duration>,
-    rest: Duration,
+    config: &'a Config,
+    characters: BTreeSet<usize>,
     lengths: BTreeMap<&'a TrackId, Option<Duration>>,
 }
 
 impl Run<'_> {
     /// Adds the time until the next event to what the director shows.
-    fn pass(&mut self, now: Duration, next: Duration, status: &Status) {
+    fn pass(&mut self, now: Duration, next: Duration, director: &Director) {
         let time = next - now;
-        match status {
+        match director.status() {
             Status::Waiting {
                 silence: Silence::Idle,
             } => {
@@ -275,7 +312,11 @@ impl Run<'_> {
                 self.silent_since = None;
             }
             Status::Playing(play) | Status::Planned(play) if play.sound == Sound::Sounding => {
-                self.heard.insert(play.track.clone(), next);
+                self.report.music += time;
+                if director.theme_of(&play.track).is_some() {
+                    self.report.themed += time;
+                }
+                self.heard.insert(play.track, next);
                 self.silent_since = None;
             }
             _ => {
@@ -286,23 +327,44 @@ impl Run<'_> {
         }
     }
 
-    fn explain(&mut self, track: &TrackId, reasons: &[Reason], now: Duration) {
+    fn explain(&mut self, track: &TrackId, reasons: &[Reason], now: Duration, director: &Director) {
         self.report.unexplained += u32::from(reasons.is_empty());
-        let is_repeat = self
-            .heard
-            .get(track)
-            .is_some_and(|heard| now - *heard < self.rest);
+        let is_recent = |track: &TrackId, rest: Duration| {
+            self.heard
+                .get(track)
+                .is_some_and(|heard| now - *heard < rest)
+        };
+        let is_repeat = is_recent(track, self.config.rest);
         let has_cause = reasons.iter().any(|reason| {
             matches!(
                 reason,
-                Reason::OnlyThisFits | Reason::Loop | Reason::SceneLock | Reason::BookLock
+                Reason::OnlyThisFits
+                    | Reason::Loop
+                    | Reason::SceneLock
+                    | Reason::BookLock
+                    | Reason::Theme(_)
             )
         });
         self.report.repeats += u32::from(is_repeat);
         self.report.needless_repeats += u32::from(is_repeat && !has_cause);
+        // A loop goes on, so it is not a start.
+        if let Some(theme) = director.theme_of(track)
+            && !reasons.contains(&Reason::Loop)
+        {
+            let mut family = theme.tracks.iter();
+            let is_hasty = family.any(|track| is_recent(track, self.config.theme_rest));
+            self.report.hasty_themes += u32::from(is_hasty);
+            if reasons
+                .iter()
+                .any(|reason| matches!(reason, Reason::Theme(_)))
+            {
+                self.report.theme_starts += 1;
+                self.characters.insert(theme.character);
+            }
+        }
     }
 
-    fn obey(&mut self, commands: Vec<Command>, now: Duration, status: &Status) {
+    fn obey(&mut self, commands: Vec<Command>, now: Duration, director: &Director) {
         for command in commands {
             match command {
                 Command::Play {
@@ -321,10 +383,13 @@ impl Run<'_> {
                     self.player = Some(Player {
                         play,
                         sounds,
-                        ends: sounds + length.unwrap_or(USUAL_LENGTH).saturating_sub(from),
+                        ends: sounds
+                            + length
+                                .unwrap_or(self.config.usual_length)
+                                .saturating_sub(from),
                     });
-                    if let Status::Playing(playing) = status {
-                        self.explain(&track, &playing.reasons, now);
+                    if let Status::Playing(playing) = director.status() {
+                        self.explain(&track, &playing.reasons, now, director);
                     }
                     self.tracks.insert(track);
                 }
@@ -436,6 +501,7 @@ mod tests {
                 method: 1,
                 scenes: found,
             },
+            characters: Vec::new(),
             tracks,
             seed: 7,
         }

@@ -199,7 +199,10 @@ impl Plan {
             State::Planned(_) if is_here => self.director.decide(self.now, None).ok(),
             _ => choose(
                 &self.situation(cue.lock.as_ref()),
-                &Moment::only(&cue.scene.tags),
+                &Moment {
+                    theme: self.director.known_leader(cue.leader, self.now),
+                    ..Moment::only(&cue.scene.tags)
+                },
             ),
         };
         choice.map(|choice| (choice.track, choice.reasons))
@@ -216,6 +219,7 @@ impl Plan {
             scene_lock,
             heard: &NEVER,
             skipped: &NEVER,
+            theme_time: Duration::MAX,
             ..self.director.situation(self.now, None, None)
         }
     }

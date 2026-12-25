@@ -7,6 +7,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::Command;
 
+use readsonance_book::Locator;
 use readsonance_director::{Weights, fit};
 use readsonance_music::describe;
 use readsonance_music::vocabulary::{Tags, VERSION};
@@ -246,6 +247,8 @@ pub struct SceneCase {
     pub span: String,
     /// ID of the book.
     pub source: String,
+    /// Where its scene starts and ends.
+    pub range: ((u32, u32), (u32, u32)),
     /// First passage of the chapter, and the one after its last.
     passages: (usize, usize),
     /// What people or models that read it say.
@@ -300,6 +303,7 @@ pub fn read_scenes(
             .map(|chapter| (chapter.start.section, chapter.start.offset))
             .collect();
         let chapter_of = |place: (u32, u32)| chapters.partition_point(|start| *start <= place);
+        let place = |place: Locator| (place.section, place.offset);
         for span in spans.iter().filter(|span| span.book == entry.id) {
             let Some(label) = labels.get(&span.id) else {
                 continue;
@@ -317,6 +321,7 @@ pub fn read_scenes(
                 passages: (first, last),
                 span: span.id.clone(),
                 source: entry.id.clone(),
+                range: (place(scene.start), place(scene.end)),
                 book: whole.clone(),
             });
         }

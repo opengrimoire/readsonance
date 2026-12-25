@@ -38,6 +38,22 @@ pub struct Config {
     pub longest_loop: Duration,
     /// How long a track rests after it was heard.
     pub rest: Duration,
+    /// Added to the rank of a track of the theme of the character who leads the scene.
+    pub theme: f32,
+    /// How long a theme rests after it was heard.
+    pub theme_rest: Duration,
+    /// The largest part of the music that themes can be.
+    pub theme_share: f32,
+    /// The most characters with a theme.
+    pub most_themes: usize,
+    /// The least and the most tracks of a theme that the app suggests.
+    pub theme_tracks: (usize, usize),
+    /// How many tracks most scenes keep when a suggested theme takes some.
+    pub theme_spare: usize,
+    /// How much it costs a theme to sound like another one.
+    pub theme_alike: f32,
+    /// The length of a track that has no known length.
+    pub usual_length: Duration,
     /// How long a page is shown before it counts.
     pub settle: Duration,
     /// How long the page is shown after a jump or a step back, because the person often returns.
@@ -74,6 +90,14 @@ impl Default for Config {
             early: Duration::from_secs(15),
             longest_loop: Duration::from_mins(10),
             rest: Duration::from_mins(45),
+            theme: 0.12,
+            theme_rest: Duration::from_mins(15),
+            theme_share: 0.3,
+            most_themes: 5,
+            theme_tracks: (3, 4),
+            theme_spare: 6,
+            theme_alike: 0.1,
+            usual_length: Duration::from_mins(3),
             settle: Duration::from_secs(4),
             settle_after_jump: Duration::from_secs(30),
             idle: Duration::from_mins(10),

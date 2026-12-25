@@ -8,6 +8,7 @@ use readsonance_music::catalog::{Name, TrackId};
 use readsonance_music::vocabulary::{Tags, Vocals};
 use serde::{Deserialize, Serialize};
 
+use crate::themes::{Themes, Version};
 use crate::track::{Choices, Source, SourceKind, Track};
 use crate::{Aspect, Config, fit};
 
@@ -21,6 +22,8 @@ pub enum Reason {
     BookLock,
     /// It was made to repeat, and it still fits.
     Loop,
+    /// It belongs to the theme of the character who leads the scene, and it is this side of it.
+    Theme(Version),
     /// It shares this with the scene.
     Fits(Aspect),
     /// It is from the soundtrack that was playing.
@@ -42,6 +45,8 @@ pub(crate) struct Moment<'a> {
     pub next: Option<Next<'a>>,
     /// Time until the peak of the scene.
     pub peak: Option<Duration>,
+    /// The character who leads the scene, if their theme can start now.
+    pub theme: Option<usize>,
 }
 
 impl<'a> Moment<'a> {
@@ -51,6 +56,17 @@ impl<'a> Moment<'a> {
             scene,
             next: None,
             peak: None,
+            theme: None,
+        }
+    }
+}
+
+impl Moment<'_> {
+    /// The character whose theme can start: the one of the scene in which most of the track plays.
+    fn theme_to_start(&self, config: &Config) -> Option<usize> {
+        match self.next {
+            Some(next) if next.left < config.least_play / 2 => next.theme,
+            _ => self.theme,
         }
     }
 }
@@ -61,6 +77,18 @@ pub(crate) struct Next<'a> {
     pub scene: &'a Tags,
     /// Time until it starts.
     pub left: Duration,
+    /// The character who leads it, if their theme can start now.
+    pub theme: Option<usize>,
+}
+
+impl<'a> Next<'a> {
+    /// The scene as if it was here.
+    fn alone(&self) -> Moment<'a> {
+        Moment {
+            theme: self.theme,
+            ..Moment::only(self.scene)
+        }
+    }
 }
 
 /// The track that just ended.
@@ -89,6 +117,9 @@ pub(crate) struct Situation<'a> {
     pub heard: &'a BTreeMap<TrackId, Duration>,
     /// When the person skipped a track.
     pub skipped: &'a BTreeMap<TrackId, Duration>,
+    pub themes: &'a Themes,
+    /// The longest track of a theme that can start now. Themes are only a part of the music.
+    pub theme_time: Duration,
     pub before: Option<Before<'a>>,
     /// Changes the order of tracks that are equally good.
     pub seed: u64,
@@ -200,12 +231,26 @@ impl Situation<'_> {
             .collect()
     }
 
+    /// Whether a track can start only when nothing else fits, because it was heard or because it
+    /// belongs to a theme that does not start now. A theme has its own time to rest.
+    fn is_tired(&self, track: &Track, theme: Option<usize>) -> bool {
+        match self.themes.owner(&track.id) {
+            Some(owner) => theme != Some(owner) || track.expected(self.config) > self.theme_time,
+            None => self.is_within_rest(self.heard, &track.id),
+        }
+    }
+
     /// Adds what makes a good track better: its soundtrack, its source and its peak.
     fn improve(&self, candidate: &mut Candidate<'_>, moment: &Moment<'_>) {
         let soundtrack = self.before.and_then(|before| before.soundtrack);
         if soundtrack.is_some() && soundtrack == candidate.track.soundtrack.as_ref() {
             candidate.rank += self.config.same_soundtrack;
             candidate.reasons.push(Reason::SameSoundtrack);
+        }
+        if self.themes.owner(&candidate.track.id).is_some() {
+            candidate.rank += self.config.theme;
+            let version = Version::of(&candidate.track.tags);
+            candidate.reasons.insert(0, Reason::Theme(version));
         }
         if candidate.source.kind() == SourceKind::Files {
             candidate.rank += self.config.local_file;
@@ -267,10 +312,15 @@ pub(crate) fn rank(moment: &Moment<'_>, track: &Tags, config: &Config) -> (f32, 
 /// decides: the current scene, a short silence, or the next scene when it is almost there.
 pub(crate) fn choose_near_border(situation: &Situation<'_>, moment: &Moment<'_>) -> Option<Choice> {
     choose(situation, moment).or_else(|| match moment.next? {
-        next if next.left <= situation.config.early => choose(situation, &Moment::only(next.scene)),
-        next if next.left >= situation.config.least_play / 2 => {
-            choose(situation, &Moment::only(moment.scene))
-        }
+        next if next.left <= situation.config.early => choose(situation, &next.alone()),
+        next if next.left >= situation.config.least_play / 2 => choose(
+            situation,
+            &Moment {
+                next: None,
+                peak: None,
+                ..*moment
+            },
+        ),
         _ => None,
     })
 }
@@ -280,7 +330,8 @@ pub(crate) fn choose_near_border(situation: &Situation<'_>, moment: &Moment<'_>)
 /// 1. The track that the person locked for the scene, or for the book.
 /// 2. The same track, when it was made to repeat, still fits and has not repeated for too long.
 /// 3. A track that fits and has rested. The best ones are equal, and the one heard longest ago wins.
-/// 4. A track that fits and was heard a short time ago, but not the one that just ended if there is
+///    A track of a theme counts only when that theme can start now, and then it ranks higher.
+/// 4. Another track that fits, but not one of a theme or the one that just ended if there is
 ///    another one.
 /// 5. Nothing.
 ///
@@ -294,9 +345,13 @@ pub(crate) fn choose(situation: &Situation<'_>, moment: &Moment<'_>) -> Option<C
     if let Some(before) = situation.before
         && !before.skipped
         && before.sounded < situation.config.longest_loop
-        && let Some(index) = candidates
-            .iter()
-            .position(|candidate| candidate.track.is_loop && candidate.track.id == *before.track)
+        && let Some(index) = candidates.iter().position(|candidate| {
+            let track = candidate.track;
+            let is_theme = situation.themes.owner(&track.id).is_some();
+            track.is_loop
+                && track.id == *before.track
+                && (!is_theme || track.expected(situation.config) <= situation.theme_time)
+        })
     {
         return Some(
             candidates
@@ -304,14 +359,19 @@ pub(crate) fn choose(situation: &Situation<'_>, moment: &Moment<'_>) -> Option<C
                 .into_choice(Some(Reason::Loop)),
         );
     }
+    let theme = moment.theme_to_start(situation.config);
     let (rested, tired): (Vec<_>, Vec<_>) = candidates
         .into_iter()
-        .partition(|candidate| !situation.is_within_rest(situation.heard, &candidate.track.id));
+        .partition(|candidate| !situation.is_tired(candidate.track, theme));
     if rested.is_empty() {
         let ended = situation.before.map(|before| before.track);
         return tired
             .into_iter()
-            .min_by_key(|candidate| (Some(&candidate.track.id) == ended, last_heard(candidate)))
+            .min_by_key(|candidate| {
+                let track = &candidate.track.id;
+                let is_theme = situation.themes.owner(track).is_some();
+                (Some(track) == ended, is_theme, last_heard(candidate))
+            })
             .map(|candidate| candidate.into_choice(Some(Reason::OnlyThisFits)));
     }
     let mut rested = rested;

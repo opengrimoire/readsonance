@@ -104,6 +104,16 @@ impl Character {
             .map(|spelling| spelling.text.as_str())
     }
 
+    /// Whether the narrator names them more than once in a part of the book. A single time can be a
+    /// memory.
+    pub fn is_present(&self, start: (u32, u32), end: (u32, u32)) -> bool {
+        let mentions = self.mentions_between(start, end).iter();
+        mentions
+            .filter(|mention| mention.role != Role::Named)
+            .count()
+            > 1
+    }
+
     /// The mentions from a place to another one, without the last.
     pub fn mentions_between(&self, start: (u32, u32), end: (u32, u32)) -> &[Mention] {
         let before = |place| {
