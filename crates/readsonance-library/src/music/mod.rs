@@ -3,6 +3,7 @@
 //! A file is a place, and a track is a recording. Two files with the same sound, or with the same
 //! texts and length, are one track.
 
+mod away;
 mod corrections;
 mod folders;
 mod hearing;

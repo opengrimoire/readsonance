@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use readsonance_book::Locator;
-use readsonance_director::{Config, PlayId, Signal, Source, SourceKind, Status};
+use readsonance_director::{Config, PlayId, Reason, Signal, Source, SourceKind, Status};
 use readsonance_library::{
     BookChoices, BookId, BookTheme, LocalTrack, OwnVideo, TrackChoices, Twin,
 };
@@ -293,6 +293,7 @@ fn each_book_has_its_own_choices() {
         // The person has the file, and the choice was about the track of the catalog.
         track: kept(&test).unwrap().track,
         title: Some("battle".to_owned()),
+        is_here: true,
     };
     assert_eq!(kept(&test), Some(battle));
 
@@ -352,6 +353,7 @@ fn the_view_has_the_scene_that_the_person_reads() {
     let lock = Kept {
         track: id,
         title: None,
+        is_here: false,
     };
     assert_eq!(scene.lock, Some(lock));
 }
@@ -486,6 +488,7 @@ fn a_person_sees_and_corrects_the_scene_they_read() {
     let kept = Kept {
         track: rest,
         title: Some("rest".to_owned()),
+        is_here: true,
     };
     assert_eq!(scene.lock, Some(kept));
 }
@@ -773,4 +776,54 @@ fn a_theme_that_somebody_heard_is_given_to_store_once() {
     let tracks = scenes(&test).characters().list.remove(0).tracks;
     assert_eq!(tracks.len(), known);
     assert_eq!(test.conductor.new_themes(), []);
+}
+
+#[test]
+fn a_choice_from_another_device_plays_here_or_the_nearest_track_does() {
+    let there = TrackId::try_from("there0000000".to_owned()).unwrap();
+    let keeps = |test: &mut Test| {
+        test.does(Input::Choices {
+            book: book("a"),
+            choices: BookChoices {
+                lock: Some(there.clone()),
+                ..BookChoices::default()
+            },
+        });
+        test.view().book.unwrap().lock.unwrap()
+    };
+    let catalog = [
+        video_of("A film", "alone", BATTLE),
+        video_of("A series", "near", BATTLE),
+    ];
+
+    // The same recording has another ID here.
+    let mut test = Test::new();
+    let mut same = file("same", 1);
+    same.others = vec![there.clone()];
+    let pool = Pool::new(&catalog, vec![same.clone()], vec![], &BTreeMap::new());
+    test.does(Input::Pool(Arc::new(pool)));
+    let kept = keeps(&mut test);
+    assert_eq!((kept.track, kept.is_here), (same.id, true));
+    test.read(0);
+    assert_eq!(test.play().1.kind(), SourceKind::Files);
+
+    // Nobody has it here.
+    let away = LocalTrack {
+        id: there.clone(),
+        title: "Far".to_owned(),
+        album: Some("A series".to_owned()),
+        files: Vec::new(),
+        ..file("far", 0)
+    };
+    let mut test = Test::new();
+    let pool = Pool::new(&catalog, vec![away], vec![], &BTreeMap::new());
+    test.does(Input::Pool(Arc::new(pool)));
+    let kept = keeps(&mut test);
+    assert_eq!((kept.title.as_deref(), kept.is_here), (Some("Far"), false));
+    test.read(0);
+    assert_eq!(test.view().track.unwrap().title, "near");
+    let Status::Playing(play) = test.view().status else {
+        panic!("nothing plays");
+    };
+    assert_eq!(play.reasons[0], Reason::StandIn);
 }

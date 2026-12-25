@@ -77,7 +77,8 @@ function split(sections: FixtureSections): FixtureScene[] {
 /** Names a track that the person keeps. */
 export function keptOf(track: string | null): Kept | null {
   if (track === null) return null;
-  return { track, title: FIXTURE_TRACKS.find(({ id }) => id === track)?.title ?? null };
+  const title = FIXTURE_TRACKS.find(({ id }) => id === track)?.title ?? null;
+  return { track, title, is_here: title !== null };
 }
 
 /** The invented scenes of a fixture. They follow the rules of the real ones. */

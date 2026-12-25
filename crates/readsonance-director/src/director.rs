@@ -582,7 +582,15 @@ impl Director {
             return;
         };
         let lock = self.lock_on(&play.track, now);
-        if play.lock() == lock {
+        let is_same = match play.reasons.first() {
+            // The wish to hear a track is newer than the choice for the place.
+            Some(Reason::Listen) => lock.is_none(),
+            first => {
+                let stands_in = first == Some(&Reason::StandIn);
+                play.lock() == lock && stands_in == self.stands_in(&play.track, now)
+            }
+        };
+        if is_same {
             return;
         }
         let reasons = self.reasons_here(&play.track, now);
@@ -608,6 +616,24 @@ impl Director {
         (locked == *track).then_some(reason)
     }
 
+    /// Whether a track plays for one that the person chose for this place and that cannot play.
+    fn stands_in(&self, track: &TrackId, now: Duration) -> bool {
+        let situation = self.situation(now, self.scene(now), None);
+        let track = self.tracks.get(track);
+        track.is_some_and(|track| situation.is_stand_in(track))
+    }
+
+    /// Whether the person chose a track for this place that cannot play, and another one than this
+    /// is the nearest to it.
+    fn waits_for_stand_in(&self, track: &TrackId, now: Duration) -> bool {
+        let situation = self.situation(now, self.scene(now), None);
+        situation.missing().is_some()
+            && !self.stands_in(track, now)
+            && self
+                .decide(now, None)
+                .is_ok_and(|choice| choice.reasons.first() == Some(&Reason::StandIn))
+    }
+
     /// How well a track fits the scene that the person reads, and what they share.
     fn fit_here(&self, track: &TrackId, now: Duration) -> Option<(f32, Vec<Aspect>)> {
         let cue = &self.cues.list[self.scene(now)?];
@@ -624,14 +650,16 @@ impl Director {
         if let Some(lock) = self.lock_on(track, now) {
             return vec![lock];
         }
+        let stand_in = self.stands_in(track, now).then_some(Reason::StandIn);
         let theme = self.theme_here(track, now).map(Reason::Theme);
-        match self.fit_here(track, now) {
+        let fit: Vec<Reason> = match self.fit_here(track, now) {
             Some((rank, aspects)) if rank >= self.config.least_rank => {
                 let aspects = aspects.into_iter().map(Reason::Fits);
                 theme.into_iter().chain(aspects).collect()
             }
             _ => vec![Reason::ToItsEnd],
-        }
+        };
+        stand_in.into_iter().chain(fit).collect()
     }
 
     /// Whether the person chose another track, does not want this one, or does not have it any more.
@@ -1036,7 +1064,10 @@ impl Director {
         let rank = self.fit_here(&play.track, now).map(|(rank, _)| rank);
         let stays = match situation.lock() {
             Some((track, ..)) => track.id == play.track,
-            None => rank.is_none_or(|rank| rank >= self.config.least_rank),
+            None => {
+                rank.is_none_or(|rank| rank >= self.config.least_rank)
+                    && !self.waits_for_stand_in(&play.track, now)
+            }
         };
         if stays {
             play.scene = Some(start);

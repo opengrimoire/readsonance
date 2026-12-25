@@ -95,6 +95,7 @@ export const es: Catalog = {
   "player.keptScene": "En esta escena conservas {title}",
   "player.keptBook": "En este libro conservas {title}",
   "player.keptUnknown": "una pista que no está en este dispositivo",
+  "player.keptAway": "{title}, que no está en este dispositivo",
   "player.release": "Soltar",
   "player.block": "No reproducirla nunca",
   "player.blocked": "{title} no volverá a sonar",
@@ -145,6 +146,8 @@ export const es: Catalog = {
   "reason.themeUnnamed": "Tema de un personaje, versión {version}",
   "reason.scene-lock": "La elegiste para esta escena",
   "reason.book-lock": "La elegiste para este libro",
+  "reason.stand-in":
+    "La que elegiste no puede sonar en este dispositivo. Esta es de la misma banda sonora",
   "reason.loop": "Aún encaja con la escena, así que se repite",
   "reason.to-its-end": "Ninguna otra encaja mejor con esta escena, así que suena hasta el final",
   "reason.only-this-fits": "La oíste hace poco, pero ninguna otra encaja",

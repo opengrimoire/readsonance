@@ -16,7 +16,7 @@ use crate::store::Library;
 /// How many tracks one query reads. Each one has a vector, so they do not come all at once.
 const PAGE: i64 = 500;
 
-/// A track with at least one file on this device.
+/// A track of the person. It has at least one file on this device, unless it is away.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LocalTrack {
     /// The ID. A track of the catalog has another one.
@@ -35,7 +35,7 @@ pub struct LocalTrack {
     pub recording: Option<String>,
     /// The length in seconds, if it is known.
     pub seconds: Option<f64>,
-    /// The files that can play.
+    /// The files that can play. None, when the track is away.
     pub files: Vec<i64>,
     /// What the words around the track suggest.
     pub words: Guess,

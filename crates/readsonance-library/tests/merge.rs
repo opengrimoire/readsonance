@@ -511,3 +511,42 @@ async fn one_recording_is_one_track_on_every_device() {
         Some(Amount::clamped(0.2))
     );
 }
+
+#[tokio::test]
+async fn a_chosen_track_without_a_file_here_keeps_its_names() {
+    let devices = [
+        Device::new("away", "one").await,
+        Device::new("away", "two").await,
+    ];
+    trust_each_other(&devices).await;
+    let [one, two] = &devices;
+    let track = one.add_music("flac.flac").await;
+    assert_eq!(one.library.away_tracks().await.unwrap(), []);
+    let known = one.library.local_tracks().await.unwrap().remove(0);
+    let block = [Correction::Blocked(true)];
+    one.library
+        .correct_tracks(std::slice::from_ref(&track), &block)
+        .await
+        .unwrap();
+    assert_eq!(one.library.away_tracks().await.unwrap(), []);
+
+    two.read(one).await;
+    let away = two.library.away_tracks().await.unwrap();
+    assert_eq!(away.len(), 1);
+    assert_eq!((&away[0].id, &away[0].title), (&track, &known.title));
+    assert_eq!(
+        (&away[0].artist, &away[0].album),
+        (&known.artist, &known.album)
+    );
+    assert!(away[0].files.is_empty());
+
+    // The same recording arrives with an ID of its own.
+    two.add_music("flac.flac").await;
+    assert_eq!(two.library.away_tracks().await.unwrap(), []);
+
+    // Its file goes away on the first device.
+    std::fs::remove_file(one.root.join("music").join("flac.flac")).unwrap();
+    one.library.scan_music(|_| {}).await.unwrap();
+    let away = one.library.away_tracks().await.unwrap();
+    assert_eq!(away[0].id, track);
+}

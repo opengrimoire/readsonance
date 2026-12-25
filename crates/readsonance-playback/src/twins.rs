@@ -16,7 +16,10 @@ impl<'pool> Twins<'pool> {
     /// Reads the titles of a pool.
     pub fn new(pool: &'pool Pool) -> Self {
         let mut titles = BTreeMap::<String, Vec<&PoolTrack>>::new();
-        for track in pool.tracks().filter(|track| !track.is_only_video()) {
+        for track in pool
+            .tracks()
+            .filter(|track| !track.is_only_video() && !track.track.sources.is_empty())
+        {
             titles
                 .entry(name_key(&track.title))
                 .or_default()
@@ -80,7 +83,7 @@ mod tests {
                 number: None,
                 recording: None,
                 seconds: None,
-                files: vec![],
+                files: vec![0],
                 words: Guess::default(),
                 heard: None,
             });

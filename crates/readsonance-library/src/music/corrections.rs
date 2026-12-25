@@ -121,9 +121,9 @@ const STYLE: &str = "style";
 const BLOCKED: &str = "blocked";
 
 // What finds the same recording on another device.
-const TITLE: &str = "title";
-const ARTIST: &str = "artist";
-const ALBUM: &str = "album";
+pub(super) const TITLE: &str = "title";
+pub(super) const ARTIST: &str = "artist";
+pub(super) const ALBUM: &str = "album";
 pub(super) const IDENTITY: &str = "identity";
 pub(super) const SECONDS: &str = "seconds";
 pub(super) const SOUNDS: &str = "sounds";

@@ -10,6 +10,7 @@
   import { STYLES } from "../backend/tags.ts";
   import type { Backend } from "../backend/types.ts";
   import { t } from "../i18n/index.svelte.ts";
+  import { nameOfKept } from "../music/kept.ts";
   import { explainPlayer, isLocked } from "../music/reasons.ts";
   import YoutubeSetup from "../music/YoutubeSetup.svelte";
   import type { PlayerView } from "../player.svelte.ts";
@@ -140,7 +141,7 @@
 )}
   {#if kept && kept.track !== track?.track}
     <div class="row">
-      <span>{t(other, { title: kept.title ?? t("player.keptUnknown") })}</span>
+      <span>{t(other, { title: nameOfKept(kept) })}</span>
       <button
         type="button"
         class="link"

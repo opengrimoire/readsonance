@@ -24,7 +24,8 @@ pub enum TagsFrom {
     Words,
 }
 
-/// A track that can play, with what a person wants to see of it.
+/// A track, with what a person wants to see of it. Without a source it cannot play here, but the
+/// person chose it on this device or on another one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PoolTrack {
     /// What the director needs.
@@ -59,7 +60,7 @@ impl PoolTrack {
     }
 }
 
-/// All tracks that the person has, from the files of this device and the catalog.
+/// All tracks that the person has, from their devices and the catalog.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pool {
     tracks: BTreeMap<TrackId, PoolTrack>,

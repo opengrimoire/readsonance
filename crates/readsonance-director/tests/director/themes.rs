@@ -618,3 +618,34 @@ fn a_join_does_not_make_a_character_come_back() {
     }
     assert_eq!(starts, 1);
 }
+
+#[test]
+fn a_chosen_theme_that_is_not_here_plays_with_its_soundtrack() {
+    let story = [("Ana", REST), ("Luis", REST), ("Ana", REST), ("Luis", REST)];
+    let mut sea = soundtrack("sea", 5, &[REST; 3]);
+    sea[0].sources.clear();
+    let choice = |names: &[&str]| {
+        Event::Choices(Choices {
+            themes: vec![(named_in(0), ThemeChoice::Tracks(ids(names)))],
+            ..Choices::default()
+        })
+    };
+    let mut test = read_story(&story, [library(), sea].concat());
+    test.does(choice(&["sea1"]));
+    let ana = |test: &Test| {
+        let themes = test.director.themes();
+        themes
+            .iter()
+            .find(|theme| theme.origin == Origin::Chosen)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(ana(&test).tracks, ids(&["sea1"]));
+    let mut stand_ins = ana(&test).stand_ins;
+    stand_ins.sort();
+    assert_eq!(stand_ins, ids(&["sea2", "sea3"]));
+
+    // One track of the theme is enough.
+    test.does(choice(&["sea1", "sea2"]));
+    assert_eq!(ana(&test).stand_ins, []);
+}

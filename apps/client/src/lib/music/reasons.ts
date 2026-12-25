@@ -43,6 +43,7 @@ export function explainReasons(reasons: readonly Reason[], theme: string | null)
       case "listen":
       case "scene-lock":
       case "book-lock":
+      case "stand-in":
       case "loop":
       case "to-its-end":
       case "only-this-fits":

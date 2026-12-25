@@ -37,6 +37,12 @@ describe("explainReasons", () => {
     );
   });
 
+  it("says when another track plays for the one that the person chose", () => {
+    expect(explainReasons([{ why: "stand-in" }, DARK], null)).toBe(
+      "The one you chose cannot play on this device. This one is from the same soundtrack",
+    );
+  });
+
   it("puts the choice of the person before everything", () => {
     expect(explainReasons([{ why: "scene-lock" }, DARK], null)).toBe("You chose it for this scene");
   });

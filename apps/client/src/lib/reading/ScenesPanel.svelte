@@ -6,6 +6,7 @@
   import type { BookMusic } from "../backend/player.ts";
   import type { Backend } from "../backend/types.ts";
   import { t } from "../i18n/index.svelte.ts";
+  import { nameOfKept } from "../music/kept.ts";
   import { explainReasons } from "../music/reasons.ts";
   import SharedTags from "../music/SharedTags.svelte";
   import type { PlayerView } from "../player.svelte.ts";
@@ -146,7 +147,7 @@
       {/if}
       {#if scene.lock && !isLockUsed}
         <p class="why">
-          {t("player.keptScene", { title: scene.lock.title ?? t("player.keptUnknown") })}
+          {t("player.keptScene", { title: nameOfKept(scene.lock) })}
         </p>
       {/if}
       <div class="buttons">

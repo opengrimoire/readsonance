@@ -151,7 +151,7 @@ impl Director {
             .values()
             .filter(|track| situation.is_allowed(track) && has_player(track))
             .collect();
-        // A theme that the person blocked or lost gives its place to a new one.
+        // A theme that the person blocked gives its place to a new one.
         let is_alive = |theme: &&(Place, Vec<TrackId>)| {
             let mut known = theme.1.iter().filter_map(|id| self.tracks.get(id));
             known.any(|track| !self.choices.blocked.contains(&track.id))
@@ -161,6 +161,7 @@ impl Director {
         self.cast.themes = Arc::new(Themes::new(
             &self.cues,
             &tracks,
+            &self.tracks,
             &self.choices.themes,
             heard,
             &self.config,
@@ -213,7 +214,8 @@ impl Director {
     pub(super) fn theme_to_start(&self, leader: Option<usize>, now: Duration) -> Option<usize> {
         let leader = self.known_leader(leader, now)?;
         let theme = self.cast.themes.of(leader)?;
-        let heard = theme.tracks.iter().filter_map(|id| self.heard.get(id));
+        let tracks = theme.tracks.iter().chain(&theme.stand_ins);
+        let heard = tracks.filter_map(|id| self.heard.get(id));
         let Some(last) = heard.max() else {
             return Some(leader);
         };

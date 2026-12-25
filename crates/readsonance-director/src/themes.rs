@@ -77,6 +77,8 @@ pub struct Theme {
     pub character: usize,
     /// Its tracks.
     pub tracks: Vec<TrackId>,
+    /// Tracks of the same soundtrack that play for them, when none of them can play here.
+    pub stand_ins: Vec<TrackId>,
     /// Where it comes from.
     pub origin: Origin,
 }
@@ -93,13 +95,15 @@ impl Themes {
     /// Adds a theme. A track stays with the character who had it before.
     fn add(&mut self, mut theme: Theme) {
         // Two tracks that the person joined are one, so a theme can name it twice.
-        theme.tracks.retain(|track| {
-            let is_free = self.owner(track).is_none();
-            if is_free {
-                self.owners.insert(track.clone(), theme.character);
-            }
-            is_free
-        });
+        for tracks in [&mut theme.tracks, &mut theme.stand_ins] {
+            tracks.retain(|track| {
+                let is_free = self.owner(track).is_none();
+                if is_free {
+                    self.owners.insert(track.clone(), theme.character);
+                }
+                is_free
+            });
+        }
         self.list.push(theme);
     }
 
@@ -115,12 +119,14 @@ impl Themes {
 
     /// Takes the themes that are decided already, and suggests the missing ones.
     ///
-    /// The tracks are the ones that can play. The most important character chooses first. A small
-    /// library gives fewer themes, because the other scenes need music too. The person can
-    /// choose any number of themes, but the app only adds its own until there are enough.
+    /// The first tracks are the ones that can play, and `all` has the others too. The most
+    /// important character chooses first. A small library gives fewer themes, because the other
+    /// scenes need music too. The person can choose any number of themes, but the app only adds its
+    /// own until there are enough.
     pub fn new<'a>(
         cues: &Cues,
         tracks: &[&Track],
+        all: &BTreeMap<TrackId, Track>,
         choices: &[(Place, ThemeChoice)],
         heard: impl Iterator<Item = &'a (Place, Vec<TrackId>)>,
         config: &Config,
@@ -136,24 +142,56 @@ impl Themes {
         }
         chosen.retain(|(_, choice)| **choice != ThemeChoice::Automatic);
         let is_chosen = |character| chosen.iter().any(|(other, _)| *other == character);
+        let has_source = |id: &TrackId| all.get(id).is_some_and(|track| !track.sources.is_empty());
+        let stand_ins = |character, own: &[TrackId]| {
+            if tracks.iter().any(|track| own.contains(&track.id)) {
+                return Vec::new();
+            }
+            let known = own.iter().filter_map(|id| all.get(id));
+            let names: Vec<&Name> = known
+                .filter_map(|track| track.soundtrack.as_ref())
+                .collect();
+            let same: Vec<&Track> = tracks
+                .iter()
+                .filter(|track| {
+                    track
+                        .soundtrack
+                        .as_ref()
+                        .is_some_and(|name| names.contains(&name))
+                })
+                .copied()
+                .collect();
+            let most = config.theme_tracks.1;
+            let family = Portrait::new(cues, character)
+                .map(|portrait| portrait.family(&same, most, config))
+                .unwrap_or_default();
+            family.iter().map(|track| track.id.clone()).collect()
+        };
         for (character, choice) in &chosen {
-            if let ThemeChoice::Tracks(tracks) = choice {
+            if let ThemeChoice::Tracks(own) = choice {
                 themes.add(Theme {
                     character: *character,
-                    tracks: tracks.clone(),
+                    tracks: own.clone(),
+                    stand_ins: stand_ins(*character, own),
                     origin: Origin::Chosen,
                 });
             }
         }
-        for (place, tracks) in heard {
+        for (place, own) in heard {
             if themes.list.len() < config.most_themes
                 && let Some(character) = character_at(&cues.characters, *place)
                 && !is_chosen(character)
                 && themes.of(character).is_none()
             {
+                let stand_ins = stand_ins(character, own);
+                // Music that this device does not have gives its place to a new theme.
+                if stand_ins.is_empty() && !own.iter().any(has_source) {
+                    continue;
+                }
                 themes.add(Theme {
                     character,
-                    tracks: tracks.clone(),
+                    tracks: own.clone(),
+                    stand_ins,
                     origin: Origin::Heard,
                 });
             }
@@ -221,6 +259,7 @@ impl Themes {
             themes.add(Theme {
                 character,
                 tracks: family.iter().map(|track| track.id.clone()).collect(),
+                stand_ins: Vec::new(),
                 origin: Origin::Suggested,
             });
         }

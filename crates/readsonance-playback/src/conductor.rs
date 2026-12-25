@@ -171,13 +171,17 @@ pub struct Kept {
     pub track: TrackId,
     /// Its title, if this device knows the track.
     pub title: Option<String>,
+    /// Whether this device has it.
+    pub is_here: bool,
 }
 
 impl Kept {
     pub(crate) fn of(track: &TrackId, pool: &Pool) -> Self {
+        let known = pool.track(track);
         Self {
             track: track.clone(),
-            title: pool.track(track).map(|track| track.title.clone()),
+            title: known.map(|track| track.title.clone()),
+            is_here: known.is_some_and(|track| !track.track.sources.is_empty()),
         }
     }
 }

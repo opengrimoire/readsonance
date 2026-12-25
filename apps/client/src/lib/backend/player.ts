@@ -29,6 +29,7 @@ export type Reason =
         | "listen"
         | "scene-lock"
         | "book-lock"
+        | "stand-in"
         | "loop"
         | "same-soundtrack"
         | "peak-in-time"
@@ -70,6 +71,8 @@ export interface Kept {
   readonly track: string;
   /** `null` when this device does not know the track. */
   readonly title: string | null;
+  /** Whether this device has the track. */
+  readonly is_here: boolean;
 }
 
 /** The music of the open book. */

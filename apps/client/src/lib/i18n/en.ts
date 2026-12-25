@@ -91,6 +91,7 @@ export const en = {
   "player.keptScene": "For this scene you keep {title}",
   "player.keptBook": "For this book you keep {title}",
   "player.keptUnknown": "a track that is not on this device",
+  "player.keptAway": "{title}, which is not on this device",
   "player.release": "Release",
   "player.block": "Never play it",
   "player.blocked": "{title} never plays again",
@@ -141,6 +142,8 @@ export const en = {
   "reason.themeUnnamed": "Theme of a character, {version} version",
   "reason.scene-lock": "You chose it for this scene",
   "reason.book-lock": "You chose it for this book",
+  "reason.stand-in":
+    "The one you chose cannot play on this device. This one is from the same soundtrack",
   "reason.loop": "It still fits the scene, so it repeats",
   "reason.to-its-end": "No other track fits this scene better, so it plays to its end",
   "reason.only-this-fits": "You heard it a short time ago, but no other track fits",

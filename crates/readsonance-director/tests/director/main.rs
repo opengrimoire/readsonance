@@ -345,6 +345,72 @@ fn a_lock_wins_against_every_rule_except_a_block() {
     assert!(test.is_playing("battle"));
 }
 
+/// A track of a soundtrack that no player of this device can play.
+fn away(name: &str, soundtrack: &str, text: &str) -> Track {
+    Track {
+        sources: BTreeSet::new(),
+        ..of(soundtrack, track(name, 0, text))
+    }
+}
+
+fn of(soundtrack: &str, track: Track) -> Track {
+    Track {
+        soundtrack: Some(soundtrack.to_owned().try_into().unwrap()),
+        ..track
+    }
+}
+
+#[test]
+fn the_same_soundtrack_plays_for_a_chosen_track_that_is_not_here() {
+    let tracks = vec![
+        track("battle", 1, BATTLE),
+        track("fight", 2, BATTLE),
+        of("sea", track("storm", 3, BATTLE)),
+        away("wave", "sea", REST),
+    ];
+    let mut test = Test::before_reading(&[BATTLE, BATTLE], tracks);
+    test.does(Event::Choices(Choices {
+        scene_locks: vec![(place(SCENE + 500), id("wave"))],
+        blocked: [id("storm")].into(),
+        ..Choices::default()
+    }));
+    test.show(0).wait(4);
+    assert_ne!(test.playing().reasons[0], Reason::StandIn);
+
+    // The music that plays fits the next scene too, but the person chose something for it.
+    test.does(Event::Choices(Choices {
+        scene_locks: vec![(place(SCENE + 500), id("wave"))],
+        ..Choices::default()
+    }));
+    let before = test.playing().track;
+    assert_ne!(before, id("storm"));
+    test.signal(Signal::Sounding).wait(100).read(SCENE);
+    assert!(test.is_playing("storm"));
+    assert_eq!(test.playing().reasons[0], Reason::StandIn);
+
+    // Without the choice it is a normal track.
+    test.does(Event::Choices(Choices::default()));
+    assert!(test.is_playing("storm"));
+    assert_ne!(test.playing().reasons[0], Reason::StandIn);
+}
+
+#[test]
+fn a_chosen_track_that_is_not_here_leaves_the_normal_choice_without_its_soundtrack() {
+    let tracks = vec![
+        track("battle", 1, BATTLE),
+        of("sea", track("calm", 2, REST)),
+        away("wave", "sea", BATTLE),
+    ];
+    let mut test = Test::before_reading(&[BATTLE], tracks);
+    test.does(Event::Choices(Choices {
+        book_lock: Some(id("wave")),
+        ..Choices::default()
+    }));
+    test.show(0).wait(4);
+    assert!(test.is_playing("battle"));
+    assert_ne!(test.playing().reasons[0], Reason::StandIn);
+}
+
 #[test]
 fn speech_never_plays_and_songs_only_with_permission() {
     let with = |name, number, vocals| Track {

@@ -22,6 +22,9 @@ pub enum Reason {
     SceneLock,
     /// The person chose it for the book.
     BookLock,
+    /// The person chose another track of its soundtrack for this place, but that one cannot play
+    /// here.
+    StandIn,
     /// It was made to repeat, and it still fits.
     Loop,
     /// It belongs to the theme of the character who leads the scene, and it is this side of it.
@@ -197,6 +200,23 @@ impl Situation<'_> {
         })
     }
 
+    /// The soundtrack of the track that the person locked here, when that one cannot play.
+    pub fn missing(&self) -> Option<&Name> {
+        if self.lock().is_some() {
+            return None;
+        }
+        let locks = self.scene_lock.into_iter().chain(&self.choices.book_lock);
+        locks
+            .filter(|lock| !self.choices.blocked.contains(lock))
+            .find_map(|lock| self.tracks.get(lock)?.soundtrack.as_ref())
+    }
+
+    /// Whether a track plays for the one that the person locked here.
+    pub fn is_stand_in(&self, track: &Track) -> bool {
+        let missing = self.missing();
+        missing.is_some() && missing == track.soundtrack.as_ref()
+    }
+
     /// The choice that the person already made for this place.
     pub fn locked(&self) -> Option<Choice> {
         let (track, source, reason) = self.lock()?;
@@ -330,6 +350,7 @@ pub(crate) fn choose_near_border(situation: &Situation<'_>, moment: &Moment<'_>)
 /// Chooses a track in this order:
 ///
 /// 1. The track that the person locked for the scene, or for the book.
+///    When that one cannot play here, only its soundtrack counts from here on, if any of it fits.
 /// 2. The same track, when it was made to repeat, still fits and has not repeated for too long.
 /// 3. A track that fits and has rested. The best ones are equal, and the one heard longest ago wins.
 ///    A track of a theme counts only when that theme can start now, and then it ranks higher.
@@ -342,7 +363,24 @@ pub(crate) fn choose(situation: &Situation<'_>, moment: &Moment<'_>) -> Option<C
     if let Some(choice) = situation.locked() {
         return Some(choice);
     }
-    let mut candidates = situation.candidates(moment);
+    let candidates = situation.candidates(moment);
+    let (near, others): (Vec<_>, Vec<_>) = candidates
+        .into_iter()
+        .partition(|candidate| situation.is_stand_in(candidate.track));
+    if near.is_empty() {
+        return choose_from(situation, moment, others);
+    }
+    let mut choice = choose_from(situation, moment, near)?;
+    choice.reasons.insert(0, Reason::StandIn);
+    Some(choice)
+}
+
+/// The rules of [`choose`] after the locked track.
+fn choose_from(
+    situation: &Situation<'_>,
+    moment: &Moment<'_>,
+    mut candidates: Vec<Candidate<'_>>,
+) -> Option<Choice> {
     let last_heard = |candidate: &Candidate<'_>| situation.heard.get(&candidate.track.id).copied();
     if let Some(before) = situation.before
         && !before.skipped

@@ -197,3 +197,16 @@ test("a book from a second start replaces the open one", async ({ page }) => {
   await expect(title).not.toHaveText(before ?? "");
   await expect(page.locator("footer .percent")).toHaveText(/\d+%/);
 });
+
+test("says when the kept track is on another device", async ({ page }) => {
+  await page.goto(`${READING}&player=playing`);
+  await openPanel(page);
+  const lock = { track: "far", title: "The far shore", is_here: false };
+  await tell(page, {
+    book: { id: "alice", revision: 1, lyrics: false, style: null, lock, scene: null },
+  });
+  const panel = page.getByRole("complementary");
+  await expect(panel).toContainText(
+    "For this book you keep The far shore, which is not on this device",
+  );
+});

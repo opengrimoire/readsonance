@@ -516,13 +516,14 @@ async fn unavailable(
     Ok(videos)
 }
 
-/// Every track that can play now.
+/// Every track that can play now, and the ones that the person chose and that are not here.
 async fn pool(
     library: Library,
     catalog: Arc<Vec<(Style, CatalogTrack)>>,
     now: Duration,
 ) -> Result<Pool, LibraryError> {
-    let local = library.local_tracks().await?;
+    let mut local = library.local_tracks().await?;
+    local.extend(library.away_tracks().await?);
     let videos = library.videos().await?;
     let choices = library.track_choices().await?;
     let mut pool = Pool::new(&catalog, local, videos, &choices);
