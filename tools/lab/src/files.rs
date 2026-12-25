@@ -17,10 +17,6 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, LabError> {
 }
 
 /// Reads a file with one JSON value per line.
-#[allow(
-    dead_code,
-    reason = "the labels and the catalog use it from the next step on"
-)]
 pub fn read_lines<T: DeserializeOwned>(path: &Path) -> Result<Vec<T>, LabError> {
     let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     text.lines()

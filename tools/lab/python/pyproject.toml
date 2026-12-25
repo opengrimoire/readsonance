@@ -7,7 +7,7 @@ license = "AGPL-3.0-only"
 dependencies = [
     "numpy>=2.4",
     "onnxruntime>=1.24",
-    "scikit-learn>=1.8",
+    "scipy>=1.16",
     "soundfile>=0.13",
     "transformers>=5.0",
 ]
@@ -38,7 +38,7 @@ convention = "numpy"
 strict = true
 
 [[tool.mypy.overrides]]
-module = ["onnxruntime.*", "sklearn.*", "soundfile.*", "transformers.*", "tokenizers.*"]
+module = ["onnxruntime.*", "scipy.*", "soundfile.*", "transformers.*", "tokenizers.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 

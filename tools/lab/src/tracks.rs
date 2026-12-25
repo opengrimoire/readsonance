@@ -3,10 +3,10 @@
 //! The rules are fixed before any audio is analyzed. The title is left out on purpose, because the
 //! analysis reads it as one of its signals.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
-use readsonance_music::vocabulary::{Amount, Function, Mood, TagList, Tags};
+use readsonance_music::vocabulary::{Amount, Function, Instrument, Mood, TagList, Tags};
 use serde::{Deserialize, Serialize};
 
 use crate::files::{LabError, read_json, read_lines, write_lines};
@@ -15,6 +15,8 @@ use crate::random::Random;
 const TRACKS_PER_FUNCTION: usize = 6;
 /// Most of a function from the smaller collection, so that both artists are in both halves.
 const SECOND_ARTIST_TRACKS: usize = 2;
+/// Most training tracks with the same main function.
+const TRAINING_TRACKS: usize = 45;
 const SECONDS: std::ops::RangeInclusive<u32> = 45..=480;
 const SEED: u64 = 20_261_224;
 
@@ -24,6 +26,8 @@ const SEED: u64 = 20_261_224;
 pub enum TrackSplit {
     /// Compare methods and choose numbers.
     Development,
+    /// Only teaches the light classifier.
+    Training,
     /// Only for the gate.
     Gate,
 }
@@ -41,6 +45,8 @@ struct Source {
     seconds: u32,
     feels: Vec<String>,
     description: String,
+    #[serde(default)]
+    instruments: Vec<String>,
 }
 
 /// A track of the lab, without the words of the artist.
@@ -68,6 +74,9 @@ pub struct Track {
     pub sha256: Option<String>,
     /// Tags from the words of the artist.
     pub reference: Tags,
+    /// Instruments that the artist lists. Only training tracks have them.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub instruments: BTreeSet<Instrument>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -83,6 +92,7 @@ struct Rules {
     minimum_function: f32,
     feels: BTreeMap<String, Tags>,
     words: Vec<WordRule>,
+    instruments: BTreeMap<Instrument, Vec<String>>,
 }
 
 fn mean(values: impl Iterator<Item = f32>) -> Option<f32> {
@@ -111,6 +121,14 @@ fn sum_tags<T: TagList>(
 }
 
 impl Rules {
+    fn instruments(&self, listed: &[String]) -> BTreeSet<Instrument> {
+        self.instruments
+            .iter()
+            .filter(|(_, names)| names.iter().any(|name| listed.contains(name)))
+            .map(|(instrument, _)| *instrument)
+            .collect()
+    }
+
     fn apply(&self, feels: &[String], description: &str) -> Tags {
         let lower = description.to_lowercase();
         let words: HashSet<&str> = lower
@@ -144,9 +162,12 @@ impl Rules {
     }
 }
 
-/// Chooses a similar number of tracks for each function, and puts half of each in the gate.
-pub fn choose(sources: &Path, rules: &Path, output: &Path) -> Result<(), LabError> {
-    let rules: Rules = read_json(rules)?;
+/// The sources with a known value for each scale, in a random order.
+fn candidates(
+    sources: &Path,
+    rules: &Rules,
+    stream: &str,
+) -> Result<Vec<(Source, Tags)>, LabError> {
     let mut candidates: Vec<(Source, Tags)> = read_lines::<Source>(sources)?
         .into_iter()
         .filter(|source| SECONDS.contains(&source.seconds))
@@ -156,10 +177,70 @@ pub fn choose(sources: &Path, rules: &Path, output: &Path) -> Result<(), LabErro
         })
         .filter(|(_, tags)| tags.mood.is_some() && tags.energy.is_some() && tags.tension.is_some())
         .collect();
-    let mut random = Random::new(SEED, "tracks");
+    let mut random = Random::new(SEED, stream);
     for last in (1..candidates.len()).rev() {
         candidates.swap(last, random.below(last + 1));
     }
+    Ok(candidates)
+}
+
+impl Track {
+    fn new(source: &Source, tags: &Tags, split: TrackSplit) -> Self {
+        Self {
+            id: source.id.clone(),
+            artist: source.artist.clone(),
+            title: source.title.clone(),
+            genre: source.genre.clone(),
+            audio: source.audio.clone(),
+            license: source.license.clone(),
+            seconds: source.seconds,
+            split,
+            sha256: None,
+            reference: tags.clone(),
+            instruments: BTreeSet::new(),
+        }
+    }
+}
+
+/// Chooses more tracks that teach the light classifier. None of them is in the list of [`choose`].
+pub fn training(
+    sources: &Path,
+    rules: &Path,
+    tracks: &Path,
+    output: &Path,
+) -> Result<(), LabError> {
+    let rules: Rules = read_json(rules)?;
+    let taken: Vec<Track> = read_lines(tracks)?;
+    let is_taken = |source: &Source| {
+        taken
+            .iter()
+            .any(|track| track.id == source.id || track.audio == source.audio)
+    };
+    let mut counts: BTreeMap<Option<Function>, usize> = BTreeMap::new();
+    let mut chosen = Vec::new();
+    for (source, tags) in candidates(sources, &rules, "training tracks")? {
+        let count = counts.entry(tags.main_function()).or_default();
+        if is_taken(&source) || *count >= TRAINING_TRACKS {
+            continue;
+        }
+        *count += 1;
+        let mut track = Track::new(&source, &tags, TrackSplit::Training);
+        track.instruments = rules.instruments(&source.instruments);
+        chosen.push(track);
+    }
+    for (function, count) in counts {
+        println!(
+            "{}: {count} tracks",
+            function.map_or("none", Function::name)
+        );
+    }
+    println!("{} tracks", chosen.len());
+    write_lines(output, &chosen)
+}
+/// Chooses a similar number of tracks for each function, and puts half of each in the gate.
+pub fn choose(sources: &Path, rules: &Path, output: &Path) -> Result<(), LabError> {
+    let rules: Rules = read_json(rules)?;
+    let candidates = candidates(sources, &rules, "tracks")?;
     let main_artist = candidates
         .first()
         .map(|_| most_common_artist(&candidates))
@@ -179,22 +260,12 @@ pub fn choose(sources: &Path, rules: &Path, output: &Path) -> Result<(), LabErro
             .collect();
         println!("{}: {} tracks", function.name(), chosen.len());
         for (index, (source, tags)) in chosen.into_iter().enumerate() {
-            tracks.push(Track {
-                id: source.id.clone(),
-                artist: source.artist.clone(),
-                title: source.title.clone(),
-                genre: source.genre.clone(),
-                audio: source.audio.clone(),
-                license: source.license.clone(),
-                seconds: source.seconds,
-                split: if index % 2 == 0 {
-                    TrackSplit::Development
-                } else {
-                    TrackSplit::Gate
-                },
-                sha256: None,
-                reference: tags.clone(),
-            });
+            let split = if index % 2 == 0 {
+                TrackSplit::Development
+            } else {
+                TrackSplit::Gate
+            };
+            tracks.push(Track::new(source, tags, split));
         }
     }
     write_lines(output, &tracks)

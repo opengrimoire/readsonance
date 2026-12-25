@@ -1,57 +1,76 @@
 //! Measures the analysis and the matching. Never shipped.
 
 mod books;
+mod embed;
 mod files;
 mod labels;
+mod listen;
 mod random;
+mod scenes;
 mod spans;
 mod tracks;
 
 use std::path::Path;
 use std::process::ExitCode;
 
+use files::LabError;
+
 const USAGE: &str = "\
 usage: lab COMMAND
 
   outline BOOKS_JSON BOOKS_DIR
       Prints the size and the first chapters of each book.
-  spans BOOKS_JSON BOOKS_DIR SPANS_JSONL TEXTS_DIR
+  spans BOOKS_JSON BOOKS_DIR COUNT SPANS_JSONL TEXTS_DIR
       Chooses the places to label, and writes their text for the people or models that label them.
   tracks SOURCES_JSONL RULES_JSON TRACKS_JSONL
       Translates the words of the artists into tags and chooses the tracks.
+  embed BOOKS_JSON BOOKS_DIR SPANS_JSONL RUNTIME_LIBRARY MODELS_DIR PASSAGES_JSONL
+      Turns the passages of development books, and those near a span of training books, into vectors.
+  listen FILES_JSONL WINDOWS RUNTIME_LIBRARY MODELS_DIR HEARD_JSONL
+      Measures music files and keeps the vectors of the audio model.
+  training-tracks SOURCES_JSONL RULES_JSON TRACKS_JSONL TRAINING_JSONL
+      Chooses more tracks that teach the light classifier. None of them is in the first list.
+  scenes BOOKS_JSON BOOKS_DIR PASSAGES_JSONL SPANS_JSONL LABELS_JSONL CUES_JSONL
+      Splits the books of the passages into scenes and compares their tags with the labels.
   labels SPANS_JSONL FIRST_JSONL SECOND_JSONL LABELS_JSONL
       Joins two independent labels per scene and prints their agreement.";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    let result = match arguments.as_slice() {
-        ["outline", list, folder] => books::outline(Path::new(list), Path::new(folder)),
-        ["spans", list, folder, output, texts] => spans::choose(
-            Path::new(list),
-            Path::new(folder),
-            Path::new(output),
-            Path::new(texts),
-        ),
-        ["tracks", sources, rules, output] => {
-            tracks::choose(Path::new(sources), Path::new(rules), Path::new(output))
-        }
-        ["labels", spans, first, second, output] => labels::merge(
-            Path::new(spans),
-            Path::new(first),
-            Path::new(second),
-            Path::new(output),
-        ),
-        _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
-        }
-    };
-    match result {
+    match run(&arguments) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("error: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+fn run(arguments: &[&str]) -> Result<(), LabError> {
+    let Some((command, values)) = arguments.split_first() else {
+        return Err(USAGE.into());
+    };
+    let paths: Vec<&Path> = values.iter().map(Path::new).collect();
+    match (*command, paths.as_slice()) {
+        ("outline", [list, folder]) => books::outline(list, folder),
+        ("spans", [list, folder, _, output, texts]) => {
+            spans::choose(list, folder, values[2].parse()?, output, texts)
+        }
+        ("tracks", [sources, rules, output]) => tracks::choose(sources, rules, output),
+        ("training-tracks", [sources, rules, tracks, output]) => {
+            tracks::training(sources, rules, tracks, output)
+        }
+        ("labels", [spans, first, second, output]) => labels::merge(spans, first, second, output),
+        ("embed", [list, folder, spans, runtime, models, output]) => {
+            embed::run(list, folder, spans, runtime, models, output)
+        }
+        ("listen", [files, _, runtime, models, output]) => {
+            listen::run(files, values[1].parse()?, runtime, models, output)
+        }
+        ("scenes", [list, folder, embedded, spans, labels, output]) => {
+            scenes::run(list, folder, embedded, spans, labels, output)
+        }
+        _ => Err(USAGE.into()),
     }
 }

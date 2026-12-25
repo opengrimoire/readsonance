@@ -14,6 +14,8 @@ use crate::files::{LabError, read_json};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Split {
+    /// Fit the light classifier. Never measured.
+    Training,
     /// Compare methods and choose numbers.
     Development,
     /// The gate. Opened once.

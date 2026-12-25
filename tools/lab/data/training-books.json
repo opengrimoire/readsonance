@@ -1,0 +1,290 @@
+[
+  {
+    "id": "dracula",
+    "gutenberg": 345,
+    "title": "Dracula",
+    "author": "Stoker, Bram, 1847-1912",
+    "language": "en",
+    "split": "training",
+    "sha256": "fa598b7026c2df8f10108d7ba98be6fb05620cfe6cfc4a8664ffb71b14656a47"
+  },
+  {
+    "id": "war-of-the-worlds",
+    "gutenberg": 36,
+    "title": "The war of the worlds",
+    "author": "Wells, H. G. (Herbert George), 1866-1946",
+    "language": "en",
+    "split": "training",
+    "sha256": "b6e25e8e4bc2088bf1d0f14c00f440d0e0f9b1a999057383d39a061debca7493"
+  },
+  {
+    "id": "alice",
+    "gutenberg": 11,
+    "title": "Alice's Adventures in Wonderland",
+    "author": "Carroll, Lewis, 1832-1898",
+    "language": "en",
+    "split": "training",
+    "sha256": "625ab7b2388bfdc2252f4154a03469258788c77caa62aeb9727e08d4c55800fa"
+  },
+  {
+    "id": "oz",
+    "gutenberg": 55,
+    "title": "The Wonderful Wizard of Oz",
+    "author": "Baum, L. Frank (Lyman Frank), 1856-1919",
+    "language": "en",
+    "split": "training",
+    "sha256": "fe2536baf486f564ab6b4af37e9bcbc6172974ecc345393ad06b89483cd8bb09"
+  },
+  {
+    "id": "call-of-the-wild",
+    "gutenberg": 215,
+    "title": "The call of the wild",
+    "author": "London, Jack, 1876-1916",
+    "language": "en",
+    "split": "training",
+    "sha256": "c8979f50cb7385864bf06df9a6f5cb271c994652cc734595fd2e27b2046c0183"
+  },
+  {
+    "id": "baskervilles",
+    "gutenberg": 2852,
+    "title": "The Hound of the Baskervilles",
+    "author": "Doyle, Arthur Conan, 1859-1930",
+    "language": "en",
+    "split": "training",
+    "sha256": "e6e1e7fdd0c1149c3f8677d3168df137df141b446a21400abebdde7cda72960f"
+  },
+  {
+    "id": "christmas-carol",
+    "gutenberg": 46,
+    "title": "A Christmas Carol in Prose; Being a Ghost Story of Christmas",
+    "author": "Dickens, Charles, 1812-1870; Leech, John, 1817-1864 [Illustrator]",
+    "language": "en",
+    "split": "training",
+    "sha256": "86b33cf1a5732535e7845189b062d660a22e17156f1a75258c3e061b6b730f75"
+  },
+  {
+    "id": "secret-garden",
+    "gutenberg": 113,
+    "title": "The Secret Garden",
+    "author": "Burnett, Frances Hodgson, 1849-1924",
+    "language": "en",
+    "split": "training",
+    "sha256": "8af2f6e98e6bbd76bfe0ab4722e4cc262a6b4c60f174b214e1791ebc67ebb359"
+  },
+  {
+    "id": "three-musketeers",
+    "gutenberg": 1257,
+    "title": "The three musketeers",
+    "author": "Dumas, Alexandre, 1802-1870; Maquet, Auguste, 1813-1888",
+    "language": "en",
+    "split": "training",
+    "sha256": "74ac273333462c8a66fc9d96987241e54c60f3f3de7d0f98ac1d63d4937194a7"
+  },
+  {
+    "id": "king-solomon",
+    "gutenberg": 2166,
+    "title": "King Solomon's Mines",
+    "author": "Haggard, H. Rider (Henry Rider), 1856-1925",
+    "language": "en",
+    "split": "training",
+    "sha256": "ef225d30e640effcdbabb8a27382e9fe245dc4396acc65a97502524b7edfb1bc"
+  },
+  {
+    "id": "wind-in-the-willows",
+    "gutenberg": 289,
+    "title": "The Wind in the Willows",
+    "author": "Grahame, Kenneth, 1859-1932",
+    "language": "en",
+    "split": "training",
+    "sha256": "5e8cf9dcd7f2e2db1477f6d12713f21c92b01221bcb90b5642716207b71b9ac3"
+  },
+  {
+    "id": "princess-of-mars",
+    "gutenberg": 62,
+    "title": "A princess of Mars",
+    "author": "Burroughs, Edgar Rice, 1875-1950",
+    "language": "en",
+    "split": "training",
+    "sha256": "e2f36636109daad576e3b5db4ab5d5b8b83798ea8f670e3ca57a2106567fb269"
+  },
+  {
+    "id": "three-men-in-a-boat",
+    "gutenberg": 308,
+    "title": "Three men in a boat (to say nothing of the dog)",
+    "author": "Jerome, Jerome K. (Jerome Klapka), 1859-1927",
+    "language": "en",
+    "split": "training",
+    "sha256": "c04cfa6ee1c9b2ebed9650fa2c8885f0d4add0041cf8aa84a4d62bcfa498bc33"
+  },
+  {
+    "id": "robin-hood",
+    "gutenberg": 10148,
+    "title": "The Merry Adventures of Robin Hood",
+    "author": "Pyle, Howard, 1853-1911",
+    "language": "en",
+    "split": "training",
+    "sha256": "911882f08b34ca7c4679ebe1a8ebc65de4cbf74e72649792fe51b4afe39e2c99"
+  },
+  {
+    "id": "turn-of-the-screw",
+    "gutenberg": 209,
+    "title": "The Turn of the Screw",
+    "author": "James, Henry, 1843-1916",
+    "language": "en",
+    "split": "training",
+    "sha256": "07775c0d405354fa20cd5b7072160f2464dbd59dec0a662e7915284e1516cf7a"
+  },
+  {
+    "id": "phantastes",
+    "gutenberg": 325,
+    "title": "Phantastes: A Faerie Romance for Men and Women",
+    "author": "MacDonald, George, 1824-1905",
+    "language": "en",
+    "split": "training",
+    "sha256": "92cf20f9a1042c2dec63405b9daff850ac9e47783c508c009542d2dad8d1fb5e"
+  },
+  {
+    "id": "little-women",
+    "gutenberg": 514,
+    "title": "Little Women",
+    "author": "Alcott, Louisa May, 1832-1888",
+    "language": "en",
+    "split": "training",
+    "sha256": "0f822862ec7e1403e05c30f30625c9d58dd68991aad29d834656483b1890aed2"
+  },
+  {
+    "id": "trafalgar",
+    "gutenberg": 16961,
+    "title": "Trafalgar",
+    "author": "Pérez Galdós, Benito, 1843-1920",
+    "language": "es",
+    "split": "training",
+    "sha256": "c5f45e00c94d1171f1179e6fea67c007b6e6c56d557021a07f1b3770b3a4a7a7"
+  },
+  {
+    "id": "zalacain",
+    "gutenberg": 13264,
+    "title": "Zalacaín El Aventurero (Historia de las buenas andanzas y fortunas de Martín Zalacaín el Aventurero)",
+    "author": "Baroja, Pío, 1872-1956",
+    "language": "es",
+    "split": "training",
+    "sha256": "069e8f1a082fb90884a04ef7b0e3357c7439b6a9e195a9a498a684ffd91c1f5a"
+  },
+  {
+    "id": "la-regenta",
+    "gutenberg": 17073,
+    "title": "La Regenta",
+    "author": "Alas, Leopoldo, 1852-1901",
+    "language": "es",
+    "split": "training",
+    "sha256": "42e829463b9b8f4d0ec0dbf47e6150ebc9836467d337c45b911ca9d96709e1cb"
+  },
+  {
+    "id": "sonatas-otono-invierno",
+    "gutenberg": 46182,
+    "title": "Sonata de otoño; Sonata de invierno: memorias del Marqués de Bradomín",
+    "author": "Valle-Inclán, Ramón del, 1866-1936",
+    "language": "es",
+    "split": "training",
+    "sha256": "272dd4b3c7f1858ced12c74043421ddc711ef8e067a0f22578b1301fb6889799"
+  },
+  {
+    "id": "pescadores-de-trepang",
+    "gutenberg": 36546,
+    "title": "Los pescadores de \"Trépang\"",
+    "author": "Salgari, Emilio, 1862-1911",
+    "language": "es",
+    "split": "training",
+    "sha256": "b59cf0375b0207428e41f25667863a231ccaa9558136100d859facf119ff7456"
+  },
+  {
+    "id": "merodeadores-de-fronteras",
+    "gutenberg": 46279,
+    "title": "Los Merodeadores de Fronteras",
+    "author": "Aimard, Gustave, 1818-1883; Sáenz de Urraca, J. F. [Translator]",
+    "language": "es",
+    "split": "training",
+    "sha256": "06eba988f99acf4a0e6624ee1dfa950ab0d2d92a80fd494d9e17d3915bbf900a"
+  },
+  {
+    "id": "alhambra-leyendas",
+    "gutenberg": 49660,
+    "title": "La alhambra; leyendas árabes",
+    "author": "Fernández y González, Manuel, 1821-1888",
+    "language": "es",
+    "split": "training",
+    "sha256": "68e926d1a4be2e27bdfe5fffb6cfa11bda83a22c145406f73ca5fc07101e6412"
+  },
+  {
+    "id": "senor-de-bembibre",
+    "gutenberg": 49413,
+    "title": "El señor de Bembibre",
+    "author": "Gil y Carrasco, Enrique, 1815-1846",
+    "language": "es",
+    "split": "training",
+    "sha256": "27b93804c13e8597d16ad45dbfe71449184cf7cfa435ee021546545cd29bd24e"
+  },
+  {
+    "id": "cuerda-del-ahorcado",
+    "gutenberg": 27695,
+    "title": "La cuerda del ahorcado 1",
+    "author": "Ponson du Terrail, 1829-1871; Corona Bustamante, F. (Francisco), 1820?-1899? [Translator]",
+    "language": "es",
+    "split": "training",
+    "sha256": "b3e440af85871683b8010100e5bd3cf603e167f8e6863a7f7a84d0fb4d0fdea7"
+  },
+  {
+    "id": "la-condenada",
+    "gutenberg": 27736,
+    "title": "La condenada (cuentos)",
+    "author": "Blasco Ibáñez, Vicente, 1867-1928",
+    "language": "es",
+    "split": "training",
+    "sha256": "77005fc49bb07ca3df24b984130359673c5a0c4f758a9e11f611424cc39eed9e"
+  },
+  {
+    "id": "el-buscon",
+    "gutenberg": 32315,
+    "title": "Historia de la vida del Buscón, llamado Don Pablos, ejemplo de vagabundos y espejo de tacaños",
+    "author": "Quevedo, Francisco de, 1580-1645",
+    "language": "es",
+    "split": "training",
+    "sha256": "57f64826f96f01d865ee4bddb043edd6af6631e5d25c454660cfa4394556fc4b"
+  },
+  {
+    "id": "pepita-jimenez",
+    "gutenberg": 17223,
+    "title": "Pepita Jiménez",
+    "author": "Valera, Juan, 1824-1905",
+    "language": "es",
+    "split": "training",
+    "sha256": "d10851ec2abb642e2d044388d5c72069b455f914634023f6cb1cc0457f3e6aea"
+  },
+  {
+    "id": "niebla",
+    "gutenberg": 49836,
+    "title": "Niebla (Nivola)",
+    "author": "Unamuno, Miguel de, 1864-1936",
+    "language": "es",
+    "split": "training",
+    "sha256": "4d867dfef74650e464f3660fdd160e2b99d84e6d7ceca23e8f67a3cfd649ec79"
+  },
+  {
+    "id": "hermana-san-sulpicio",
+    "gutenberg": 31013,
+    "title": "La hermana San Sulpicio",
+    "author": "Palacio Valdés, Armando, 1853-1938",
+    "language": "es",
+    "split": "training",
+    "sha256": "20e62418d30ead35600ea4db87a9c3de8552cd7f701ec139d5ee9dca6601287c"
+  },
+  {
+    "id": "pecado-y-noche",
+    "gutenberg": 28592,
+    "title": "El pecado y la noche",
+    "author": "Hoyos y Vinent, Antonio de, 1885-1940",
+    "language": "es",
+    "split": "training",
+    "sha256": "a8fe84c6d0ecc472fa6ad31ae46cb4f58b8ecd69612fc13736b9e3e6b4a48972"
+  }
+]

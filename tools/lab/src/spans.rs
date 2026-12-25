@@ -13,7 +13,6 @@ use crate::books::{BookEntry, Split, load};
 use crate::files::{LabError, read_json, write_lines};
 use crate::random::Random;
 
-const SPANS_PER_BOOK: usize = 30;
 const MIN_WORDS: usize = 220;
 const MAX_WORDS: usize = 450;
 const SEED: u64 = 20_261_224;
@@ -40,13 +39,19 @@ struct Candidate<'b> {
     words_before: usize,
 }
 
-/// Chooses the places of all books and writes their text into a separate folder.
-pub fn choose(list: &Path, folder: &Path, output: &Path, texts: &Path) -> Result<(), LabError> {
+/// Chooses `count` places in each book and writes their text into a separate folder.
+pub fn choose(
+    list: &Path,
+    folder: &Path,
+    count: usize,
+    output: &Path,
+    texts: &Path,
+) -> Result<(), LabError> {
     fs::create_dir_all(texts)?;
     let mut spans = Vec::new();
     for entry in read_json::<Vec<BookEntry>>(list)? {
         let book = load(folder, &entry)?;
-        let chosen = choose_in_book(&book, &entry)?;
+        let chosen = choose_in_book(&book, &entry, count)?;
         let mut text = String::new();
         for (span, passage) in &chosen {
             text.push_str(&format!("=== {} ===\n{passage}\n\n", span.id));
@@ -95,12 +100,16 @@ fn candidates(book: &Book) -> (Vec<Candidate<'_>>, usize) {
     (found, words_before)
 }
 
-fn choose_in_book(book: &Book, entry: &BookEntry) -> Result<Vec<(Span, String)>, LabError> {
+fn choose_in_book(
+    book: &Book,
+    entry: &BookEntry,
+    count: usize,
+) -> Result<Vec<(Span, String)>, LabError> {
     let (candidates, words) = candidates(book);
     let mut random = Random::new(SEED, &entry.id);
     let mut chosen: Vec<(Span, String)> = Vec::new();
-    for part in 0..SPANS_PER_BOOK {
-        let range = words * part / SPANS_PER_BOOK..words * (part + 1) / SPANS_PER_BOOK;
+    for part in 0..count {
+        let range = words * part / count..words * (part + 1) / count;
         let last_end = chosen
             .last()
             .map(|(span, _)| (span.end.section, span.end.offset));
