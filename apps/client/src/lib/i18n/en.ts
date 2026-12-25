@@ -118,6 +118,8 @@ export const en = {
 
   "characters.title": "Characters",
   "characters.none": "Nobody has appeared yet",
+  "characters.searching": "Looking for the characters…",
+  "characters.failed": "The characters could not be found",
   "characters.all": "Show all ({count})",
   "characters.also": "Also {names}",
   "characters.off": "Without a theme",

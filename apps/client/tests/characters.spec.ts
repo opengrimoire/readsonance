@@ -65,9 +65,57 @@ test("joins two names, and separates them", async ({ page }) => {
   await panel.getByRole("list", { name: "Same person as…" }).getByText("The White Rabbit").click();
   await expect(panel.getByRole("region")).toHaveCount(2);
   const rabbit = panel.getByRole("region", { name: "The White Rabbit" });
+  await expect(row(panel, "The White Rabbit")).toBeFocused();
   await expect(rabbit).toContainText("Also Mary Ann");
   await rabbit.getByRole("button", { name: "Separate the names" }).click();
   await expect(panel.getByRole("region")).toHaveCount(3);
+});
+
+test("chooses a track while an old search is still running", async ({ page }) => {
+  const panel = await openCharacters(page);
+  await page.evaluate(() => {
+    const { fixtureBackend } = window;
+    const search = fixtureBackend.characterTracks;
+    fixtureBackend.characterTracks = async (id, place, query) => {
+      if (query === "late") {
+        await new Promise<void>((resolve) => {
+          window.addEventListener("late", () => {
+            resolve();
+          });
+        });
+        document.body.dataset["late"] = "true";
+      }
+      return search(id, place, query);
+    };
+  });
+  await row(panel, "The White Rabbit").click();
+  await panel.getByRole("button", { name: "Choose tracks" }).click();
+  const field = panel.getByRole("searchbox");
+  await field.fill("late");
+  await page.waitForTimeout(400);
+  await field.fill("");
+  await expect(panel.getByRole("button", { name: /^Room one/ })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("late")));
+  await expect(page.locator("body")).toHaveAttribute("data-late", "true");
+  await panel.getByRole("button", { name: /^Room one/ }).click();
+  await expect(panel.getByRole("button", { name: /^Listen to/ })).toHaveCount(1);
+});
+
+test("says that the search is not over, or that it failed", async ({ page }) => {
+  const panel = await openCharacters(page);
+  for (const [search, text] of [
+    ["running", "Looking for the characters…"],
+    ["failed", "The characters could not be found"],
+    ["done", "Nobody has appeared yet"],
+  ] as const) {
+    await page.evaluate((search) => {
+      const { fixtureBackend } = window;
+      fixtureBackend.bookCharacters = () => Promise.resolve({ search, list: [] });
+      const { book } = fixtureBackend.music.player;
+      if (book) fixtureBackend.music.tell({ book: { ...book, revision: book.revision + 1 } });
+    }, search);
+    await expect(panel).toContainText(text);
+  }
 });
 
 test("the reason names the character of the theme", async ({ page }) => {

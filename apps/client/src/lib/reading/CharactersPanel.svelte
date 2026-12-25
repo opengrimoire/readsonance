@@ -2,6 +2,8 @@
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import Pause from "@lucide/svelte/icons/pause";
   import Play from "@lucide/svelte/icons/play";
+  import { tick } from "svelte";
+  import { SvelteMap } from "svelte/reactivity";
 
   import type { BookCharacter, CharacterTrack } from "../backend/characters.ts";
   import type { BookMusic } from "../backend/player.ts";
@@ -33,6 +35,13 @@
   /** Most people care only for the first ones, and a book can name very many. */
   const FIRST = 8;
 
+  /** What an empty panel says. */
+  const SEARCH_TEXTS = {
+    running: "characters.searching",
+    done: "characters.none",
+    failed: "characters.failed",
+  } as const;
+
   // The panel is only for one book.
   // svelte-ignore state_referenced_locally
   const view = new CharactersView(backend, book, onfail);
@@ -53,8 +62,8 @@
   let open = $state.raw<Locator | null>(null);
   /** The part of the details that is open. */
   let part = $state<"tracks" | "join" | null>(null);
-  /** The tracks of the last search, with what a theme needs to know about them. */
-  let found = $state.raw<readonly CharacterTrack[]>([]);
+  /** Every track that a search found, with what a theme needs to know about it. */
+  const found = new SvelteMap<string, CharacterTrack>();
   let list = $state<HTMLElement | null>(null);
 
   const characters = $derived(view.list ?? []);
@@ -82,44 +91,67 @@
     return names.find((name) => name !== undefined) ?? null;
   }
 
+  function titleOf({ names }: CharacterTrack): string {
+    return names?.title ?? t("player.keptUnknown");
+  }
+
   function sideOf({ version: side }: CharacterTrack): string | null {
     return side && t(`characters.version.${side}`);
   }
 
+  /** What the picker says about a track. */
+  function aboutOf(track: CharacterTrack): readonly (string | null)[] {
+    const { artist = null, album = null } = track.names ?? {};
+    return [artist, album, sideOf(track), unavailable(track)];
+  }
+
+  /** Says when a known track cannot play. An unknown one says it with its title. */
+  function unavailable({ names, can_play: canPlay }: CharacterTrack): string | null {
+    return names === null || canPlay ? null : t("characters.unavailable");
+  }
+
   async function search(character: Locator, query: string): Promise<readonly FoundTrack[]> {
-    found = await backend.characterTracks(book, character, query);
-    return found.flatMap((track) => {
-      if (!track.names) return [];
-      const { title, artist, album } = track.names;
-      return { id: track.id, title, about: [artist, album, sideOf(track)] };
+    const tracks = await backend.characterTracks(book, character, query);
+    return tracks.map((track) => {
+      found.set(track.id, track);
+      return { id: track.id, title: titleOf(track), about: aboutOf(track) };
     });
   }
 
   function toggle(character: BookCharacter, id: string): void {
-    const track = [...character.tracks, ...found].find((one) => one.id === id);
+    const track = found.get(id);
     if (track) view.toggle(character.place, track);
   }
 
-  /** The row of the character stays, but the pressed button goes away. */
-  function focusRow(): void {
-    list?.querySelector<HTMLElement>("[aria-expanded=true]")?.focus();
+  /** The pressed button goes away, so the row of its character gets the focus. */
+  let awaitsFocus = $state(false);
+  $effect(() => {
+    // After a join, the row can come only with the next list.
+    if (!awaitsFocus || shown.length === 0) return;
+    const row = list?.querySelector<HTMLElement>(".row[aria-expanded=true]");
+    if (!row) return;
+    row.focus();
+    awaitsFocus = false;
+  });
+
+  async function showAll(): Promise<void> {
+    showsAll = true;
+    await tick();
+    list?.querySelectorAll<HTMLElement>(".row").item(FIRST).focus();
   }
 
   function join(character: BookCharacter, other: BookCharacter): void {
     open = view.join(character.place, other.place);
     part = null;
-    focusRow();
+    awaitsFocus = true;
   }
 </script>
 
 {#snippet track(one: CharacterTrack)}
   {const isNow = $derived(player.track?.track === one.id)}
   {const sounds = $derived(isNow && player.player.status.state !== "paused")}
-  {const title = $derived(one.names?.title ?? t("player.keptUnknown"))}
-  {const about = $derived([
-    sideOf(one),
-    one.names === null || one.can_play ? null : t("characters.unavailable"),
-  ])}
+  {const title = $derived(titleOf(one))}
+  {const about = $derived([sideOf(one), unavailable(one)])}
   <li>
     <span class="names">
       {title}
@@ -165,7 +197,7 @@
         <Button
           onclick={() => {
             view.release(character.place);
-            focusRow();
+            awaitsFocus = true;
           }}
         >
           {t("scenes.automatic")}
@@ -175,7 +207,7 @@
         <Button
           onclick={() => {
             view.turnOff(character.place);
-            focusRow();
+            awaitsFocus = true;
           }}
         >
           {t("characters.turnOff")}
@@ -195,7 +227,7 @@
         <Button
           onclick={() => {
             view.separate(character.place);
-            focusRow();
+            awaitsFocus = true;
           }}
         >
           {t("characters.separate")}
@@ -231,8 +263,8 @@
 {/snippet}
 
 <div class="panel" bind:this={list}>
-  {#if view.list && characters.length === 0}
-    <p class="none">{t("characters.none")}</p>
+  {#if view.search && (view.search !== "done" || characters.length === 0)}
+    <p class="none">{t(SEARCH_TEXTS[view.search])}</p>
   {/if}
   {#each shown as character (JSON.stringify(character.place))}
     {const theme = $derived(themeOf(character))}
@@ -259,7 +291,7 @@
       type="button"
       class="link"
       onclick={() => {
-        showsAll = true;
+        showAll().catch(onfail);
       }}
     >
       {t("characters.all", { count: characters.length })}

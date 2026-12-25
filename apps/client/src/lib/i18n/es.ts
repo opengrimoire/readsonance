@@ -122,6 +122,8 @@ export const es: Catalog = {
 
   "characters.title": "Personajes",
   "characters.none": "Aún no ha aparecido nadie",
+  "characters.searching": "Buscando a los personajes…",
+  "characters.failed": "No se pudo encontrar a los personajes",
   "characters.all": "Ver todos ({count})",
   "characters.also": "También {names}",
   "characters.off": "Sin tema",

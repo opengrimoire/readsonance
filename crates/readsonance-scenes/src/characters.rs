@@ -10,8 +10,8 @@ mod tokens;
 mod words;
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 
 use readsonance_book::{Book, Locator, Paragraph, ParagraphKind};
 
@@ -26,6 +26,8 @@ const LEAST_PERSON_SHARE: f32 = 0.08;
 const PART_LENGTH: u32 = 5_000;
 /// The most characters of a book.
 const MAX_CHARACTERS: usize = 40;
+/// The most ways to write the name of one character.
+const MAX_SPELLINGS: usize = 24;
 
 /// The section and the characters before a name in the book.
 pub type Place = (u32, u32);
@@ -79,6 +81,15 @@ impl Spelling {
         self.count += other.count;
         self.first = self.first.min(other.first);
     }
+
+    /// Its words in small letters, without titles and words such as "de".
+    fn words(&self) -> BTreeSet<String> {
+        let words = self.text.split_whitespace();
+        words
+            .map(|word| word.trim_end_matches('.').to_lowercase())
+            .filter(|word| words::title(word).is_none() && !words::is_particle(word))
+            .collect()
+    }
 }
 
 /// Somebody of the story. The names are text of the book, so they never leave the device.
@@ -90,6 +101,8 @@ pub struct Character {
     pub mentions: Vec<Mention>,
     /// The first of those places. A choice about the character belongs there.
     pub place: Locator,
+    /// The person said that some of the names are of one character, so they know it.
+    pub is_joined: bool,
 }
 
 impl Character {
@@ -100,13 +113,47 @@ impl Character {
             .map_or("", |spelling| spelling.text.as_str())
     }
 
+    /// The names that a reader can take for one person at a place, the most usual first. Two names
+    /// can turn out to be the same person late in the book. Until a name with words of both was
+    /// read, only the names like the first one are here.
+    pub fn names_before(&self, place: Place) -> Vec<&str> {
+        let (linked, _) = self.names_read(place);
+        linked.into_iter().map(|one| one.text.as_str()).collect()
+    }
+
     /// The most usual name among those that the book has used before a place. A name can tell what
-    /// happens later, so nobody sees one that they have not read.
+    /// happens later, so nobody sees one that they have not read. Nothing, when the reader does not
+    /// know yet that all the names are of one person.
     pub fn name_before(&self, place: Place) -> Option<&str> {
-        let mut spellings = self.spellings.iter();
-        spellings
-            .find(|spelling| spelling.first.place() < place)
-            .map(|spelling| spelling.text.as_str())
+        let (linked, others) = self.names_read(place);
+        let name = linked.first().filter(|_| others.is_empty())?;
+        Some(name.text.as_str())
+    }
+
+    /// The spellings before a place: the ones that belong to the first one, and the rest.
+    fn names_read(&self, place: Place) -> (Vec<&Spelling>, Vec<&Spelling>) {
+        let known = self.spellings.iter();
+        let read: Vec<&Spelling> = known.filter(|one| one.first.place() < place).collect();
+        let Some(first) = read.iter().min_by_key(|one| one.first) else {
+            return (read, Vec::new());
+        };
+        if self.is_joined {
+            return (read, Vec::new());
+        }
+        let mut words = first.words();
+        loop {
+            let (linked, others): (Vec<_>, Vec<_>) = read
+                .iter()
+                .partition(|one| !words.is_disjoint(&one.words()));
+            let more: BTreeSet<String> = linked
+                .iter()
+                .flat_map(|one: &&Spelling| one.words())
+                .collect();
+            if more.len() == words.len() {
+                return (linked, others);
+            }
+            words = more;
+        }
     }
 
     /// Whether the narrator names them more than once in a part of the book. A single time can be a
@@ -136,6 +183,7 @@ impl Character {
         self.spellings.extend(other.spellings);
         self.spellings = usual_first(std::mem::take(&mut self.spellings));
         self.place = self.place.min(other.place);
+        self.is_joined = true;
     }
 }
 
@@ -233,6 +281,7 @@ fn character(book: &Book, forms: Vec<(Name, Form)>) -> Option<Character> {
         place: book.locator(first.section, first.offset)?,
         spellings: usual_first(spellings),
         mentions,
+        is_joined: false,
     })
 }
 
@@ -252,6 +301,7 @@ fn usual_first(all: Vec<Spelling>) -> Vec<Spelling> {
         let count = right.count.cmp(&left.count);
         count.then_with(|| left.text.cmp(&right.text))
     });
+    spellings.truncate(MAX_SPELLINGS);
     spellings
 }
 
@@ -350,6 +400,73 @@ mod tests {
 
         // Nobody has a name there.
         assert_eq!(joined(all.clone(), &[(place(1), (9, 9))]), all);
+    }
+
+    #[test]
+    fn a_hostile_book_with_many_names_ends_soon() {
+        // Each name is new, and all of them share words with many others.
+        let word = |number: usize| {
+            let letters = [number / 400, number / 20 % 20, number % 20];
+            let ends = letters.map(|one| char::from(b'a' + u8::try_from(one).unwrap()));
+            format!("Xo{}", ends.iter().collect::<String>())
+        };
+        let mut story = "Then Rocco smiled. ".repeat(30);
+        for number in 0..6_000 {
+            let (one, other) = (word(number), word(number / 7));
+            story.push_str(&format!("Then {one} {other} smiled. "));
+        }
+        let long = "Mu".repeat(200);
+        story.push_str(&format!("Then {long} smiled. ").repeat(20));
+        let start = std::time::Instant::now();
+        let all = characters(&book(&[&format!("<p>{story}</p>")]));
+        assert!(start.elapsed().as_secs() < 10);
+        assert!(all.iter().any(|character| character.name() == "Rocco"));
+        for spelling in all.iter().flat_map(|character| &character.spellings) {
+            assert!(!spelling.text.contains(&long));
+        }
+        assert!(all.iter().all(|one| one.spellings.len() <= MAX_SPELLINGS));
+    }
+
+    #[test]
+    fn two_names_stay_apart_until_a_reader_can_know_that_they_are_one_person() {
+        let spelling = |text: &str, count, offset| Spelling {
+            text: text.to_owned(),
+            count,
+            first: Mention {
+                section: 0,
+                offset,
+                role: Role::Speaks,
+            },
+        };
+        let spellings = vec![
+            spelling("Tom", 30, 200),
+            spelling("Mr. Riddle", 9, 100),
+            spelling("Tom Riddle", 2, 300),
+        ];
+        let mut tom = Character {
+            place: Locator {
+                section: 0,
+                offset: 100,
+                context: 0,
+            },
+            mentions: spellings.iter().map(|one| one.first).collect(),
+            spellings,
+            is_joined: false,
+        };
+        assert!(tom.names_before((0, 100)).is_empty());
+        assert_eq!(tom.name_before((0, 100)), None);
+        assert_eq!(tom.names_before((0, 150)), ["Mr. Riddle"]);
+        assert_eq!(tom.name_before((0, 150)), Some("Mr. Riddle"));
+        assert_eq!(tom.names_before((0, 250)), ["Mr. Riddle"]);
+        assert_eq!(tom.name_before((0, 250)), None);
+        assert_eq!(
+            tom.names_before((0, 350)),
+            ["Tom", "Mr. Riddle", "Tom Riddle"]
+        );
+        assert_eq!(tom.name_before((0, 350)), Some("Tom"));
+        // The person who joins them knows it.
+        tom.is_joined = true;
+        assert_eq!(tom.names_before((0, 250)), ["Tom", "Mr. Riddle"]);
     }
 
     #[test]

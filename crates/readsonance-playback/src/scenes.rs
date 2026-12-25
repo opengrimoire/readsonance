@@ -12,7 +12,7 @@ use readsonance_music::name_key;
 use readsonance_music::vocabulary::{Amount, Color, Function, Mood, Setting};
 use serde::Serialize;
 
-use crate::conductor::{Kept, TrackNames};
+use crate::conductor::{CharacterSearch, Kept, TrackNames};
 use crate::pool::Pool;
 use crate::summary::Part;
 
@@ -30,6 +30,7 @@ pub struct BookScenes {
     pub(crate) pool: Arc<Pool>,
     /// The places of the names that the person joined.
     pub(crate) joins: Vec<(Locator, Locator)>,
+    pub(crate) search: CharacterSearch,
 }
 
 /// One scene and its music.
@@ -87,8 +88,18 @@ pub struct SceneTrack {
 }
 
 impl BookScenes {
-    pub(crate) fn new(plan: Plan, pool: Arc<Pool>, joins: Vec<(Locator, Locator)>) -> Self {
-        Self { plan, pool, joins }
+    pub(crate) fn new(
+        plan: Plan,
+        pool: Arc<Pool>,
+        joins: Vec<(Locator, Locator)>,
+        search: CharacterSearch,
+    ) -> Self {
+        Self {
+            plan,
+            pool,
+            joins,
+            search,
+        }
     }
 
     /// Every scene, without anything that tells the story in advance.

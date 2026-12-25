@@ -92,10 +92,14 @@ pub(crate) struct Themes {
 impl Themes {
     /// Adds a theme. A track stays with the character who had it before.
     fn add(&mut self, mut theme: Theme) {
-        theme.tracks.retain(|track| self.owner(track).is_none());
-        for track in &theme.tracks {
-            self.owners.insert(track.clone(), theme.character);
-        }
+        // Two tracks that the person joined are one, so a theme can name it twice.
+        theme.tracks.retain(|track| {
+            let is_free = self.owner(track).is_none();
+            if is_free {
+                self.owners.insert(track.clone(), theme.character);
+            }
+            is_free
+        });
         self.list.push(theme);
     }
 
@@ -112,7 +116,8 @@ impl Themes {
     /// Takes the themes that are decided already, and suggests the missing ones.
     ///
     /// The tracks are the ones that can play. The most important character chooses first. A small
-    /// library gives fewer themes, because the other scenes need music too.
+    /// library gives fewer themes, because the other scenes need music too. The person can
+    /// choose any number of themes, but the app only adds its own until there are enough.
     pub fn new<'a>(
         cues: &Cues,
         tracks: &[&Track],
@@ -141,7 +146,8 @@ impl Themes {
             }
         }
         for (place, tracks) in heard {
-            if let Some(character) = character_at(&cues.characters, *place)
+            if themes.list.len() < config.most_themes
+                && let Some(character) = character_at(&cues.characters, *place)
                 && !is_chosen(character)
                 && themes.of(character).is_none()
             {

@@ -58,8 +58,8 @@ pub enum Input {
     Characters {
         /// The book.
         book: BookId,
-        /// The characters, without the joins of the person.
-        characters: Vec<Character>,
+        /// The characters, without the joins of the person. Nothing, when they could not be found.
+        characters: Option<Vec<Character>>,
     },
     /// The part of a book on the screen.
     Shown {
@@ -227,6 +227,18 @@ pub struct HeardTheme {
     pub tracks: Vec<TrackId>,
 }
 
+/// What became of the search for the characters of a book.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CharacterSearch {
+    /// It is not over.
+    Running,
+    /// All of them are known.
+    Done,
+    /// The text of the book could not be read.
+    Failed,
+}
+
 /// Joins the reading, the director and the players. It has no clock and does no work of its own, so
 /// a test can run hours of reading in a moment.
 #[derive(Debug)]
@@ -237,6 +249,7 @@ pub struct Conductor {
     choices: BookChoices,
     /// The characters of the book, without the joins of the person.
     characters: Vec<Character>,
+    search: CharacterSearch,
     /// How many of the themes that the person heard in this book were given to store.
     stored_themes: usize,
     /// Grows with each change that another plan can come from.
@@ -266,6 +279,7 @@ impl Conductor {
             book: None,
             choices: BookChoices::default(),
             characters: Vec::new(),
+            search: CharacterSearch::Running,
             stored_themes: 0,
             revision: 0,
             volume,
@@ -352,6 +366,7 @@ impl Conductor {
                 self.book = Some(book);
                 self.choices = choices;
                 self.characters.clear();
+                self.search = CharacterSearch::Running;
                 self.stored_themes = 0;
                 // The book first, because the choices are about its places.
                 let commands = self.director.handle(now, Event::Opened(sections));
@@ -362,6 +377,7 @@ impl Conductor {
                 self.book = None;
                 self.choices = BookChoices::default();
                 self.characters.clear();
+                self.search = CharacterSearch::Running;
                 self.stored_themes = 0;
                 Event::Closed
             }
@@ -379,7 +395,11 @@ impl Conductor {
             } => Event::Cues { sheet, complete },
             Input::Shown { start, end, .. } => Event::Shown { start, end },
             Input::Characters { characters, .. } => {
-                self.characters = characters;
+                self.search = match characters {
+                    Some(_) => CharacterSearch::Done,
+                    None => CharacterSearch::Failed,
+                };
+                self.characters = characters.unwrap_or_default();
                 self.cast()
             }
             Input::Choices { choices, .. } => {
@@ -451,6 +471,7 @@ impl Conductor {
             self.director.plan(now),
             Arc::clone(&self.pool),
             self.choices.joins.clone(),
+            self.search,
         );
         Some((self.book.as_ref()?, scenes))
     }
@@ -468,8 +489,14 @@ impl Conductor {
                 tracks: tracks.clone(),
             })
         });
-        let themes = themes.collect();
+        let themes: Vec<_> = themes.collect();
         self.stored_themes = kept.len();
+        // From here, they follow the IDs of the pool as the ones that are stored already.
+        for HeardTheme { place, tracks, .. } in &themes {
+            let all = &mut self.choices.kept_themes;
+            all.retain(|(other, _)| other != place);
+            all.insert(0, (*place, tracks.clone()));
+        }
         themes
     }
 

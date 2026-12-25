@@ -2,7 +2,7 @@
 
 use readsonance_book::Locator;
 use readsonance_library::BookId;
-use readsonance_playback::{BookCharacter, CharacterTrack, Input};
+use readsonance_playback::{BookCharacters, CharacterTrack, Input};
 use readsonance_scenes::characters;
 use tauri::{AppHandle, Manager, State};
 
@@ -20,23 +20,25 @@ pub fn find_characters(handle: AppHandle, book: BookId) {
         let found = in_background(&app.library, move |library| {
             Ok(characters(&library.text(&id)?))
         });
-        match found.await {
-            Ok(characters) => app
-                .music
-                .session
-                .send(Input::Characters { book, characters }),
-            Err(error) => eprintln!("The characters of the book were not found: {error:?}"),
-        }
+        let characters = match found.await {
+            Ok(characters) => Some(characters),
+            Err(error) => {
+                eprintln!("The characters of the book were not found: {error:?}");
+                None
+            }
+        };
+        app.music
+            .session
+            .send(Input::Characters { book, characters });
     });
 }
 
-/// The characters whom the person has met, the most named first. Nothing, before the player knows
-/// the book.
+/// The characters whom the person has met. Nothing, before the player knows the book.
 #[tauri::command]
 pub async fn book_characters(
     app: State<'_, App>,
     id: String,
-) -> Result<Option<Vec<BookCharacter>>, AppError> {
+) -> Result<Option<BookCharacters>, AppError> {
     let Some(scenes) = app.music.session.scenes(&book_id(id)?).await else {
         return Ok(None);
     };

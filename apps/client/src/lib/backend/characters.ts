@@ -27,3 +27,13 @@ export interface BookCharacter {
   readonly theme: ThemeState;
   readonly tracks: readonly CharacterTrack[];
 }
+
+/** What became of the search for the characters of a book. `failed` means that its text is damaged. */
+export type CharacterSearch = "running" | "done" | "failed";
+
+/** The characters of the open book. */
+export interface BookCharacters {
+  readonly search: CharacterSearch;
+  /** The ones that the person has met, the most named first. */
+  readonly list: readonly BookCharacter[];
+}

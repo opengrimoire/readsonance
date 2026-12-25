@@ -1,4 +1,9 @@
-import type { BookCharacter, CharacterTrack, ThemeState } from "./backend/characters.ts";
+import type {
+  BookCharacter,
+  CharacterSearch,
+  CharacterTrack,
+  ThemeState,
+} from "./backend/characters.ts";
 import type { BookTheme, CharacterChoice } from "./backend/player.ts";
 import type { Backend } from "./backend/types.ts";
 import type { Locator } from "./reader/locator.ts";
@@ -11,6 +16,7 @@ export class CharactersView {
   readonly #book: string;
   readonly #reloader: Reloader;
   #list = $state.raw<readonly BookCharacter[] | null>(null);
+  #search = $state.raw<CharacterSearch | null>(null);
 
   /**
    * @param backend - Where the characters are.
@@ -21,14 +27,21 @@ export class CharactersView {
     this.#backend = backend;
     this.#book = book;
     this.#reloader = new Reloader(async (isCurrent) => {
-      const list = await backend.bookCharacters(book);
-      if (isCurrent()) this.#list = list;
+      const characters = await backend.bookCharacters(book);
+      if (!isCurrent()) return;
+      this.#list = characters?.list ?? null;
+      this.#search = characters?.search ?? null;
     }, fail);
   }
 
   /** The characters, the most named first, or `null` before the player knows the book. */
   get list(): readonly BookCharacter[] | null {
     return this.#list;
+  }
+
+  /** What became of the search for them, or `null` before the player knows the book. */
+  get search(): CharacterSearch | null {
+    return this.#search;
   }
 
   /** Reads the characters again. */

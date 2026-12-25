@@ -20,7 +20,8 @@ use readsonance_music::TagCorrection;
 use readsonance_music::catalog::{CatalogTrack, Name, TrackId, VideoId, read_catalog};
 use readsonance_music::vocabulary::{Function, Style};
 use readsonance_playback::{
-    BookCharacter, BookScenes, Conductor, HeardTheme, Input, Kept, Order, Pool, ThemeState, View,
+    BookCharacter, BookScenes, CharacterSearch, Conductor, HeardTheme, Input, Kept, Order, Pool,
+    ThemeState, View,
 };
 use readsonance_scenes::{Character, CueSheet, Mention, Role, Scene, Spelling};
 
@@ -571,6 +572,7 @@ fn character(name: &str, places: &[u32]) -> Character {
         }],
         place: place(places[0]),
         mentions,
+        is_joined: false,
     }
 }
 
@@ -582,11 +584,11 @@ fn track_id(name: &str) -> TrackId {
 fn with_characters(name: &str) -> Input {
     Input::Characters {
         book: book(name),
-        characters: vec![
+        characters: Some(vec![
             character("Dantès", &[100, 200, 300, 400]),
             character("Edmond", &[150, 250]),
             character("Haydée", &[SCENE + 100]),
-        ],
+        ]),
     }
 }
 
@@ -600,11 +602,12 @@ fn a_person_sees_only_the_characters_they_met_and_joins_two_names() {
     let mut test = Test::new();
     test.does(with_characters("b"));
     test.read(0).wait(10);
-    assert!(scenes(&test).characters().is_empty());
+    assert_eq!(scenes(&test).characters().search, CharacterSearch::Running);
+    assert!(scenes(&test).characters().list.is_empty());
     let revision = test.view().book.unwrap().revision;
     test.does(with_characters("a"));
     assert!(test.view().book.unwrap().revision > revision);
-    let met = scenes(&test).characters();
+    let met = scenes(&test).characters().list;
     assert_eq!(names(&met), ["Dantès", "Edmond"]);
     assert_eq!(met[0].place, place(100));
     assert_eq!(met[0].theme, ThemeState::Automatic);
@@ -620,13 +623,25 @@ fn a_person_sees_only_the_characters_they_met_and_joins_two_names() {
         choices,
     };
     test.does(choose(joined));
-    let met = scenes(&test).characters();
+    let met = scenes(&test).characters().list;
     assert_eq!(names(&met), ["Dantès"]);
     assert_eq!(met[0].more_names, ["Edmond"]);
     assert!(met[0].is_joined);
 
     test.does(choose(BookChoices::default()));
-    assert_eq!(names(&scenes(&test).characters()), ["Dantès", "Edmond"]);
+    assert_eq!(
+        names(&scenes(&test).characters().list),
+        ["Dantès", "Edmond"]
+    );
+
+    assert_eq!(scenes(&test).characters().search, CharacterSearch::Done);
+    test.does(Input::Characters {
+        book: book("a"),
+        characters: None,
+    });
+    let found = scenes(&test).characters();
+    assert_eq!(found.search, CharacterSearch::Failed);
+    assert!(found.list.is_empty());
 }
 
 /// Two quiet scenes that Haydée leads, with enough music for a theme.
@@ -650,7 +665,7 @@ fn with_a_theme() -> Test {
     let places = [100, 200, 300, SCENE + 100, SCENE + 200, SCENE + 300];
     test.does(Input::Characters {
         book: book("a"),
-        characters: vec![character("Haydée", &places)],
+        characters: Some(vec![character("Haydée", &places)]),
     });
     test
 }
@@ -687,7 +702,7 @@ fn the_reason_names_the_character_of_the_theme() {
     let scene = scenes(&test).details(place(500)).unwrap();
     assert_eq!(scene.theme.as_deref(), Some("Haydée"));
 
-    let met = scenes(&test).characters();
+    let met = scenes(&test).characters().list;
     assert_eq!(met[0].theme, ThemeState::Chosen);
     let [town, gone] = &met[0].tracks[..] else {
         panic!("two tracks");
@@ -696,6 +711,12 @@ fn the_reason_names_the_character_of_the_theme() {
     assert!(town.can_play && town.version.is_some());
     assert_eq!(gone.id, track_id("gone"));
     assert!(!gone.can_play && gone.names.is_none());
+
+    // The person can find the unknown track to remove it.
+    let tracks = scenes(&test).theme_tracks(place(100), "").unwrap();
+    assert_eq!(tracks[0].id, track_id("gone"));
+    let tracks = scenes(&test).theme_tracks(place(100), "gone").unwrap();
+    assert!(tracks.is_empty());
 
     let find = |query| {
         let tracks = scenes(&test).theme_tracks(place(100), query).unwrap();
@@ -729,9 +750,14 @@ fn a_person_listens_to_a_track_of_a_theme() {
 #[test]
 fn a_theme_that_somebody_heard_is_given_to_store_once() {
     let mut test = with_a_theme();
-    test.read(0).wait(5);
-    let theme = scenes(&test).characters().remove(0).tracks;
-    assert!(theme.len() >= 3);
+    // Nobody knows about the theme before they read two scenes with the character.
+    let (first, _) = test.read(0).play();
+    test.does(Input::Heard(first, Signal::Sounding)).wait(5);
+    assert!(scenes(&test).characters().list[0].tracks.is_empty());
+    test.read(SCENE).wait(40);
+    let theme = scenes(&test).characters().list.remove(0).tracks;
+    let known = theme.len();
+    assert!(known >= 3);
     assert_eq!(test.conductor.new_themes(), []);
 
     test.does(Input::Listen(theme[0].id.clone()));
@@ -743,5 +769,7 @@ fn a_theme_that_somebody_heard_is_given_to_store_once() {
         tracks: theme.into_iter().map(|track| track.id).collect(),
     };
     assert_eq!(test.conductor.new_themes(), [heard]);
+    let tracks = scenes(&test).characters().list.remove(0).tracks;
+    assert_eq!(tracks.len(), known);
     assert_eq!(test.conductor.new_themes(), []);
 }

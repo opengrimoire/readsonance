@@ -367,7 +367,8 @@ class FixtureBackend implements Backend {
 
   bookCharacters: Backend["bookCharacters"] = () => {
     const { characters, place } = this.music;
-    return Promise.resolve(place && (characters?.all(place) ?? null));
+    const list = place && characters?.all(place);
+    return Promise.resolve(list ? { search: "done", list } : null);
   };
 
   characterTracks: Backend["characterTracks"] = (_id, place, query) =>

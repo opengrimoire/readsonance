@@ -35,6 +35,7 @@ fn cast(story: &Story) -> Vec<Character> {
                         first: mentions[0],
                     }],
                     mentions,
+                    is_joined: false,
                 });
             }
         }
@@ -469,4 +470,151 @@ fn the_list_has_only_the_characters_and_the_names_that_the_reader_knows() {
     assert_eq!(Some(first), theme(&test, "Ana"));
     assert_eq!(tracks.len(), 40);
     assert_eq!(plan.theme_tracks(named_in(3)), None);
+}
+
+#[test]
+fn the_themes_of_the_person_have_no_limit_and_count_first() {
+    let names = ["Ana", "Luis", "Eva", "Juan", "Sara", "Blas"];
+    let story: Vec<_> = names
+        .iter()
+        .chain(&names)
+        .map(|name| (*name, REST))
+        .collect();
+    let mut tracks = [library(), others("still", 5, REST)].concat();
+    for (number, name) in (6..).zip(["one", "two", "three"]) {
+        tracks.extend(soundtrack(name, number, &[REST; 3]));
+    }
+    let mut test = read_story(&story, tracks);
+    let chosen = |scene: u32| {
+        let track = format!("tears{scene}");
+        (named_in(scene), ThemeChoice::Tracks(ids(&[&track])))
+    };
+    test.does(Event::Choices(Choices {
+        themes: (1..5).map(chosen).collect(),
+        kept_themes: vec![
+            (named_in(0), ids(&["one1", "one2", "one3"])),
+            (named_in(5), ids(&["two1", "two2", "two3"])),
+        ],
+        ..Choices::default()
+    }));
+    assert_eq!(test.director.themes().len(), 5);
+    assert!(theme(&test, "Ana").is_some());
+    assert_eq!(theme(&test, "Blas"), None);
+
+    test.does(Event::Choices(Choices {
+        themes: (0..6).map(chosen).collect(),
+        ..Choices::default()
+    }));
+    assert_eq!(test.director.themes().len(), 6);
+}
+
+#[test]
+fn a_theme_has_each_track_once() {
+    let mut test = read_story(&[("Ana", REST), ("Ana", REST)], library());
+    let twice = ThemeChoice::Tracks(ids(&["quiet1", "quiet2", "quiet1"]));
+    test.does(Event::Choices(Choices {
+        themes: vec![(named_in(0), twice)],
+        ..Choices::default()
+    }));
+    assert_eq!(theme(&test, "Ana"), Some(ids(&["quiet1", "quiet2"])));
+}
+
+#[test]
+fn the_reason_changes_when_the_person_turns_off_the_theme_that_plays() {
+    let mut test = returns();
+    for page in 0..3 {
+        hear(&mut test, page * PAGE, 200);
+    }
+    assert!(version(&test).is_some());
+    test.signal(Signal::Sounding).wait(20).plays();
+    let playing = test.playing().track;
+    test.does(Event::Choices(Choices {
+        themes: vec![(named_in(0), ThemeChoice::Off)],
+        ..Choices::default()
+    }));
+    assert_eq!(version(&test), None);
+    assert!(!test.playing().reasons.is_empty());
+    assert_eq!(test.playing().track, playing);
+    assert!(test.plays().is_empty());
+}
+
+#[test]
+fn a_heard_theme_without_music_gives_its_place_to_a_new_one() {
+    let story = [("Ana", REST), ("Ana", REST), ("", REST)];
+    let sea = soundtrack("sea", 5, &[REST; 3]);
+    let sky = soundtrack("sky", 6, &[REST; 3]);
+    let mut test = read_story(&story, [library(), sea, sky].concat());
+    let with = |heard: &[&str], blocked: &[&str]| {
+        Event::Choices(Choices {
+            kept_themes: vec![(named_in(0), ids(heard))],
+            blocked: ids(blocked).into_iter().collect(),
+            ..Choices::default()
+        })
+    };
+    let sea = ["sea1", "sea2", "sea3"];
+    test.does(with(&sea, &["sea1"]));
+    assert_eq!(test.director.themes()[0].origin, Origin::Heard);
+    test.does(with(&sea, &sea));
+    assert_eq!(theme(&test, "Ana"), Some(ids(&["sky1", "sky2", "sky3"])));
+    test.does(with(&["gone1", "gone2"], &[]));
+    assert_eq!(test.director.themes()[0].origin, Origin::Suggested);
+}
+
+#[test]
+fn the_person_can_find_every_track_of_a_theme_to_remove_it() {
+    let mut test = read_story(&[("Ana", REST), ("Ana", REST)], library());
+    let tracks = ThemeChoice::Tracks(ids(&["quiet1", "quiet2", "gone"]));
+    test.does(Event::Choices(Choices {
+        themes: vec![(named_in(0), tracks)],
+        blocked: [id("quiet2"), id("quiet3")].into(),
+        ..Choices::default()
+    }));
+    let plan = test.director.plan(test.now);
+    let tracks = plan.theme_tracks(named_in(0)).unwrap();
+    let mut first: Vec<_> = tracks[..3]
+        .iter()
+        .map(|track| (track.track.clone(), track.can_play))
+        .collect();
+    first.sort();
+    let mut expected = vec![
+        (id("gone"), false),
+        (id("quiet1"), true),
+        (id("quiet2"), false),
+    ];
+    expected.sort();
+    assert_eq!(first, expected);
+    assert!(tracks.iter().all(|track| *track.track != id("quiet3")));
+}
+
+#[test]
+fn a_suggested_theme_does_not_tell_who_matters_later() {
+    let story = [("Ana", REST), ("", REST), ("Ana", REST), ("", REST)];
+    let sea = soundtrack("sea", 5, &[REST; 4]);
+    let mut test = read_story(&story, [library(), sea].concat());
+    let origin = |test: &Test| test.director.plan(test.now).met()[0].origin;
+    assert!(theme(&test, "Ana").is_some());
+    assert_eq!(origin(&test), None);
+    test.signal(Signal::Sounding)
+        .read(2 * SCENE + PAGE)
+        .wait(40);
+    assert_eq!(origin(&test), Some(Origin::Suggested));
+}
+
+#[test]
+fn a_join_does_not_make_a_character_come_back() {
+    let story = [("Ana", REST), ("Ana", REST), ("", REST), ("Luis", REST)];
+    let sea = soundtrack("sea", 5, &[REST; 4]);
+    let mut test = read_story(&story, [library(), sea].concat());
+    let mut starts = 0;
+    for page in 0..18 {
+        starts += usize::from(version(&test).is_some());
+        hear(&mut test, page * PAGE, 200);
+        // Now the numbers of the characters are others.
+        let mut characters = cast(&story);
+        if page % 2 == 0 {
+            characters.reverse();
+        }
+        test.does(Event::Characters(characters));
+    }
+    assert_eq!(starts, 1);
 }

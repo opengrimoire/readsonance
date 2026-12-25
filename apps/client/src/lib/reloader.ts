@@ -30,7 +30,7 @@ export class Reloader {
   /** Reads everything again. */
   refresh(): void {
     this.#isStale = true;
-    if (!this.#isLoading) this.#loadAll().catch(this.#failed);
+    if (!this.#isLoading) void this.#loadAll();
   }
 
   /** Drops the answers that are on their way, because the person did something, and reads again. */
@@ -69,7 +69,14 @@ export class Reloader {
         this.#isStale = false;
         const actions = this.#actions;
         // The last choice reads everything again when it is stored.
-        await this.#load(() => !this.#isClosed && this.#saving === 0 && actions === this.#actions);
+        try {
+          await this.#load(
+            () => !this.#isClosed && this.#saving === 0 && actions === this.#actions,
+          );
+        } catch (reason) {
+          // A change that came during this read still needs the next one.
+          this.#failed(reason);
+        }
       }
     } finally {
       this.#isLoading = false;

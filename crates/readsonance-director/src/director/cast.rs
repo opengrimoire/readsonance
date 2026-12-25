@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use readsonance_music::catalog::TrackId;
-use readsonance_scenes::{Character, Place};
+use readsonance_scenes::{Character, Place, character_at};
 
-use super::{Director, Play, State};
+use super::{Director, Play, Sound, State};
 use crate::choice::Reason;
 use crate::themes::{Origin, Theme, Themes, Version};
 use crate::track::Track;
@@ -57,10 +57,19 @@ impl Cast {
         };
         if theme.origin == Origin::Suggested
             && let Some(place) = first_place(characters, theme.character)
-            && self.kept.iter().all(|(kept, _)| *kept != place)
         {
-            self.kept.push((place, theme.tracks.clone()));
+            let theme = (place, theme.tracks.clone());
+            if !self.kept.contains(&theme) {
+                self.kept.push(theme);
+            }
         }
+    }
+
+    /// Whether somebody heard a theme in this book.
+    pub fn is_kept(&self, theme: &Theme, characters: &[Character]) -> bool {
+        let place = first_place(characters, theme.character);
+        let mut kept = self.kept.iter();
+        kept.any(|(kept, tracks)| Some(*kept) == place && *tracks == theme.tracks)
     }
 }
 
@@ -93,11 +102,17 @@ impl Director {
     }
 
     /// Takes the characters of the open book.
-    pub(super) fn meet_characters(&mut self, characters: Vec<Character>) {
+    pub(super) fn meet_characters(&mut self, characters: Vec<Character>, now: Duration) {
+        let owner = self.owner_now();
+        let visit = self.cast.visit.take();
+        let place = visit.and_then(|visit| first_place(self.characters(), visit.character));
         Arc::make_mut(&mut self.cues).meet(characters);
         // Now the numbers can mean other characters.
-        self.cast.visit = None;
-        self.suggest();
+        self.cast.visit = visit.and_then(|visit| {
+            let character = character_at(self.characters(), place?)?;
+            Some(Visit { character, ..visit })
+        });
+        self.find_themes(owner, now);
     }
 
     /// Forgets everything about the characters of the book.
@@ -108,7 +123,21 @@ impl Director {
     }
 
     /// Finds the themes again, because something that they depend on changed.
-    pub(super) fn suggest(&mut self) {
+    pub(super) fn suggest(&mut self, now: Duration) {
+        self.find_themes(self.owner_now(), now);
+    }
+
+    /// The first place of the character whose theme plays now.
+    pub(super) fn owner_now(&self) -> Option<Place> {
+        let (State::Playing(play) | State::Planned(play) | State::Paused(play)) = &self.state
+        else {
+            return None;
+        };
+        first_place(self.characters(), self.cast.themes.owner(&play.track)?)
+    }
+
+    /// Finds the themes, and says why the track goes on if it was the theme of somebody else.
+    pub(super) fn find_themes(&mut self, owner: Option<Place>, now: Duration) {
         if self.cues.characters.is_empty() {
             return;
         }
@@ -122,7 +151,13 @@ impl Director {
             .values()
             .filter(|track| situation.is_allowed(track) && has_player(track))
             .collect();
+        // A theme that the person blocked or lost gives its place to a new one.
+        let is_alive = |theme: &&(Place, Vec<TrackId>)| {
+            let mut known = theme.1.iter().filter_map(|id| self.tracks.get(id));
+            known.any(|track| !self.choices.blocked.contains(&track.id))
+        };
         let heard = self.choices.kept_themes.iter().chain(&self.cast.kept);
+        let heard = heard.filter(is_alive);
         self.cast.themes = Arc::new(Themes::new(
             &self.cues,
             &tracks,
@@ -130,6 +165,24 @@ impl Director {
             heard,
             &self.config,
         ));
+        let owner = owner.and_then(|place| character_at(self.characters(), place));
+        if let State::Playing(play) | State::Planned(play) | State::Paused(play) = &self.state
+            && matches!(play.reasons.first(), Some(Reason::Theme(_)))
+            && self.cast.themes.owner(&play.track) != owner
+        {
+            let reasons = self.reasons_here(&play.track, now);
+            if let State::Playing(play) | State::Planned(play) | State::Paused(play) =
+                &mut self.state
+            {
+                play.reasons = reasons;
+            }
+        }
+        // The track that sounds can be a part of a theme only since now.
+        if let State::Playing(play) | State::Planned(play) = &self.state
+            && play.sound == Sound::Sounding
+        {
+            self.cast.keep(play, &self.cues.characters);
+        }
     }
 
     /// Follows the reader from one character to another.

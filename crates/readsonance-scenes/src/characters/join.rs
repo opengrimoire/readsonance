@@ -15,10 +15,20 @@ const HEAD_SHARE: f32 = 0.7;
 /// A longer name that is rarer than this share of a surname says little about it. "Lucinda de
 /// Cardenio" can be two persons.
 const LEAST_LONG_SHARE: f32 = 0.01;
+/// The most forms that are compared. A long novel has fewer, and the time grows with their square.
+const MOST_FORMS: usize = 3_000;
 
 /// Groups of forms, where each one names one person.
 pub(super) fn join(forms: HashMap<Name, Form>) -> Vec<Vec<(Name, Form)>> {
     let mut forms: Vec<(Name, Form)> = forms.into_iter().collect();
+    if forms.len() > MOST_FORMS {
+        // The rarest names are not characters.
+        forms.sort_by(|(name, form), (other, more)| {
+            let count = more.mentions.len().cmp(&form.mentions.len());
+            count.then_with(|| name.cmp(other))
+        });
+        forms.truncate(MOST_FORMS);
+    }
     forms.sort_by(|left, right| left.0.cmp(&right.0));
     let mut groups = Groups {
         parents: (0..forms.len()).collect(),

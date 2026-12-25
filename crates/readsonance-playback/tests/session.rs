@@ -331,7 +331,7 @@ async fn a_theme_that_was_heard_is_stored_with_the_book() {
         .into();
     session.send(Input::Characters {
         book: book.clone(),
-        characters: vec![Character {
+        characters: Some(vec![Character {
             spellings: vec![Spelling {
                 text: "Haydée".to_owned(),
                 count: 6,
@@ -339,16 +339,17 @@ async fn a_theme_that_was_heard_is_stored_with_the_book() {
             }],
             place: place(0),
             mentions,
-        }],
+            is_joined: false,
+        }]),
     });
     session.send(Input::Shown {
         book: book.clone(),
-        start: place(400),
-        end: place(1400),
+        start: place(10_400),
+        end: place(11_400),
     });
     let theme = timeout(DEADLINE, async {
         loop {
-            let met = session.scenes(&book).await.unwrap().characters();
+            let met = session.scenes(&book).await.unwrap().characters().list;
             if let Some(character) = met.first().filter(|met| !met.tracks.is_empty()) {
                 return character.tracks.clone();
             }

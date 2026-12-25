@@ -17,6 +17,8 @@ const SMALL_PER_CAPITAL_AT_START: f32 = 0.25;
 const MAX_PARTICLES: usize = 2;
 /// Longest name, in words with a capital letter.
 const MAX_WORDS: usize = 4;
+/// A longer word, in bytes, is not a name.
+const LONGEST_WORD: usize = 64;
 
 /// How often a word is written in each way.
 #[derive(Clone, Copy, Debug, Default)]
@@ -78,7 +80,7 @@ fn uses(book: &Book) -> HashMap<String, Use> {
 }
 
 fn is_name(token: &Token, uses: &HashMap<String, Use>) -> bool {
-    if token.case != Case::Capital {
+    if token.case != Case::Capital || token.text.len() > LONGEST_WORD {
         return false;
     }
     let key = token.text.to_lowercase();

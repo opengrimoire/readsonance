@@ -21,9 +21,10 @@ mod system;
 mod twins;
 mod youtube;
 
-pub use cast::{BookCharacter, CharacterTrack, ThemeState};
+pub use cast::{BookCharacter, BookCharacters, CharacterTrack, ThemeState};
 pub use conductor::{
-    BookMusic, Conductor, HeardTheme, Input, Kept, Order, SceneMusic, Start, TrackNames, View,
+    BookMusic, CharacterSearch, Conductor, HeardTheme, Input, Kept, Order, SceneMusic, Start,
+    TrackNames, View,
 };
 pub use engine::{Engine, Fed, Feed, Frame};
 pub use level::gain_for;

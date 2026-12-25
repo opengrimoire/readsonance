@@ -383,17 +383,18 @@ impl Director {
                 self.forget_cast();
             }
             Event::Cues { sheet, complete } => self.learn(sheet, complete, now),
-            Event::Characters(characters) => self.meet_characters(characters),
+            Event::Characters(characters) => self.meet_characters(characters, now),
             Event::Shown { start, end } => {
                 let start = self.cues.extent.at(start);
                 let end = self.cues.extent.at(end).max(start + 1);
                 self.reading.show(Screen { start, end }, now, &self.config);
             }
             Event::Tracks(tracks) => {
+                let owner = self.owner_now();
                 let tracks = tracks.into_iter().map(|track| (track.id.clone(), track));
                 self.tracks = Arc::new(tracks.collect());
-                self.suggest();
                 self.recognize();
+                self.find_themes(owner, now);
                 self.obey(now);
             }
             Event::Players(players) => self.meet(players, now),
@@ -466,7 +467,7 @@ impl Director {
         let said = self.said_here(now);
         let before = self.scene_start(now);
         Arc::make_mut(&mut self.cues).learn(sheet, complete, &self.choices);
-        self.suggest();
+        self.suggest(now);
         // The borders and the tags move while the book is analyzed. That alone is not a new scene.
         let after = self.scene_start(now);
         if let State::Playing(play) | State::Paused(play) = &mut self.state
@@ -490,7 +491,7 @@ impl Director {
         let lock = self.lock_here(now);
         self.choices = choices;
         Arc::make_mut(&mut self.cues).follow(&self.choices);
-        self.suggest();
+        self.suggest(now);
         if self.said_here(now) != said {
             self.forget_scene();
         }
@@ -516,7 +517,7 @@ impl Director {
             self.broken.retain(|source| source.kind() != *kind);
         }
         self.players = players;
-        self.suggest();
+        self.suggest(now);
         match &self.state {
             State::Playing(play) | State::Planned(play) | State::Paused(play)
                 if !self.players.contains(&play.source.kind()) =>
@@ -613,7 +614,7 @@ impl Director {
     }
 
     /// Why a track that already plays goes on in the scene of this moment.
-    fn reasons_here(&self, track: &TrackId, now: Duration) -> Vec<Reason> {
+    pub(super) fn reasons_here(&self, track: &TrackId, now: Duration) -> Vec<Reason> {
         if let Some(lock) = self.lock_on(track, now) {
             return vec![lock];
         }

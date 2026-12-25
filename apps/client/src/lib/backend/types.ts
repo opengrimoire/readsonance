@@ -1,6 +1,6 @@
 import type { Locator } from "../reader/locator.ts";
 import type { BookChoice, Control, Player } from "./player.ts";
-import type { BookCharacter, CharacterTrack } from "./characters.ts";
+import type { BookCharacters, CharacterTrack } from "./characters.ts";
 import type { BookScenes, SceneDetails, SceneTrack } from "./scenes.ts";
 import type { Correction, TagsSummary, Vocals } from "./tags.ts";
 
@@ -308,7 +308,7 @@ export interface Backend {
    */
   sceneTracks(id: string, place: Locator, query: string): Promise<readonly SceneTrack[]>;
   /** The characters whom the person has met, or `null` before the player knows the book. */
-  bookCharacters(id: string): Promise<readonly BookCharacter[] | null>;
+  bookCharacters(id: string): Promise<BookCharacters | null>;
   /**
    * The tracks that the person can choose for the theme of a character, the best first.
    *

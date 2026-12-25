@@ -75,3 +75,27 @@ it("goes on after a choice that is not stored", async () => {
   expect(errors).toHaveLength(1);
   expect(reads).toBe(1);
 });
+
+it("reads again after a read that failed, when something changed during it", async () => {
+  const errors: unknown[] = [];
+  const reads: ((fails: boolean) => void)[] = [];
+  const reloader = new Reloader(
+    () =>
+      new Promise((resolve, reject) => {
+        reads.push((fails) => {
+          if (fails) reject(new Error("busy"));
+          else resolve();
+        });
+      }),
+    (reason) => errors.push(reason),
+  );
+  reloader.refresh();
+  reloader.refresh();
+  reads[0]?.(true);
+  await settled();
+  expect(errors).toHaveLength(1);
+  expect(reads).toHaveLength(2);
+  reads[1]?.(false);
+  await settled();
+  expect(reads).toHaveLength(2);
+});

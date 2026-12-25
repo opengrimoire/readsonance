@@ -5,8 +5,17 @@ use readsonance_director::{Met, Origin, ThemeTrack, Version};
 use readsonance_music::catalog::TrackId;
 use serde::Serialize;
 
-use crate::conductor::TrackNames;
+use crate::conductor::{CharacterSearch, TrackNames};
 use crate::scenes::{BookScenes, MOST_TRACKS, Search};
+
+/// The characters of the open book.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct BookCharacters {
+    /// Whether all of them are known.
+    pub search: CharacterSearch,
+    /// The ones that the person has met, the most named first.
+    pub list: Vec<BookCharacter>,
+}
 
 /// A character whom the person has met.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -51,13 +60,13 @@ pub struct CharacterTrack {
 }
 
 impl BookScenes {
-    /// The characters whom the person has met, the most named first.
-    pub fn characters(&self) -> Vec<BookCharacter> {
-        self.plan
-            .met()
-            .into_iter()
-            .filter_map(|met| self.character(met))
-            .collect()
+    /// The characters whom the person has met.
+    pub fn characters(&self) -> BookCharacters {
+        let met = self.plan.met().into_iter();
+        BookCharacters {
+            search: self.search,
+            list: met.filter_map(|met| self.character(met)).collect(),
+        }
     }
 
     /// The tracks that can be in the theme of a character and that have all words of a search in
@@ -69,10 +78,9 @@ impl BookScenes {
             .into_iter()
             .map(|track| self.character_track(track))
             .filter(|track| {
-                track
-                    .names
-                    .as_ref()
-                    .is_some_and(|names| search.finds(names))
+                // A track that this device does not know has no names to search.
+                let names = track.names.as_ref();
+                names.map_or(query.trim().is_empty(), |names| search.finds(names))
             });
         Some(found.take(MOST_TRACKS).collect())
     }

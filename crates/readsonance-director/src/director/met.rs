@@ -8,21 +8,25 @@ use readsonance_scenes::{Character, Place, character_at};
 
 use super::{Director, Plan};
 use crate::choice::{Moment, Situation, rank};
-use crate::themes::{Origin, Version};
+use crate::cues::Cue;
+use crate::themes::{Origin, Theme, Version};
 use crate::track::{ThemeChoice, Track};
+
+/// After this many scenes that somebody leads, the reader knows that they matter.
+const LEAST_LED: usize = 2;
 
 /// A character whom the person has met.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Met<'a> {
     /// The character. It has more than the person knows, so do not show it.
     pub character: &'a Character,
-    /// The names that the person has read, the most usual first. There is always one.
+    /// The names that the person can know them by, the most usual first. There is always one.
     pub names: Vec<&'a str>,
     /// Whether the person wants no theme for them.
     pub is_off: bool,
-    /// Where their theme comes from, if they have one.
+    /// Where their theme comes from, if they have one that the person can know.
     pub origin: Option<Origin>,
-    /// The tracks of their theme.
+    /// The tracks of their theme, if the person can know it.
     pub tracks: Vec<ThemeTrack<'a>>,
 }
 
@@ -68,13 +72,9 @@ impl Plan {
         let characters = director.characters().iter().enumerate();
         let mut met: Vec<_> = characters
             .filter_map(|(number, character)| {
-                let known = character.spellings.iter();
-                let names: Vec<&str> = known
-                    .filter(|spelling| spelling.first.place() < point)
-                    .map(|spelling| spelling.text.as_str())
-                    .collect();
+                let names = character.names_before(point);
                 let mentions = character.mentions_between((0, 0), point).len();
-                (!names.is_empty()).then(|| (mentions, self.meet(number, character, names)))
+                (!names.is_empty()).then(|| (mentions, self.meet(number, names, point)))
             })
             .collect();
         met.sort_by(|(mentions, one), (more, other)| {
@@ -84,17 +84,36 @@ impl Plan {
         met.into_iter().map(|(_, met)| met).collect()
     }
 
-    fn meet<'a>(&'a self, number: usize, character: &'a Character, names: Vec<&'a str>) -> Met<'a> {
+    /// The theme of a character, if the person can know that they have one. The suggested one comes
+    /// from the whole book, so it would tell who matters later.
+    fn known_theme(&self, number: usize, point: Place) -> Option<&Theme> {
+        let director = &self.director;
+        let theme = director.cast.themes.of(number)?;
+        let is_known = theme.origin != Origin::Suggested
+            || director.cast.is_kept(theme, director.characters())
+            || self.led_until(number, point).count() >= LEAST_LED;
+        is_known.then_some(theme)
+    }
+
+    /// The scenes that a character leads until a place.
+    fn led_until(&self, number: usize, point: Place) -> impl Iterator<Item = &Cue> {
+        let cues = &self.director.cues;
+        let end = cues.extent.of(point);
+        let led = cues.list.iter();
+        led.filter(move |cue| cue.leader == Some(number) && cue.start <= end)
+    }
+
+    fn meet<'a>(&'a self, number: usize, names: Vec<&'a str>, point: Place) -> Met<'a> {
         let director = &self.director;
         let situation = self.situation(None);
-        let theme = director.cast.themes.of(number);
+        let theme = self.known_theme(number, point);
         let mut choices = director.choices.themes.iter();
         // The newest one is the first.
         let choice = choices
             .find(|(place, _)| character_at(director.characters(), *place) == Some(number))
             .map(|(_, choice)| choice);
         Met {
-            character,
+            character: &director.characters()[number],
             names,
             is_off: choice == Some(&ThemeChoice::Off),
             origin: theme.map(|theme| theme.origin),
@@ -127,18 +146,14 @@ impl Plan {
         let director = &self.director;
         let point = director.read_until(self.now)?;
         let number = character_at(director.characters(), place)?;
-        director.characters()[number].name_before(point)?;
+        if director.characters()[number].names_before(point).is_empty() {
+            return None;
+        }
 
-        let end = director.cues.extent.of(point);
-        let led: Vec<_> = director
-            .cues
-            .list
-            .iter()
-            .filter(|cue| cue.leader == Some(number) && cue.start <= end)
-            .map(|cue| &cue.scene.tags)
-            .collect();
+        let led = self.led_until(number, point);
+        let led: Vec<_> = led.map(|cue| &cue.scene.tags).collect();
         let situation = self.situation(None);
-        let theme = director.cast.themes.of(number);
+        let theme = self.known_theme(number, point);
         let inside = theme.map_or(&[][..], |theme| &theme.tracks);
         let soundtracks: Vec<_> = inside
             .iter()
@@ -147,7 +162,7 @@ impl Plan {
         let mut tracks: Vec<_> = director
             .tracks
             .values()
-            .filter(|track| self.can_play(&situation, track))
+            .filter(|track| inside.contains(&track.id) || self.can_play(&situation, track))
             .map(|track| {
                 let nearness = if inside.contains(&track.id) {
                     0
@@ -171,9 +186,9 @@ impl Plan {
                 .then(other_rank.total_cmp(rank))
                 .then_with(|| track.id.cmp(&other.id))
         });
-        let tracks = tracks
-            .into_iter()
-            .map(|(_, _, track)| self.theme_track(&situation, &track.id));
-        Some(tracks.collect())
+        // A theme can have tracks that this device does not know. The person can remove them too.
+        let unknown = inside.iter().filter(|id| !director.tracks.contains_key(id));
+        let ids = unknown.chain(tracks.iter().map(|(_, _, track)| &track.id));
+        Some(ids.map(|id| self.theme_track(&situation, id)).collect())
     }
 }
