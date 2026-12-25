@@ -118,6 +118,8 @@ pub(crate) struct Reading {
     measure: Option<(u64, Duration)>,
     /// The last time that the screen changed.
     moved: Option<(Screen, Duration)>,
+    /// Nobody reads until the screen is shown again.
+    is_gone: bool,
 }
 
 impl Reading {
@@ -128,6 +130,7 @@ impl Reading {
             pace: config.pace,
             measure: None,
             moved: None,
+            is_gone: false,
         }
     }
 
@@ -137,6 +140,14 @@ impl Reading {
         self.waiting = None;
         self.measure = None;
         self.moved = None;
+        self.is_gone = false;
+    }
+
+    /// The device of the person does not answer, so nobody knows whether they read.
+    pub fn leave(&mut self) {
+        self.is_gone = true;
+        // The time without them says nothing about their speed.
+        self.measure = None;
     }
 
     #[cfg(test)]
@@ -146,6 +157,9 @@ impl Reading {
 
     /// The screen shows another part of the book.
     pub fn show(&mut self, screen: Screen, now: Duration, config: &Config) {
+        if std::mem::take(&mut self.is_gone) {
+            self.touch(now);
+        }
         if self.moved.is_some_and(|(last, _)| last == screen) {
             return;
         }
@@ -236,14 +250,17 @@ impl Reading {
         self.waiting.map(|waiting| waiting.settles)
     }
 
-    /// Whether nobody moved the book for a long time.
+    /// Whether the person is gone, or nobody moved the book for a long time.
     pub fn is_idle(&self, now: Duration, config: &Config) -> bool {
-        self.moved
-            .is_some_and(|(_, moved)| now.saturating_sub(moved) >= config.idle)
+        let is_old = self
+            .moved
+            .is_some_and(|(_, moved)| now.saturating_sub(moved) >= config.idle);
+        self.is_gone || is_old
     }
 
     /// The person did something else in the app, so somebody is there.
     pub fn touch(&mut self, now: Duration) {
+        self.is_gone = false;
         if let Some((_, moved)) = &mut self.moved {
             *moved = now;
         }

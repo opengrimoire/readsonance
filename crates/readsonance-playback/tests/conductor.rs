@@ -702,6 +702,11 @@ fn the_reason_names_the_character_of_the_theme() {
         test.wait(80).does(Input::Heard(play, Signal::Ended));
     }
     assert_eq!(test.view().theme.as_deref(), Some("Haydée"));
+    // Another device finds the name with the place alone.
+    let there = test.view().theme_place.unwrap();
+    assert_eq!((there.section, there.offset), (0, 100));
+    assert_eq!(test.conductor.name_at(&there, test.now), Some("Haydée"));
+    assert_eq!(test.conductor.name_at(&place(SCENE), test.now), None);
     assert_eq!(test.view().track.unwrap().title, "town1");
     let scene = scenes(&test).details(place(500)).unwrap();
     assert_eq!(scene.theme.as_deref(), Some("Haydée"));

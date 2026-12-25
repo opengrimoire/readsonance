@@ -11,7 +11,7 @@ use readsonance_book::Locator;
 use readsonance_music::TagCorrection;
 use readsonance_music::catalog::{Name, TrackId};
 use readsonance_scenes::{Character, CueSheet, Scene};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 mod cast;
 mod met;
@@ -28,7 +28,7 @@ use crate::track::{Choices, Source, SourceKind, Track};
 use crate::{Aspect, Config};
 
 /// The number of one play of a track. A message about another play is late, so it is ignored.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PlayId(pub u64);
 
 /// Something that happened.
@@ -56,6 +56,9 @@ pub enum Event {
         /// The place after the last character.
         end: Locator,
     },
+    /// Nobody knows whether the person still reads, because their device does not answer. The track
+    /// goes on to its end, and nothing follows it until the next [`Event::Shown`] or a button.
+    Gone,
     /// Every track that the person has.
     Tracks(Vec<Track>),
     /// The players that are there now.
@@ -96,7 +99,7 @@ pub enum Signal {
 }
 
 /// How one track follows another.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Change {
     /// The track before ended, or there was none.
@@ -133,7 +136,7 @@ pub enum Command {
 }
 
 /// Why there is no music, when it can start by itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Silence {
     /// No book is open, or no page counts yet.
@@ -149,7 +152,7 @@ pub enum Silence {
 }
 
 /// Why there is no music until the person does something.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Trouble {
     /// The person closed the player, or uses it for something else.
@@ -161,7 +164,7 @@ pub enum Trouble {
 }
 
 /// What a player does with the track.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Sound {
     /// The player has not answered yet.
@@ -230,7 +233,7 @@ enum State {
 }
 
 /// What the interface shows.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "state")]
 pub enum Status {
     /// The person turned the music off.
@@ -254,7 +257,7 @@ pub enum Status {
 }
 
 /// The track of the moment.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NowPlaying {
     /// The number of the play.
     pub play: PlayId,
@@ -392,6 +395,7 @@ impl Director {
                 let end = self.cues.extent.at(end).max(start + 1);
                 self.reading.show(Screen { start, end }, now, &self.config);
             }
+            Event::Gone => self.reading.leave(),
             Event::Tracks(tracks) => {
                 let owner = self.owner_now();
                 let tracks = tracks.into_iter().map(|track| (track.id.clone(), track));

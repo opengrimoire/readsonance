@@ -3,6 +3,7 @@
 use std::cmp::Reverse;
 use std::time::Duration;
 
+use readsonance_book::Locator;
 use readsonance_music::catalog::TrackId;
 use readsonance_scenes::{Character, Place, character_at};
 
@@ -48,6 +49,18 @@ impl Director {
         self.characters()
             .get(character)?
             .name_before(self.read_until(now)?)
+    }
+
+    /// The first place that names the character whose theme has a track.
+    pub fn theme_place(&self, track: &TrackId) -> Option<Locator> {
+        let character = self.theme_of(track)?.character;
+        Some(self.characters().get(character)?.place)
+    }
+
+    /// The name of the character that a place names, if the person has read a name of them.
+    pub fn name_at(&self, place: Place, now: Duration) -> Option<&str> {
+        let characters = self.characters();
+        characters[character_at(characters, place)?].name_before(self.read_until(now)?)
     }
 
     /// The place that the person has reached.

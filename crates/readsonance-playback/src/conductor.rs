@@ -12,7 +12,7 @@ use readsonance_music::catalog::TrackId;
 use readsonance_music::name_key;
 use readsonance_music::vocabulary::Style;
 use readsonance_scenes::{Character, CueSheet, character_at, joined};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::pool::{Pool, PoolTrack};
 use crate::scenes::BookScenes;
@@ -70,6 +70,10 @@ pub enum Input {
         /// The place after the last character.
         end: Locator,
     },
+    /// Nobody knows whether the person still reads the open book, because their device does not
+    /// answer. The track goes on to its end and nothing follows it, until [`Input::Shown`] or a
+    /// button.
+    Gone,
     /// What the person chose for a book now. The blocked tracks come from the pool.
     Choices {
         /// The book.
@@ -118,7 +122,7 @@ pub struct Start {
 }
 
 /// What the interface shows.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct View {
     /// What the director does.
     pub status: Status,
@@ -126,6 +130,9 @@ pub struct View {
     pub track: Option<TrackNames>,
     /// The character whose theme it is, when it plays for that reason.
     pub theme: Option<String>,
+    /// The first place that names that character. A device that does not know the book sends it to
+    /// the one that does, which knows the name.
+    pub theme_place: Option<Locator>,
     /// The volume, from 0 to 1.
     pub volume: f32,
     /// The players that are there.
@@ -137,7 +144,7 @@ pub struct View {
 }
 
 /// The music of the open book.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BookMusic {
     /// The book.
     pub id: BookId,
@@ -154,7 +161,7 @@ pub struct BookMusic {
 }
 
 /// The music of a scene.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SceneMusic {
     /// Where the scene starts.
     pub start: Locator,
@@ -165,7 +172,7 @@ pub struct SceneMusic {
 }
 
 /// A track that the person keeps for a place.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Kept {
     /// The track.
     pub track: TrackId,
@@ -187,7 +194,7 @@ impl Kept {
 }
 
 /// The names of a track.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrackNames {
     /// The title.
     pub title: String,
@@ -398,6 +405,7 @@ impl Conductor {
                 sheet, complete, ..
             } => Event::Cues { sheet, complete },
             Input::Shown { start, end, .. } => Event::Shown { start, end },
+            Input::Gone => Event::Gone,
             Input::Characters { characters, .. } => {
                 self.search = match characters {
                     Some(_) => CharacterSearch::Done,
@@ -462,6 +470,9 @@ impl Conductor {
             status: self.director.status(),
             track: self.names.as_ref().map(|(_, names)| names.clone()),
             theme: self.theme_name(now),
+            theme_place: self
+                .theme_playing()
+                .and_then(|track| self.director.theme_place(&track)),
             volume: self.volume,
             available: self.available.clone(),
             wanted: self.wanted.clone(),
@@ -514,16 +525,26 @@ impl Conductor {
         Event::Characters(joined(self.characters.clone(), &joins))
     }
 
-    fn theme_name(&self, now: Duration) -> Option<String> {
+    /// The track that plays, when it plays because it is the theme of somebody.
+    fn theme_playing(&self) -> Option<TrackId> {
         let (Status::Playing(playing) | Status::Planned(playing) | Status::Paused(playing)) =
             self.director.status()
         else {
             return None;
         };
         let NowPlaying { track, reasons, .. } = playing;
-        let is_theme = matches!(reasons.first(), Some(Reason::Theme(_)));
-        let name = self.director.theme_name(&track, now).filter(|_| is_theme)?;
+        matches!(reasons.first(), Some(Reason::Theme(_))).then_some(track)
+    }
+
+    fn theme_name(&self, now: Duration) -> Option<String> {
+        let name = self.director.theme_name(&self.theme_playing()?, now)?;
         Some(name.to_owned())
+    }
+
+    /// The name of the character that a place of the open book names, if the person has read a name
+    /// of them.
+    pub fn name_at(&self, place: &Locator, now: Duration) -> Option<&str> {
+        self.director.name_at((place.section, place.offset), now)
     }
 
     /// The ID that a track has in the pool.

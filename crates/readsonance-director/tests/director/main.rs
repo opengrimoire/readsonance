@@ -635,6 +635,39 @@ fn the_music_ends_with_the_book() {
     assert_eq!(test.silence(), Silence::Reading);
 }
 
+#[test]
+fn nothing_follows_a_track_when_the_person_is_gone() {
+    let tracks = vec![
+        track("battle", 1, BATTLE),
+        track("fight", 2, BATTLE),
+        track("rest", 3, REST),
+    ];
+    let mut test = Test::new(&[BATTLE, REST], tracks.clone());
+    test.signal(Signal::Sounding).does(Event::Gone).wait(100);
+    assert!(test.commands.is_empty());
+    test.signal(Signal::Ended);
+    assert_eq!(test.silence(), Silence::Idle);
+    test.does(Event::Tracks(tracks.clone())).wait(3600);
+    assert_eq!(test.silence(), Silence::Idle);
+    // The same page as before is enough to know that they are back.
+    test.show(0);
+    assert_eq!(test.plays().len(), 1);
+
+    test.does(Event::Gone).signal(Signal::Failed);
+    assert_eq!(test.silence(), Silence::Idle);
+    test.does(Event::Skip).does(Event::Resume);
+    assert!(test.is_playing("battle") || test.is_playing("fight"));
+
+    // The new scene waits for them too.
+    let mut test = Test::new(&[BATTLE, REST], tracks);
+    test.signal(Signal::Sounding).wait(20).read(SCENE);
+    assert!(matches!(test.director.status(), Status::Planned(_)));
+    test.does(Event::Gone).wait(200);
+    assert!(test.commands.is_empty());
+    test.show(SCENE);
+    assert_eq!(test.plays(), [(&id("rest"), Change::Scene)]);
+}
+
 /// A small generator of repeatable numbers.
 struct Random(u64);
 
@@ -650,7 +683,7 @@ impl Random {
         // Most messages are about the last plays, and some about older ones.
         let play = PlayId(plays.saturating_sub(self.below(3)));
         let offset = u32::try_from(self.below(u64::from(4 * SCENE))).unwrap();
-        match self.below(24) {
+        match self.below(25) {
             0 => Event::Music(self.below(4) > 0),
             1 => Event::Pause,
             2 | 3 => Event::Resume,
@@ -680,6 +713,7 @@ impl Random {
             ),
             15 | 16 => Event::Player(play, Signal::Ended),
             17..=19 => Event::Player(play, Signal::Sounding),
+            20 => Event::Gone,
             _ => Event::Shown {
                 start: place(offset),
                 end: place(offset + PAGE),
@@ -723,6 +757,7 @@ fn no_order_of_events_breaks_the_rules() {
         let mut test = Test::before_reading(&[BATTLE, REST, TRAVEL, BATTLE], tracks.clone());
         let mut last = 0;
         let mut choices = Choices::default();
+        let mut is_gone = false;
         for _ in 0..250 {
             let before = test.director.status();
             let event = if random.below(3) == 0 {
@@ -733,6 +768,16 @@ fn no_order_of_events_breaks_the_rules() {
                 let event = random.event(last);
                 if let Event::Choices(new) = &event {
                     choices = new.clone();
+                }
+                match event {
+                    Event::Gone => is_gone = true,
+                    Event::Shown { .. }
+                    | Event::Opened(_)
+                    | Event::Closed
+                    | Event::Music(true)
+                    | Event::Resume
+                    | Event::Skip => is_gone = false,
+                    _ => {}
                 }
                 test.does(event.clone());
                 Some(event)
@@ -760,6 +805,7 @@ fn no_order_of_events_breaks_the_rules() {
                 })
                 .collect();
             assert!(started.len() <= 1, "{context}");
+            assert!(started.is_empty() || !is_gone, "{context}");
             for (play, track) in started {
                 plays += 1;
                 assert_eq!(play.0, last + 1, "{context}");
