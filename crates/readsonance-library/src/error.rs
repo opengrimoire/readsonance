@@ -56,6 +56,9 @@ pub enum LibraryError {
         /// The limit.
         limit: i64,
     },
+    /// The file from another device is not the book that it should be.
+    #[error("the file is another book")]
+    OtherBook,
     /// The library has no such book on this device.
     #[error("the book is not on this device")]
     UnknownBook,

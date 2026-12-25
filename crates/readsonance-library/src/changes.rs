@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, Sqlite, Transaction, sqlite::SqliteRow};
+use tokio::sync::watch;
 
 use crate::clock::Clock;
 use crate::error::LibraryError;
@@ -62,6 +63,7 @@ pub(crate) struct Writer {
     now: u64,
     clock: Clock,
     revision: i64,
+    changed: watch::Sender<u64>,
 }
 
 impl Writer {
@@ -229,6 +231,12 @@ impl Writer {
             .execute(&mut *self.transaction)
             .await?;
         self.transaction.commit().await?;
+        let revision = self.revision.cast_unsigned();
+        self.changed.send_if_modified(|last| {
+            let is_new = *last < revision;
+            *last = revision.max(*last);
+            is_new
+        });
         Ok(())
     }
 }
@@ -246,7 +254,14 @@ impl Library {
             transaction,
             device: self.device.clone(),
             now: self.time.now(),
+            changed: self.changed.clone(),
         })
+    }
+
+    /// The last revision of this device. It grows with each change that can travel, and also with
+    /// those that arrive.
+    pub fn revision(&self) -> watch::Receiver<u64> {
+        self.changed.subscribe()
     }
 }
 

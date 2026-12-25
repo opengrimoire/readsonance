@@ -24,11 +24,11 @@ const COPY_BUFFER: usize = 1 << 18;
 /// How many copies this process made, so that each one has its own name.
 static COPIES: AtomicU64 = AtomicU64::new(0);
 
-const TITLE: &str = "title";
-const AUTHORS: &str = "authors";
+pub(crate) const TITLE: &str = "title";
+pub(crate) const AUTHORS: &str = "authors";
 const LANGUAGE: &str = "language";
-const ADDED: &str = "added";
-const REMOVED: &str = "removed";
+pub(crate) const ADDED: &str = "added";
+pub(crate) const REMOVED: &str = "removed";
 /// The person removed the book at the time of this field. The older places in it do not count any
 /// more, also those that another device sends later.
 pub(crate) const FORGOTTEN: &str = "forgotten";
@@ -108,11 +108,28 @@ impl Library {
     ///
     /// The file cannot be read or is not a book that the app can open. Then nothing is stored.
     pub async fn add(&self, source: &Path) -> Result<Added, LibraryError> {
+        self.store_file(source, None).await
+    }
+
+    /// Stores a file as a book. One that comes from another device must be the expected book, whose
+    /// texts are already here.
+    pub(crate) async fn store_file(
+        &self,
+        source: &Path,
+        expected: Option<&BookId>,
+    ) -> Result<Added, LibraryError> {
         // Two copies of the same book at once would replace the file of each other.
         let _adding = self.files.lock().await;
         let library = self.clone();
         let source = source.to_owned();
         let prepared = tokio::task::spawn_blocking(move || library.prepare(&source)).await??;
+        if expected.is_some_and(|expected| *expected != prepared.id) {
+            std::fs::remove_file(&prepared.copy).map_err(|source| LibraryError::Io {
+                path: prepared.copy,
+                source,
+            })?;
+            return Err(LibraryError::OtherBook);
+        }
         let new = !self.has_file(&prepared.id).await?;
         let record = prepared.id.as_str();
 
@@ -120,18 +137,17 @@ impl Library {
         authors.truncate(MOST_AUTHORS);
 
         let mut writer = self.writer().await?;
-        writer
-            .set(Kind::Book, record, TITLE, &prepared.metadata.title)
-            .await?;
-        writer.set(Kind::Book, record, AUTHORS, &authors).await?;
-        writer
-            .set(Kind::Book, record, LANGUAGE, &prepared.metadata.language)
-            .await?;
-        writer.set(Kind::Book, record, REMOVED, &false).await?;
-        if new {
-            writer
-                .set(Kind::Book, record, ADDED, &self.time.now())
-                .await?;
+        if expected.is_none() {
+            let title = &prepared.metadata.title;
+            let language = &prepared.metadata.language;
+            writer.set(Kind::Book, record, TITLE, title).await?;
+            writer.set(Kind::Book, record, AUTHORS, &authors).await?;
+            writer.set(Kind::Book, record, LANGUAGE, language).await?;
+            writer.set(Kind::Book, record, REMOVED, &false).await?;
+            if new {
+                let now = self.time.now();
+                writer.set(Kind::Book, record, ADDED, &now).await?;
+            }
         }
         sqlx::query(
             "INSERT OR REPLACE INTO book_files (book, bytes, sections, chapters, cover)
@@ -323,7 +339,12 @@ impl Library {
     }
 
     fn delete_copy(&self, book: &BookId) -> Result<(), LibraryError> {
-        for path in [self.book_path(book), self.cover_path(book)] {
+        let paths = [
+            self.book_path(book),
+            self.cover_path(book),
+            self.arriving_path(book),
+        ];
+        for path in paths {
             match std::fs::remove_file(&path) {
                 Err(source) if source.kind() != std::io::ErrorKind::NotFound => {
                     return Err(LibraryError::Io { path, source });
@@ -350,7 +371,7 @@ impl Library {
         Ok(())
     }
 
-    async fn has_file(&self, book: &BookId) -> Result<bool, LibraryError> {
+    pub(crate) async fn has_file(&self, book: &BookId) -> Result<bool, LibraryError> {
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM book_files WHERE book = ?")
             .bind(book.as_str())
             .fetch_one(&self.pool)
@@ -369,7 +390,7 @@ impl Library {
         Ok(BufReader::new(file))
     }
 
-    fn book_path(&self, book: &BookId) -> PathBuf {
+    pub(crate) fn book_path(&self, book: &BookId) -> PathBuf {
         self.folder.join(BOOKS).join(format!("{book}.epub"))
     }
 

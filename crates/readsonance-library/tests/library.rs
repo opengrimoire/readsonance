@@ -7,7 +7,7 @@
 )]
 
 use std::collections::BTreeSet;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -480,4 +480,53 @@ async fn a_book_that_was_removed_on_another_device_leaves_no_copy() {
     assert!(two.positions(&book).await.unwrap().is_empty());
     two.save_position(&book, &place(1, 5)).await.unwrap();
     assert_eq!(two.positions(&book).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_book_arrives_from_another_device_in_parts() {
+    let folders = [Folder::new(), Folder::new()];
+    let file = folders[0].0.join("book.epub");
+    write_book(&file, "A book", PNG);
+    let one = open(&folders[0], ManualTime::default()).await;
+    let two = open(&folders[1], ManualTime::default()).await;
+    let fingerprint = Fingerprint::try_from("a".repeat(64)).unwrap();
+    two.add_peer(one.device(), "One", &fingerprint)
+        .await
+        .unwrap();
+    let revision = one.revision();
+    let before = *revision.borrow();
+    let book = one.add(&file).await.unwrap().book;
+    assert!(*revision.borrow() > before);
+    let page = one.changes_since(0).await.unwrap();
+    two.merge(one.device(), page).await.unwrap();
+    let elsewhere = two.books_elsewhere().await.unwrap();
+    assert_eq!(elsewhere[0].id, book);
+    assert_eq!(elsewhere[0].title.as_deref(), Some("A book"));
+    assert!(two.books().await.unwrap().is_empty());
+
+    let (mut source, bytes) = one.book_file(&book).await.unwrap();
+    let mut content = Vec::new();
+    source.read_to_end(&mut content).unwrap();
+    let (mut arriving, start) = two.arriving_file(&book).unwrap();
+    assert_eq!((start, bytes), (0, content.len() as u64));
+    arriving.write_all(&content[..100]).unwrap();
+    drop(arriving);
+    two.close().await;
+    let two = open(&folders[1], ManualTime::default()).await;
+    let (mut arriving, start) = two.arriving_file(&book).unwrap();
+    assert_eq!(start, 100);
+    arriving.write_all(&content[100..]).unwrap();
+    let revision = *two.revision().borrow();
+    two.finish_arrival(&book).await.unwrap();
+    assert_eq!(two.books().await.unwrap()[0].id, book);
+    assert!(two.books_elsewhere().await.unwrap().is_empty());
+    // The other device knows all of this already.
+    assert_eq!(*two.revision().borrow(), revision);
+
+    let other = BookId::try_from("b".repeat(64)).unwrap();
+    let (mut arriving, _) = two.arriving_file(&other).unwrap();
+    arriving.write_all(&content).unwrap();
+    let wrong = two.finish_arrival(&other).await;
+    assert!(matches!(wrong, Err(LibraryError::OtherBook)));
+    assert_eq!(files_in(&folders[1].0.join("library/books")), 1);
 }

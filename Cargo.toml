@@ -20,12 +20,18 @@ readsonance-models = { path = "crates/readsonance-models" }
 readsonance-music = { path = "crates/readsonance-music" }
 readsonance-playback = { path = "crates/readsonance-playback" }
 readsonance-scenes = { path = "crates/readsonance-scenes" }
+readsonance-sync = { path = "crates/readsonance-sync" }
 getrandom = { version = "0.4.4", features = ["std"] }
 html5ever = "0.40.1"
+if-addrs = "0.15.0"
 libc = "0.2.192"
+mdns-sd = { version = "0.23.1", default-features = false, features = ["async"] }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["api-24", "load-dynamic", "std"] }
+qrcode = { version = "0.15.0", default-features = false }
 quick-xml = { version = "0.43.0", features = ["escape-html"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["ring"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
+ring = "0.17.14"
 rodio = { version = "0.23.0", default-features = false, features = ["playback"] }
 rustfft = "6.4.1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
@@ -41,6 +47,7 @@ tauri-plugin-dialog = "2.9.0"
 tauri-plugin-opener = "2.7.3"
 thiserror = "2.0.24"
 tokio = { version = "1.55.0", default-features = false, features = ["macros", "rt", "sync", "time"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
 tokenizers = { version = "1.0.1", default-features = false, features = ["convert", "normalizers", "regex", "unigram"] }
 unicode-normalization = "0.1.26"
 url = "2.5.9"

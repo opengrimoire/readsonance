@@ -3,8 +3,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use readsonance_book::Limits;
-use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
+use sqlx::{Row, SqlitePool};
+use tokio::sync::watch;
 
 use crate::clock::TimeSource;
 use crate::error::LibraryError;
@@ -29,6 +30,7 @@ pub struct Library {
     /// Only one command at a time changes the files of the books.
     pub(crate) files: Arc<tokio::sync::Mutex<()>>,
     pub(crate) music: Arc<MusicGate>,
+    pub(crate) changed: watch::Sender<u64>,
 }
 
 impl Library {
@@ -58,9 +60,11 @@ impl Library {
             .connect_with(options)
             .await?;
         sqlx::migrate!().run(&pool).await?;
-        let device: String = sqlx::query_scalar("SELECT device FROM this_device")
+        let this = sqlx::query("SELECT device, revision FROM this_device")
             .fetch_one(&pool)
             .await?;
+        let device: String = this.try_get("device")?;
+        let revision: i64 = this.try_get("revision")?;
         let library = Self {
             pool,
             folder: folder.to_owned(),
@@ -69,6 +73,7 @@ impl Library {
             time: Arc::new(time),
             files: Arc::default(),
             music: Arc::default(),
+            changed: watch::Sender::new(revision.cast_unsigned()),
         };
         library.remove_unfinished_copies()?;
         Ok(library)
@@ -77,6 +82,11 @@ impl Library {
     /// The ID of this device.
     pub fn device(&self) -> &DeviceId {
         &self.device
+    }
+
+    /// The time of this device, in milliseconds since 1970.
+    pub fn now(&self) -> u64 {
+        self.time.now()
     }
 
     /// Writes everything to the disk and closes the database.

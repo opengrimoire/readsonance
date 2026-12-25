@@ -72,6 +72,7 @@ impl From<LibraryError> for AppError {
             LibraryError::TooManyPeers { .. }
             | LibraryError::UnknownPeer
             | LibraryError::FromTheFuture
+            | LibraryError::OtherBook
             | LibraryError::TooManyChanges { .. }
             | LibraryError::Database(_)
             | LibraryError::Migration(_)

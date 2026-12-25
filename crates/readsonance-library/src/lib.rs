@@ -8,6 +8,7 @@
 //! the file that the person added, so two devices that add the same file have the same book.
 
 mod analysis;
+mod arrivals;
 mod book_choices;
 mod books;
 mod changes;
@@ -21,6 +22,7 @@ mod positions;
 mod preferences;
 mod store;
 
+pub use arrivals::BookElsewhere;
 pub use book_choices::{BookChoice, BookChoices, BookTheme, MOST_THEME_TRACKS};
 pub use books::{Added, BookEntry, Contents, SectionEntry};
 pub use changes::{Change, Kind};

@@ -50,15 +50,23 @@ pub struct Merged {
     pub books: BTreeSet<BookId>,
     /// Whether something about a track is new.
     pub tracks: bool,
+    /// How many changes were new here.
+    pub accepted: u64,
     /// The changes that make no sense in this version of the app. They are not stored.
     pub refused: usize,
 }
 
 impl Merged {
+    /// Whether nothing came of the changes.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
     /// Adds the result of another page.
     pub fn add(&mut self, other: Self) {
         self.books.extend(other.books);
         self.tracks |= other.tracks;
+        self.accepted += other.accepted;
         self.refused += other.refused;
     }
 }
@@ -146,6 +154,7 @@ impl Library {
             if !writer.receive(change, &value).await? {
                 continue;
             }
+            merged.accepted += 1;
             match change.kind {
                 Kind::Book | Kind::Position => {
                     let book = change.record.get(..64).unwrap_or_default().to_owned();

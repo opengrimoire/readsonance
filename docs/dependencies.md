@@ -26,8 +26,14 @@ Each dependency has a reason. Check the license, the maintenance and the advisor
 | `url` | MIT or Apache 2.0 | Checks the address of a link before the app opens it. |
 | `reqwest` | MIT or Apache 2.0 | Downloads the models over HTTPS, and only after the person agrees. It sends no user agent. |
 | `libc` | MIT or Apache 2.0 | Two calls. One gives the memory of a model back to the system on Linux. The other lets the interface go before the analysis on Linux and Android. It was already in the app through other packages. |
-| `rustls` | MIT or Apache 2.0 | The encryption of `reqwest`, with `ring`, which builds on every platform without more tools. `ring` has no post-quantum key exchange. That is enough for public files with a known hash. |
+| `rustls` | MIT or Apache 2.0 | The encryption of `reqwest`, with `ring`, which builds on every platform without more tools. `ring` has no post-quantum key exchange. That is enough for public files with a known hash, and between two devices of one person on a local network. |
 | `getrandom` | MIT or Apache 2.0 | Random numbers of the system, for the secrets between the app and the browser extension. It was already in the app through other packages. |
+| `tokio-rustls` | MIT or Apache 2.0 | Joins `rustls` with the connections of `tokio`, for the devices of a person. `reqwest` brings it already. |
+| `ring` | Apache 2.0 and ISC | The proof that both devices know the code of the pairing. `rustls` uses it already. |
+| `rcgen` | MIT or Apache 2.0 | Makes the key and the certificate of a device. Only `ring` is on. |
+| `mdns-sd` | MIT or Apache 2.0 | Finds the devices of a person on the local network, on every platform and without a service of the system. |
+| `if-addrs` | MIT or BSD 3-Clause | The local addresses of a device, for the code of the pairing. `mdns-sd` brings it already. |
+| `qrcode` | MIT or Apache 2.0 | The cells of the QR code of the pairing. The interface draws them. |
 | `unicode-normalization` | MIT or Apache 2.0 | Search finds a word with or without its accents. |
 | `svelte` | MIT | The interface. |
 | `@lucide/svelte` | ISC | The icons. Only the ones in use are in the app. |

@@ -57,6 +57,36 @@ impl Library {
         Ok(())
     }
 
+    /// The books on this device without a finished cue sheet of this method.
+    ///
+    /// # Errors
+    ///
+    /// The database fails or holds a wrong value.
+    pub async fn books_without_sheet(&self, method: u32) -> Result<Vec<BookId>, LibraryError> {
+        let books: Vec<String> = sqlx::query_scalar(
+            "SELECT book FROM book_files WHERE book NOT IN
+             (SELECT book FROM cue_sheets WHERE method = ?) ORDER BY book",
+        )
+        .bind(method)
+        .fetch_all(&self.pool)
+        .await?;
+        ids(books)
+    }
+
+    /// The books with a finished cue sheet of this method.
+    ///
+    /// # Errors
+    ///
+    /// The database fails or holds a wrong value.
+    pub async fn books_with_sheet(&self, method: u32) -> Result<Vec<BookId>, LibraryError> {
+        let books =
+            sqlx::query_scalar("SELECT book FROM cue_sheets WHERE method = ? ORDER BY book")
+                .bind(method)
+                .fetch_all(&self.pool)
+                .await?;
+        ids(books)
+    }
+
     /// The impressions of a book that is not finished, by the index of the passage.
     ///
     /// # Errors
@@ -126,4 +156,9 @@ pub(crate) async fn remove(
         .execute(connection)
         .await?;
     Ok(())
+}
+
+fn ids(books: Vec<String>) -> Result<Vec<BookId>, LibraryError> {
+    let id = |book| BookId::try_from(book).map_err(|_| LibraryError::Value("book"));
+    books.into_iter().map(id).collect()
 }
