@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use readsonance_book::Locator;
+use readsonance_music::TagCorrection;
 use readsonance_music::catalog::{Name, TrackId, VideoId};
 use readsonance_music::vocabulary::{Style, Tags, Vocals};
 use serde::{Deserialize, Serialize};
@@ -76,6 +77,9 @@ pub struct Choices {
     /// The track of a scene, by a place inside the scene. A place and not a number, because the
     /// scenes move while the book is analyzed. The first one wins when two are in one scene.
     pub scene_locks: Vec<(Locator, TrackId)>,
+    /// The tags of a scene, by a place inside the scene. The first one wins when two are about the
+    /// same part of one scene.
+    pub scene_tags: Vec<(Locator, TagCorrection)>,
     /// Allows songs with words. Speech never plays.
     pub lyrics: bool,
 }

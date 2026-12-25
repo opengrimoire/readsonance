@@ -17,7 +17,7 @@ use crate::state::{App, OpenArchive};
 /// More results than this do not help a person.
 const MAX_RESULTS: usize = 200;
 /// A person does not type more than this in the search.
-const MAX_QUERY_BYTES: usize = 400;
+pub const MAX_QUERY_BYTES: usize = 400;
 
 /// A file inside a book.
 #[derive(Debug, Serialize)]
@@ -209,7 +209,8 @@ fn optional<T>(result: Result<T, BookError>) -> Result<Option<T>, AppError> {
     }
 }
 
-async fn in_background<T: Send + 'static>(
+/// Does slow work outside the threads of the window.
+pub async fn in_background<T: Send + 'static>(
     library: &Library,
     work: impl FnOnce(&Library) -> Result<T, AppError> + Send + 'static,
 ) -> Result<T, AppError> {

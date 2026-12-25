@@ -6,6 +6,7 @@
     reason = "a test stops at the first surprise"
 )]
 
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,8 +14,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use readsonance_book::{BookError, Limits, Locator};
 use readsonance_library::{BookChoice, BookChoices, BookId, Library, LibraryError, TimeSource};
+use readsonance_music::TagCorrection;
 use readsonance_music::catalog::TrackId;
-use readsonance_music::vocabulary::Style;
+use readsonance_music::vocabulary::{Mood, Style};
 use zip::write::{SimpleFileOptions, ZipWriter};
 
 const CONTAINER: &str = r#"<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
@@ -263,6 +265,7 @@ async fn keeps_the_choices_about_the_music_of_a_book() {
         lyrics: true,
         lock: Some(track(1)),
         scene_locks: vec![(place(1, 200), track(3)), (place(1, 40), track(2))],
+        scene_tags: Vec::new(),
     };
     assert_eq!(library.book_choices(&book).await.unwrap(), expected);
     assert_eq!(
@@ -282,6 +285,45 @@ async fn keeps_the_choices_about_the_music_of_a_book() {
         ..BookChoices::default()
     };
     assert_eq!(library.book_choices(&book).await.unwrap(), left);
+}
+
+#[tokio::test]
+async fn keeps_the_tags_of_a_scene_by_part() {
+    let folder = Folder::new();
+    let library = open(&folder, ManualTime::default()).await;
+    let book = BookId::try_from("a".repeat(64)).unwrap();
+    let say = async |(start, end), at, correction| {
+        let choice = BookChoice::SceneTags {
+            start: place(1, start),
+            end: place(1, end),
+            place: place(1, at),
+            correction,
+        };
+        library.choose_for_book(&book, &choice).await.unwrap();
+    };
+    let tags = async || library.book_choices(&book).await.unwrap().scene_tags;
+    let mood = |value: f32| TagCorrection::Mood(Some(Mood::clamped(value)));
+    let nothing = TagCorrection::Settings(Some(BTreeSet::new()));
+
+    say((0, 100), 40, mood(-1.0)).await;
+    say((100, 200), 150, mood(0.5)).await;
+    // None of the places fits, which is something else than no answer.
+    say((0, 100), 40, nothing.clone()).await;
+    let expected = [
+        (place(1, 40), nothing.clone()),
+        (place(1, 150), mood(0.5)),
+        (place(1, 40), mood(-1.0)),
+    ];
+    assert_eq!(tags().await, expected);
+
+    // The two scenes became one. The new mood takes the place of both, and the settings stay.
+    say((0, 200), 60, mood(1.0)).await;
+    let left = [(place(1, 60), mood(1.0)), (place(1, 40), nothing.clone())];
+    assert_eq!(tags().await, left);
+    say((0, 200), 90, TagCorrection::Mood(None)).await;
+    assert_eq!(tags().await, [(place(1, 40), nothing)]);
+    say((0, 200), 90, TagCorrection::Settings(None)).await;
+    assert_eq!(tags().await, []);
 }
 
 #[tokio::test]

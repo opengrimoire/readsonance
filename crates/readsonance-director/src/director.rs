@@ -4,14 +4,21 @@
 //! the commands say.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::Duration;
 
 use readsonance_book::Locator;
+use readsonance_music::TagCorrection;
 use readsonance_music::catalog::{Name, TrackId};
 use readsonance_scenes::{CueSheet, Scene};
 use serde::Serialize;
 
+mod plan;
+
+pub use plan::{BookPlan, Plan, PlannedScene, PlannedTrack, ScenePlan};
+
 use crate::choice::{Before, Choice, Moment, Next, Reason, Situation, choose_near_border, rank};
+use crate::cues::Cues;
 use crate::reading::{Extent, Reading, Screen};
 use crate::track::{Choices, Source, SourceKind, Track};
 use crate::{Aspect, Config};
@@ -265,25 +272,6 @@ impl From<&Play> for NowPlaying {
     }
 }
 
-/// The scenes of the book, as far as they are known.
-#[derive(Clone, Debug, Default)]
-struct Cues {
-    /// Each scene with its start and its end in characters of the book.
-    scenes: Vec<(u64, u64, Scene)>,
-    complete: bool,
-}
-
-impl Cues {
-    /// The scene at a point. In a book that is not analyzed to the end, a point outside of every
-    /// scene is unknown. In a complete one it belongs to the nearest scene before it.
-    fn at(&self, point: u64) -> Option<usize> {
-        let after = self.scenes.partition_point(|(start, ..)| *start <= point);
-        let index = after.saturating_sub(1);
-        let (start, end, _) = self.scenes.get(index)?;
-        (self.complete || (*start..*end).contains(&point)).then_some(index)
-    }
-}
-
 /// Decides what plays. It has no clock: every call says the time, which only grows. The caller
 /// starts it with a time since any fixed moment, and uses the same one for the tracks heard before.
 #[derive(Clone, Debug)]
@@ -292,9 +280,8 @@ pub struct Director {
     seed: u64,
     state: State,
     reading: Reading,
-    extent: Extent,
-    cues: Cues,
-    tracks: BTreeMap<TrackId, Track>,
+    cues: Arc<Cues>,
+    tracks: Arc<BTreeMap<TrackId, Track>>,
     players: BTreeSet<SourceKind>,
     choices: Choices,
     heard: BTreeMap<TrackId, Duration>,
@@ -314,9 +301,8 @@ impl Director {
             config,
             seed,
             state: State::Off,
-            extent: Extent::default(),
-            cues: Cues::default(),
-            tracks: BTreeMap::new(),
+            cues: Arc::default(),
+            tracks: Arc::default(),
             players: BTreeSet::new(),
             choices: Choices::default(),
             heard,
@@ -353,9 +339,14 @@ impl Director {
     /// The scene that the person reads, and the track that they chose for it, also when it cannot
     /// play now.
     pub fn scene_here(&self, now: Duration) -> Option<(&Scene, Option<&TrackId>)> {
-        let index = self.scene(now)?;
-        let (.., scene) = &self.cues.scenes[index];
-        Some((scene, self.scene_lock(index)))
+        let cue = &self.cues.list[self.scene(now)?];
+        Some((&cue.scene, cue.lock.as_ref()))
+    }
+
+    /// What plays in each scene, as far as it can be said now. It is a copy, so it can be made
+    /// where the player is and used elsewhere.
+    pub fn plan(&self, now: Duration) -> Plan {
+        Plan::new(self.clone(), now)
     }
 
     /// Takes something that happened and says what the players must do.
@@ -367,36 +358,29 @@ impl Director {
         match event {
             Event::Music(on) => self.turn(on, now),
             Event::Opened(sections) => {
-                self.extent = Extent::new(&sections);
+                self.cues = Arc::new(Cues::new(Extent::new(&sections)));
                 self.reading.restart();
-                self.cues = Cues::default();
                 self.forget_scene();
             }
             Event::Closed => {
-                self.extent = Extent::default();
+                self.cues = Arc::default();
                 self.reading.restart();
-                self.cues = Cues::default();
                 self.close(now);
             }
             Event::Cues { sheet, complete } => self.learn(sheet, complete, now),
             Event::Shown { start, end } => {
-                let start = self.extent.at(start);
-                let end = self.extent.at(end).max(start + 1);
+                let start = self.cues.extent.at(start);
+                let end = self.cues.extent.at(end).max(start + 1);
                 self.reading.show(Screen { start, end }, now, &self.config);
             }
             Event::Tracks(tracks) => {
-                self.tracks = tracks
-                    .into_iter()
-                    .map(|track| (track.id.clone(), track))
-                    .collect();
+                let tracks = tracks.into_iter().map(|track| (track.id.clone(), track));
+                self.tracks = Arc::new(tracks.collect());
                 self.recognize();
                 self.obey(now);
             }
             Event::Players(players) => self.meet(players, now),
-            Event::Choices(choices) => {
-                self.choices = choices;
-                self.obey(now);
-            }
+            Event::Choices(choices) => self.choose(choices, now),
             Event::Pause => self.pause(now, true),
             Event::Resume => self.resume(now, true),
             Event::Skip => self.skip(now),
@@ -419,14 +403,8 @@ impl Director {
         let next_scene = self
             .reading
             .point(now)
-            .and_then(|point| {
-                let after = self
-                    .cues
-                    .scenes
-                    .partition_point(|(start, ..)| *start <= point);
-                self.cues.scenes.get(after)
-            })
-            .and_then(|(start, ..)| self.reading.arrival(*start));
+            .and_then(|point| self.cues.list.get(self.cues.after(point)))
+            .and_then(|cue| self.reading.arrival(cue.start));
         // The music of the next scene can come a moment before it.
         let early = next_scene.and_then(|time| time.checked_sub(self.config.early));
         let own = match &self.state {
@@ -458,35 +436,47 @@ impl Director {
         }
     }
 
+    /// The corrections of the tags of this scene.
+    fn said_here(&self, now: Duration) -> Vec<TagCorrection> {
+        self.scene(now)
+            .map(|index| self.cues.list[index].said.clone())
+            .unwrap_or_default()
+    }
+
     fn learn(&mut self, sheet: CueSheet, complete: bool, now: Duration) {
         let lock = self.lock_here(now);
+        let said = self.said_here(now);
         let before = self.scene_start(now);
-        let scenes = sheet
-            .scenes
-            .into_iter()
-            .map(|scene| {
-                (
-                    self.extent.at(scene.start),
-                    self.extent.at(scene.end),
-                    scene,
-                )
-            })
-            .collect();
-        self.cues = Cues { scenes, complete };
-        // The borders move while the book is analyzed. That alone is not a new scene.
+        Arc::make_mut(&mut self.cues).learn(sheet, complete, &self.choices);
+        // The borders and the tags move while the book is analyzed. That alone is not a new scene.
         let after = self.scene_start(now);
         if let State::Playing(play) | State::Paused(play) = &mut self.state
+            && before.is_some()
             && play.scene == before
         {
             play.scene = after;
         }
-        // The person chose a track for a place that is in this scene since now.
+        // The person said something about a place that is in this scene since now.
+        if self.said_here(now) != said {
+            self.forget_scene();
+        }
         if self.lock_here(now).is_some_and(|new| Some(new) != lock) {
             self.obey(now);
         }
     }
 
-    /// The next book has other scenes, so the track must be compared again.
+    /// Takes what the person chose. Only new tags for this scene make it a new one.
+    fn choose(&mut self, choices: Choices, now: Duration) {
+        let said = self.said_here(now);
+        self.choices = choices;
+        Arc::make_mut(&mut self.cues).follow(&self.choices);
+        if self.said_here(now) != said {
+            self.forget_scene();
+        }
+        self.obey(now);
+    }
+
+    /// The track must be compared again, because another book opened or the scene is another one.
     fn forget_scene(&mut self) {
         if let State::Playing(play) | State::Planned(play) | State::Paused(play) = &mut self.state {
             play.scene = None;
@@ -573,14 +563,13 @@ impl Director {
 
     /// How well a track fits the scene that the person reads, and what they share.
     fn fit_here(&self, track: &TrackId, now: Duration) -> Option<(f32, Vec<Aspect>)> {
-        let (.., scene) = &self.cues.scenes[self.scene(now)?];
-        let moment = Moment {
-            scene: &scene.tags,
-            next: None,
-            peak: None,
-        };
+        let cue = &self.cues.list[self.scene(now)?];
         let track = self.tracks.get(track)?;
-        Some(rank(&moment, &track.tags, &self.config))
+        Some(rank(
+            &Moment::only(&cue.scene.tags),
+            &track.tags,
+            &self.config,
+        ))
     }
 
     /// Why a track that already plays goes on in the scene of this moment.
@@ -765,17 +754,7 @@ impl Director {
     }
 
     fn scene_start(&self, now: Duration) -> Option<u64> {
-        self.scene(now).map(|index| self.cues.scenes[index].0)
-    }
-
-    /// The track that the person chose for a scene. The first one wins, if the scene has several.
-    fn scene_lock(&self, scene: usize) -> Option<&TrackId> {
-        let (start, end, _) = &self.cues.scenes[scene];
-        let mut locks = self.choices.scene_locks.iter();
-        let is_here = |place: &Locator| (*start..*end).contains(&self.extent.at(*place));
-        locks
-            .find(|(place, _)| is_here(place))
-            .map(|(_, track)| track)
+        self.scene(now).map(|index| self.cues.list[index].start)
     }
 
     fn situation<'a>(
@@ -784,7 +763,7 @@ impl Director {
         scene: Option<usize>,
         before: Option<Before<'a>>,
     ) -> Situation<'a> {
-        let scene_lock = scene.and_then(|scene| self.scene_lock(scene));
+        let scene_lock = scene.and_then(|scene| self.cues.list[scene].lock.as_ref());
         Situation {
             now,
             config: &self.config,
@@ -804,24 +783,25 @@ impl Director {
     /// chosen now can change.
     fn moment(&self, now: Duration, index: usize) -> Option<Moment<'_>> {
         let point = self.reading.point(now)?;
-        let (_, end, scene) = self.cues.scenes.get(index)?;
-        let left = self.reading.time_for(end.saturating_sub(point));
+        let cue = self.cues.list.get(index)?;
+        let left = self.reading.time_for(cue.end.saturating_sub(point));
         let next = self
             .cues
-            .scenes
+            .list
             .get(index + 1)
-            .filter(|(start, ..)| self.cues.complete || start == end)
+            .filter(|next| self.cues.complete || next.start == cue.end)
             .filter(|_| left < self.config.least_play)
-            .map(|(.., next)| Next {
-                scene: &next.tags,
+            .map(|next| Next {
+                scene: &next.scene.tags,
                 left,
             });
-        let peak = scene
+        let peak = cue
+            .scene
             .peak
-            .and_then(|peak| self.extent.at(peak.at).checked_sub(point))
+            .and_then(|peak| self.cues.extent.at(peak.at).checked_sub(point))
             .map(|distance| self.reading.time_for(distance));
         Some(Moment {
-            scene: &scene.tags,
+            scene: &cue.scene.tags,
             next,
             peak,
         })

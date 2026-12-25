@@ -325,3 +325,37 @@ fn names_and_contents_have_a_limit() {
     assert!(book.metadata.title.unwrap().len() <= 1000);
     assert_eq!(book.metadata.authors.len(), 100);
 }
+
+#[test]
+fn gives_the_first_words_between_two_places() {
+    let book = read(book_with(&[])).unwrap();
+    let place = |section, text: &str| {
+        book.search(text, 1)
+            .iter()
+            .map(|f| f.start)
+            .find(|p| p.section == section)
+            .unwrap()
+    };
+    let start = book.locator(0, 0).unwrap();
+    let (morning, door) = (place(0, "In the"), place(0, "door"));
+    let last = book
+        .locator(9, 0)
+        .or_else(|| book.locator(2, u32::MAX))
+        .unwrap();
+
+    // The title is not part of the story, and a word is never cut.
+    assert_eq!(book.first_words(start, last, 20), "The rain fell on the");
+    assert_eq!(book.first_words(start, last, 19), "The rain fell on");
+    // It ends with the scene, and goes on in the next section.
+    assert_eq!(
+        book.first_words(morning, door, 90),
+        "In the morning, a letter was waiting at the"
+    );
+    assert_eq!(book.first_words(door, last, 20), "door. She read it");
+    // It can start inside a paragraph.
+    let letter = place(0, "letter");
+    assert_eq!(book.first_words(letter, last, 10), "letter was");
+    // Some writings have no spaces.
+    assert_eq!(book.first_words(letter, last, 3), "let");
+    assert_eq!(book.first_words(last, start, 90), "");
+}

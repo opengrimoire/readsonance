@@ -266,3 +266,15 @@ async fn a_video_that_is_not_available_stays_away_for_some_weeks() {
     timeout(DEADLINE, is_back).await.unwrap().unwrap();
     assert!(has_video(&session));
 }
+
+#[tokio::test]
+async fn only_the_scenes_of_the_open_book_are_told() {
+    let home = Home::new("scenes").await;
+    let session = home.read().await;
+    let id = |letter: &str| BookId::try_from(letter.repeat(64)).unwrap();
+    let scenes = session.scenes(&id("a")).await.unwrap().all();
+    assert!(scenes.scenes.is_empty() && !scenes.complete);
+    assert!(session.scenes(&id("b")).await.is_none());
+    session.send(Input::Closed);
+    assert!(session.scenes(&id("a")).await.is_none());
+}

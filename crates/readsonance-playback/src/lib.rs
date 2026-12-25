@@ -12,6 +12,7 @@ mod level;
 mod output;
 mod player;
 mod pool;
+mod scenes;
 mod session;
 mod summary;
 #[cfg(not(target_os = "android"))]
@@ -26,6 +27,7 @@ pub use level::gain_for;
 pub use output::{Device, Lost, Output, OutputError, Tap};
 pub use player::{FilePlayer, Report, Request};
 pub use pool::{Pool, PoolTrack, TagsFrom};
+pub use scenes::{BookScenes, SceneDetails, SceneTags, SceneTrack};
 pub use session::{Reports, Session, SessionError};
 pub use summary::{Part, TagsSummary};
 #[cfg(not(target_os = "android"))]

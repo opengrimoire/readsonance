@@ -44,6 +44,17 @@ pub(crate) struct Moment<'a> {
     pub peak: Option<Duration>,
 }
 
+impl<'a> Moment<'a> {
+    /// A scene without what comes next.
+    pub fn only(scene: &'a Tags) -> Self {
+        Self {
+            scene,
+            next: None,
+            peak: None,
+        }
+    }
+}
+
 /// A scene that starts soon.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Next<'a> {
@@ -255,15 +266,10 @@ pub(crate) fn rank(moment: &Moment<'_>, track: &Tags, config: &Config) -> (f32, 
 /// Chooses a track, also when the next scene is near and no track fits both. Then the longer part
 /// decides: the current scene, a short silence, or the next scene when it is almost there.
 pub(crate) fn choose_near_border(situation: &Situation<'_>, moment: &Moment<'_>) -> Option<Choice> {
-    let one = |scene| Moment {
-        scene,
-        next: None,
-        peak: None,
-    };
     choose(situation, moment).or_else(|| match moment.next? {
-        next if next.left <= situation.config.early => choose(situation, &one(next.scene)),
+        next if next.left <= situation.config.early => choose(situation, &Moment::only(next.scene)),
         next if next.left >= situation.config.least_play / 2 => {
-            choose(situation, &one(moment.scene))
+            choose(situation, &Moment::only(moment.scene))
         }
         _ => None,
     })

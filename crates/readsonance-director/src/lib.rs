@@ -5,6 +5,7 @@
 
 mod choice;
 mod config;
+mod cues;
 mod director;
 mod fit;
 mod reading;
@@ -15,7 +16,9 @@ mod track;
 pub use choice::Reason;
 pub use config::Config;
 pub use director::{
-    Change, Command, Director, Event, NowPlaying, PlayId, Signal, Silence, Sound, Status, Trouble,
+    BookPlan, Change, Command, Director, Event, NowPlaying, Plan, PlannedScene, PlannedTrack,
+    PlayId, ScenePlan, Signal, Silence, Sound, Status, Trouble,
 };
 pub use fit::{Aspect, Fit, Level, Weights, fit};
+
 pub use track::{Choices, FileId, Source, SourceKind, Track};

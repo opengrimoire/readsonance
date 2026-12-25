@@ -9,10 +9,10 @@ use serde::{Deserialize, Serialize};
 use crate::document::{Document, NodeId, Step};
 use crate::error::{BookError, LimitKind};
 use crate::limits::Limits;
-use crate::locator::{Locator, context_at, find_context};
+use crate::locator::{Locator, context_at, find_context, is_counted};
 use crate::path::{fragment, resolve};
 use crate::search::{Found, Query};
-use crate::text::{Paragraph, SectionText, read_section};
+use crate::text::{Paragraph, ParagraphKind, SectionText, read_section};
 
 const CONTAINER: &str = "META-INF/container.xml";
 const ENCRYPTION: &str = "META-INF/encryption.xml";
@@ -222,6 +222,49 @@ impl Book {
             }
         }
         found
+    }
+
+    /// The first words of the text between two places, without titles, in at most `limit`
+    /// characters. Whole words, unless the first one is longer than that.
+    pub fn first_words(&self, start: Locator, end: Locator, limit: usize) -> String {
+        let places = (start.section, start.offset)..(end.section, end.offset);
+        let paragraphs = self.sections.iter().zip(0_u32..);
+        let paragraphs = paragraphs
+            .skip(start.section as usize)
+            .take_while(|(_, index)| *index <= end.section)
+            .flat_map(|(section, index)| section.paragraphs.iter().map(move |text| (index, text)));
+        let mut words = String::new();
+        let mut left = limit;
+        for (section, paragraph) in paragraphs {
+            if paragraph.kind != ParagraphKind::Text || (section, paragraph.end) <= places.start {
+                continue;
+            }
+            let mut offset = paragraph.start;
+            for word in paragraph.text.split_whitespace() {
+                let place = (section, offset);
+                offset += u32::try_from(word.chars().filter(|c| is_counted(*c)).count())
+                    .unwrap_or(u32::MAX);
+                if place >= places.end {
+                    return words;
+                }
+                if place < places.start {
+                    continue;
+                }
+                let length = word.chars().count() + usize::from(!words.is_empty());
+                if length > left {
+                    if words.is_empty() {
+                        words.extend(word.chars().take(limit));
+                    }
+                    return words;
+                }
+                if !words.is_empty() {
+                    words.push(' ');
+                }
+                words.push_str(word);
+                left -= length;
+            }
+        }
+        words
     }
 }
 

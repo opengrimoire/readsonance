@@ -8,11 +8,13 @@ use readsonance_director::{
 };
 use readsonance_library::{BookChoices, BookId};
 use readsonance_music::catalog::TrackId;
+use readsonance_music::name_key;
 use readsonance_music::vocabulary::Style;
 use readsonance_scenes::CueSheet;
 use serde::Serialize;
 
-use crate::pool::Pool;
+use crate::pool::{Pool, PoolTrack};
+use crate::scenes::BookScenes;
 
 /// Something that happened to the reading, the music or a player.
 #[derive(Clone, Debug)]
@@ -133,6 +135,8 @@ pub struct BookMusic {
     pub lyrics: bool,
     /// The track that the person keeps for the book.
     pub lock: Option<Kept>,
+    /// Another number after each change of the scenes, the choices, the tracks or the players.
+    pub revision: u64,
     /// The scene that the person reads, if it is analyzed.
     pub scene: Option<SceneMusic>,
 }
@@ -157,6 +161,15 @@ pub struct Kept {
     pub title: Option<String>,
 }
 
+impl Kept {
+    pub(crate) fn of(track: &TrackId, pool: &Pool) -> Self {
+        Self {
+            track: track.clone(),
+            title: pool.track(track).map(|track| track.title.clone()),
+        }
+    }
+}
+
 /// The names of a track.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct TrackNames {
@@ -168,6 +181,29 @@ pub struct TrackNames {
     pub album: Option<String>,
 }
 
+impl From<&PoolTrack> for TrackNames {
+    fn from(track: &PoolTrack) -> Self {
+        Self {
+            title: track.title.clone(),
+            artist: track.artist.clone(),
+            album: track.album.clone(),
+        }
+    }
+}
+
+impl TrackNames {
+    /// All words of the names, in the form that finds them in another writing.
+    pub(crate) fn key(&self) -> String {
+        let more = [&self.artist, &self.album].into_iter().flatten();
+        let all: Vec<&str> = [&self.title]
+            .into_iter()
+            .chain(more)
+            .map(String::as_str)
+            .collect();
+        name_key(&all.join(" "))
+    }
+}
+
 /// Joins the reading, the director and the players. It has no clock and does no work of its own, so
 /// a test can run hours of reading in a moment.
 #[derive(Debug)]
@@ -176,6 +212,8 @@ pub struct Conductor {
     pool: Arc<Pool>,
     book: Option<BookId>,
     choices: BookChoices,
+    /// Grows with each change that another plan can come from.
+    revision: u64,
     volume: f32,
     available: BTreeSet<SourceKind>,
     wanted: BTreeSet<SourceKind>,
@@ -200,6 +238,7 @@ impl Conductor {
             pool: Arc::default(),
             book: None,
             choices: BookChoices::default(),
+            revision: 0,
             volume,
             available: BTreeSet::new(),
             wanted,
@@ -211,6 +250,16 @@ impl Conductor {
 
     /// Takes something that happened, and says what each player must do.
     pub fn handle(&mut self, now: Duration, input: Input) -> Vec<(SourceKind, Order)> {
+        let is_new_plan = matches!(
+            input,
+            Input::Opened { .. }
+                | Input::Closed
+                | Input::Cues { .. }
+                | Input::Choices { .. }
+                | Input::Pool(_)
+                | Input::Available(..)
+                | Input::Wanted(_)
+        );
         let mut orders = Vec::new();
         let event = match input {
             Input::Music(on) => {
@@ -306,6 +355,7 @@ impl Conductor {
                 Event::Player(play, signal)
             }
         };
+        self.revision += u64::from(is_new_plan);
         let commands = self.director.handle(now, event);
         orders.extend(self.route(commands));
         orders.extend(self.finish());
@@ -342,16 +392,20 @@ impl Conductor {
         }
     }
 
+    /// The scenes of the open book and their music.
+    pub fn scenes(&self, now: Duration) -> Option<(&BookId, BookScenes)> {
+        let scenes = BookScenes::new(self.director.plan(now), Arc::clone(&self.pool));
+        Some((self.book.as_ref()?, scenes))
+    }
+
     fn book_music(&self, id: BookId, now: Duration) -> BookMusic {
-        let kept = |track: &TrackId| Kept {
-            track: track.clone(),
-            title: self.pool.track(track).map(|track| track.title.clone()),
-        };
+        let kept = |track: &TrackId| Kept::of(track, &self.pool);
         let choices = self.director.choices();
         BookMusic {
             id,
             style: choices.style,
             lyrics: choices.lyrics,
+            revision: self.revision,
             lock: choices.book_lock.as_ref().map(kept),
             scene: self
                 .director
@@ -392,6 +446,7 @@ impl Conductor {
                 .iter()
                 .map(|(place, id)| (*place, known(id)))
                 .collect(),
+            scene_tags: self.choices.scene_tags.clone(),
             style: self.choices.style,
             lyrics: self.choices.lyrics,
         }
@@ -455,12 +510,7 @@ impl Conductor {
     }
 
     fn names_of(&self, id: TrackId) -> Option<(TrackId, TrackNames)> {
-        let track = self.pool.track(&id)?;
-        let names = TrackNames {
-            title: track.title.clone(),
-            artist: track.artist.clone(),
-            album: track.album.clone(),
-        };
+        let names = self.pool.track(&id)?.into();
         Some((id, names))
     }
 

@@ -4,19 +4,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use readsonance_director::{Config, PlayId, Signal, Source, SourceKind};
-use readsonance_library::{Library, LibraryError};
+use readsonance_library::{BookId, Library, LibraryError};
 use readsonance_music::catalog::{CatalogTrack, TrackId, VideoId};
 use readsonance_music::folder::FileProblem;
 use readsonance_music::vocabulary::Style;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 
 use crate::conductor::{Conductor, Input, Order, Start, View};
 use crate::output::Output;
 use crate::player::{FilePlayer, Report, Request};
 use crate::pool::Pool;
+use crate::scenes::BookScenes;
 
 /// The least time between two loads of the pool while the analysis finds more and more.
 const CALM: Duration = Duration::from_secs(30);
@@ -57,6 +58,8 @@ enum Message {
     },
     Loaded(Result<Pool, LibraryError>),
     Broken(PlayId, FileProblem),
+    /// Somebody wants to see the scenes of the open book.
+    Scenes(oneshot::Sender<Option<(BookId, BookScenes)>>),
     /// YouTube says that it does not play this video for this person.
     Unavailable(PlayId),
 }
@@ -190,6 +193,15 @@ impl Session {
     /// All tracks of the person, now and after each change.
     pub fn pool(&self) -> watch::Receiver<Arc<Pool>> {
         self.pool.clone()
+    }
+
+    /// The scenes of a book and their music now. Nothing, when another book is open or none.
+    pub async fn scenes(&self, book: &BookId) -> Option<BookScenes> {
+        let (answer, scenes) = oneshot::channel();
+        self.tell(Message::Scenes(answer));
+        // No answer comes when the session ended.
+        let (open, scenes) = scenes.await.ok()??;
+        (open == *book).then_some(scenes)
     }
 
     /// The way back for the player of the browser. It does not keep the session alive.
@@ -337,6 +349,11 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
                 }
             }
             Message::Refresh { hurry } => self.refresh.want(hurry),
+            Message::Scenes(answer) => {
+                let scenes = self.conductor.scenes(self.clock.now());
+                // The one who asked can be gone.
+                let _ = answer.send(scenes.map(|(book, scenes)| (book.clone(), scenes)));
+            }
             Message::Loaded(result) => {
                 self.refresh.is_loading = false;
                 match result {

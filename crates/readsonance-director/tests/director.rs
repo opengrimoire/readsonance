@@ -14,8 +14,9 @@ use readsonance_director::{
     Change, Choices, Command, Config, Director, Event, FileId, NowPlaying, PlayId, Reason, Signal,
     Silence, Sound, Source, SourceKind, Status, Track, Trouble,
 };
+use readsonance_music::TagCorrection;
 use readsonance_music::catalog::TrackId;
-use readsonance_music::vocabulary::{Style, Tags, Vocals};
+use readsonance_music::vocabulary::{Amount, Function, Mood, Style, Tags, Vocals};
 use readsonance_scenes::{CueSheet, Peak, Scene};
 
 const BATTLE: &str =
@@ -606,11 +607,17 @@ impl Random {
     }
 
     fn choices(&mut self) -> Choices {
+        let scene_tags = match self.below(3) {
+            0 => vec![(place(SCENE + 5), TagCorrection::Energy(None))],
+            1 => vec![(place(5), TagCorrection::Mood(Some(Mood::clamped(1.0))))],
+            _ => Vec::new(),
+        };
         let mut name = || id(&format!("t{}", self.below(12)));
         Choices {
             blocked: [name(), name()].into(),
             book_lock: (name() == id("t1")).then(|| id("t2")),
             scene_locks: vec![(place(SCENE + 5), name())],
+            scene_tags,
             ..Choices::default()
         }
     }
@@ -828,4 +835,213 @@ fn a_choice_follows_its_scene_when_the_borders_move() {
     });
     assert!(test.is_playing(other));
     assert_eq!(test.playing().reasons, [Reason::SceneLock]);
+}
+
+/// Says something about the scene at an offset.
+fn corrected(offset: u32, corrections: Vec<TagCorrection>) -> Event {
+    let at = |correction| (place(offset), correction);
+    Event::Choices(Choices {
+        scene_tags: corrections.into_iter().map(at).collect(),
+        ..Choices::default()
+    })
+}
+
+/// What a person says to turn a battle into a rest.
+fn calm() -> Vec<TagCorrection> {
+    vec![
+        TagCorrection::Mood(Some(Mood::clamped(0.7))),
+        TagCorrection::Energy(Some(Amount::clamped(0.1))),
+        TagCorrection::Tension(Some(Amount::clamped(0.05))),
+        TagCorrection::Functions(Some([Function::Rest].into())),
+    ]
+}
+
+#[test]
+fn a_corrected_scene_gets_other_music() {
+    let tracks = vec![track("battle", 1, BATTLE), track("rest", 2, REST)];
+    let mut test = Test::new(&[BATTLE, REST], tracks);
+    test.signal(Signal::Sounding).wait(20);
+    test.does(corrected(50, calm()));
+    assert!(matches!(test.director.status(), Status::Planned(_)));
+    test.wait(75);
+    assert_eq!(test.plays(), [(&id("rest"), Change::Scene)]);
+
+    test.signal(Signal::Sounding).wait(100);
+    test.does(corrected(50, Vec::new()));
+    assert_eq!(test.plays(), [(&id("battle"), Change::Scene)]);
+}
+
+#[test]
+fn a_correction_of_another_scene_changes_nothing_here() {
+    let tracks = vec![track("battle", 1, BATTLE), track("rest", 2, REST)];
+    let mut test = Test::new(&[BATTLE, BATTLE], tracks);
+    test.signal(Signal::Sounding).wait(100);
+    test.does(corrected(SCENE + 50, calm()));
+    assert!(matches!(test.director.status(), Status::Playing(_)));
+    assert_eq!(test.commands, []);
+}
+
+#[test]
+fn a_correction_during_a_pause_counts_after_it() {
+    let tracks = vec![track("battle", 1, BATTLE), track("rest", 2, REST)];
+    let mut test = Test::new(&[BATTLE], tracks);
+    test.signal(Signal::Sounding).wait(100).does(Event::Pause);
+    test.does(corrected(50, calm()));
+    assert!(matches!(test.director.status(), Status::Paused(_)));
+    test.does(Event::Resume);
+    assert_eq!(test.plays(), [(&id("rest"), Change::Scene)]);
+}
+
+#[test]
+fn the_analysis_never_changes_the_music_of_the_scene_that_is_read() {
+    let tracks = vec![track("battle", 1, BATTLE), track("rest", 2, REST)];
+    let mut test = Test::new(&[BATTLE], tracks);
+    test.signal(Signal::Sounding).wait(100);
+    test.does(Event::Cues {
+        sheet: sheet(&[REST]),
+        complete: true,
+    });
+    assert!(matches!(test.director.status(), Status::Playing(_)));
+    assert_eq!(test.commands, []);
+}
+
+#[test]
+fn a_track_that_started_before_the_analysis_is_compared_with_its_scene() {
+    let tracks = vec![track("battle", 1, BATTLE), track("rest", 2, REST)];
+    let mut test = Test::before_reading(&[BATTLE], tracks);
+    let nothing_known = Event::Cues {
+        sheet: sheet(&[]),
+        complete: false,
+    };
+    test.does(nothing_known).does(Event::Choices(Choices {
+        book_lock: Some(id("rest")),
+        ..Choices::default()
+    }));
+    test.show(0).wait(4);
+    test.signal(Signal::Sounding).wait(100);
+    test.does(Event::Choices(Choices::default()));
+    assert!(test.is_playing("rest"));
+    test.does(Event::Cues {
+        sheet: sheet(&[BATTLE]),
+        complete: true,
+    });
+    assert_eq!(test.plays(), [(&id("battle"), Change::Scene)]);
+}
+
+#[test]
+fn the_newest_correction_of_a_part_wins_and_the_other_parts_stay() {
+    let mut test = Test::new(&[BATTLE], vec![track("battle", 1, BATTLE)]);
+    let mood = |value: f32| TagCorrection::Mood(Some(Mood::clamped(value)));
+    test.does(corrected(50, vec![mood(0.5), mood(-1.0)]));
+    let plan = test.director.plan(test.now);
+    let scene = plan.scene(place(0)).unwrap();
+    assert_eq!(scene.said, [mood(0.5)]);
+    assert_eq!(scene.tags.mood, Some(Mood::clamped(0.5)));
+    assert_eq!(scene.tags.energy, tags(BATTLE).energy);
+}
+
+#[test]
+fn the_plan_tells_nothing_about_the_story_ahead() {
+    let tracks = vec![track("battle", 1, BATTLE), track("rest", 2, REST)];
+    let mut test = Test::before_reading(&[BATTLE, REST, TRAVEL], tracks);
+    test.does(Event::Choices(Choices {
+        scene_locks: vec![(place(SCENE + 5), id("rest"))],
+        ..Choices::default()
+    }));
+    let plan = test.director.plan(test.now).scenes();
+    assert_eq!(plan.here, None);
+    assert!(plan.scenes.iter().all(|scene| scene.start.is_none()));
+
+    test.show(SCENE).wait(4);
+    let plan = test.director.plan(test.now);
+    let scenes = plan.scenes();
+    assert_eq!((scenes.here, scenes.complete), (Some(1), true));
+    let starts: Vec<_> = scenes.scenes.iter().map(|scene| scene.start).collect();
+    assert_eq!(starts, [Some(place(0)), Some(place(SCENE)), None]);
+    let music: Vec<_> = (scenes.scenes.iter())
+        .map(|s| (s.has_music, s.is_kept))
+        .collect();
+    assert_eq!(music, [(true, false), (true, true), (false, false)]);
+    // A place inside of a scene ahead gives nothing, also when somebody guesses it.
+    for ahead in [2 * SCENE, 2 * SCENE + 77, 90 * SCENE] {
+        assert_eq!(plan.scene(place(ahead)), None);
+        assert_eq!(plan.tracks(place(ahead)), None);
+    }
+}
+
+#[test]
+fn the_plan_says_what_plays_in_each_scene() {
+    let tracks = vec![track("battle", 1, BATTLE), track("rest", 2, REST)];
+    let mut test = Test::new(&[BATTLE, REST, BATTLE], tracks);
+    test.signal(Signal::Sounding).wait(100).read(SCENE);
+    test.signal(Signal::Sounding).wait(100).does(Event::Skip);
+    // The rest is skipped, so nothing fits here. In the past scene the skip does not count.
+    test.read(2 * SCENE).does(Event::Skip);
+    let plan = test.director.plan(test.now);
+    let track_of = |offset| plan.scene(place(offset)).unwrap().track.unwrap().0;
+    assert_eq!(track_of(0), id("battle"));
+    assert_eq!(track_of(SCENE), id("rest"));
+    let past = plan.scene(place(SCENE + 9)).unwrap();
+    assert_eq!((past.start, past.end), (place(SCENE), place(2 * SCENE)));
+    assert_eq!((past.middle, past.is_here), ((0, SCENE + SCENE / 2), false));
+    assert!(plan.scene(place(2 * SCENE)).unwrap().is_here);
+}
+
+#[test]
+fn the_plan_shows_the_track_that_plays_even_when_it_does_not_fit() {
+    let tracks = vec![track("walk", 1, WALK), track("rest", 2, REST)];
+    let mut test = Test::new(&[TRAVEL, TRAVEL], tracks);
+    test.signal(Signal::Sounding);
+    let playing = test.playing();
+    let plan = test.director.plan(test.now);
+    let shown = plan.scene(place(0)).unwrap().track;
+    assert_eq!(shown, Some((playing.track, playing.reasons)));
+}
+
+#[test]
+fn the_tracks_for_a_scene_start_with_the_best_fit() {
+    let mut song = track("song", 3, BATTLE);
+    song.vocals = Some(Vocals::Lyrics);
+    let tracks = vec![
+        track("rest", 1, REST),
+        track("battle", 2, BATTLE),
+        song,
+        track("never", 4, BATTLE),
+    ];
+    let mut test = Test::new(&[BATTLE], tracks);
+    test.does(Event::Choices(Choices {
+        blocked: [id("never")].into(),
+        ..Choices::default()
+    }));
+    let plan = test.director.plan(test.now);
+    let tracks = plan.tracks(place(0)).unwrap();
+    let names: Vec<_> = tracks.iter().map(|t| (t.track.clone(), t.fits)).collect();
+    // The song fits, but the book has no songs with words.
+    assert_eq!(
+        names,
+        [
+            (id("battle"), true),
+            (id("rest"), false),
+            (id("song"), false)
+        ]
+    );
+    test.does(Event::Players(BTreeSet::new()));
+    assert_eq!(test.director.plan(test.now).tracks(place(0)), Some(vec![]));
+}
+
+#[test]
+#[ignore = "measures the time of a long book with many tracks"]
+fn the_plan_of_a_long_book_is_fast() {
+    let scenes: Vec<&str> = (0..1000).map(|n| [BATTLE, REST, TRAVEL][n % 3]).collect();
+    for (name, text) in [("all fit nothing", "{}"), ("some fit", REST)] {
+        let tracks = (0..2000)
+            .map(|n| track(&format!("t{n}"), n, text))
+            .collect();
+        let test = Test::new(&scenes, tracks);
+        let start = std::time::Instant::now();
+        let plan = test.director.plan(test.now);
+        let copied = start.elapsed();
+        let music = plan.scenes().scenes.iter().filter(|s| s.has_music).count();
+        println!("{name}: {copied:?} to copy, {:?}, {music}", start.elapsed());
+    }
 }

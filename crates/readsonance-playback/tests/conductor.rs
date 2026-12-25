@@ -14,9 +14,10 @@ use std::time::Duration;
 use readsonance_book::Locator;
 use readsonance_director::{Config, PlayId, Signal, Source, SourceKind, Status};
 use readsonance_library::{BookChoices, BookId, LocalTrack, OwnVideo, TrackChoices, Twin};
+use readsonance_music::TagCorrection;
 use readsonance_music::catalog::{CatalogTrack, Name, TrackId, VideoId, read_catalog};
-use readsonance_music::vocabulary::Style;
-use readsonance_playback::{Conductor, Input, Kept, Order, Pool, View};
+use readsonance_music::vocabulary::{Function, Style};
+use readsonance_playback::{BookScenes, Conductor, Input, Kept, Order, Pool, View};
 use readsonance_scenes::{CueSheet, Scene};
 
 const BATTLE: &str =
@@ -439,4 +440,107 @@ fn a_video_goes_on_when_the_person_joins_it_with_a_file() {
     let pool = Pool::new(&[], vec![file("rest", 1)], videos, &choices);
     test.does(Input::Pool(Arc::new(pool)));
     assert_eq!(test.orders, [(SourceKind::Youtube, Order::Stop(play))]);
+}
+
+fn scenes(test: &Test) -> BookScenes {
+    test.conductor.scenes(test.now).unwrap().1
+}
+
+#[test]
+fn a_person_sees_and_corrects_the_scene_they_read() {
+    let mut test = Test::new();
+    test.read(0);
+    let scene = scenes(&test).details(place(500)).unwrap();
+    assert_eq!((scene.start, scene.end), (place(0), place(SCENE)));
+    assert_eq!(scene.middle, (0, SCENE / 2));
+    assert!(scene.is_here && scene.lock.is_none());
+    assert_eq!(scene.track.unwrap().title, "battle");
+    assert!(!scene.reasons.is_empty());
+    assert!(scene.tags.functions.value.contains(&Function::Combat));
+    assert!(!scene.tags.functions.chosen);
+
+    // The person says that nobody fights here, and wants another track.
+    let calm = TagCorrection::Functions(Some([Function::Rest].into()));
+    let rest: TrackId = "rest00000000".to_owned().try_into().unwrap();
+    test.does(Input::Choices {
+        book: book("a"),
+        choices: BookChoices {
+            scene_tags: vec![(place(5000), calm)],
+            scene_locks: vec![(place(5000), rest.clone())],
+            ..BookChoices::default()
+        },
+    });
+    let scene = scenes(&test).details(place(500)).unwrap();
+    assert_eq!(scene.tags.functions.value, [Function::Rest].into());
+    assert!(scene.tags.functions.chosen && !scene.tags.mood.chosen);
+    let kept = Kept {
+        track: rest,
+        title: Some("rest".to_owned()),
+    };
+    assert_eq!(scene.lock, Some(kept));
+}
+
+#[test]
+fn a_person_finds_a_track_for_a_scene_by_any_of_its_names() {
+    let mut test = Test::new();
+    test.read(0);
+    let titles = |query: &str| -> Vec<(String, bool)> {
+        let tracks = scenes(&test).tracks(place(0), query).unwrap();
+        let tracks = tracks.into_iter();
+        tracks
+            .map(|track| (track.names.title, track.fits))
+            .collect()
+    };
+    let battle = ("battle".to_owned(), true);
+    let rest = ("rest".to_owned(), false);
+    assert_eq!(titles(""), [battle.clone(), rest.clone()]);
+    assert_eq!(titles(" somebody REST "), [rest]);
+    assert_eq!(titles("Bat"), [battle]);
+    assert_eq!(titles("nothing"), []);
+}
+
+#[test]
+fn what_comes_later_in_the_book_stays_a_secret() {
+    let mut test = Test::new();
+    test.read(0);
+    let scenes = scenes(&test);
+    let later = place(SCENE + 10);
+    assert_eq!(scenes.details(later), None);
+    assert_eq!(scenes.tracks(later, ""), None);
+    let shown = serde_json::to_value(scenes.all()).unwrap();
+    assert_eq!(shown["here"], 0);
+    let ahead = shown["scenes"][1].as_object().unwrap();
+    let told: Vec<&str> = ahead.keys().map(String::as_str).collect();
+    assert_eq!(
+        told,
+        ["energy", "has_music", "is_kept", "mood", "start", "words"]
+    );
+    assert!(ahead["start"].is_null());
+}
+
+#[test]
+fn the_revision_says_when_the_scenes_must_be_read_again() {
+    let mut test = Test::new();
+    let mut last = 0;
+    let mut has_new = |test: &Test| {
+        let revision = test.view().book.unwrap().revision;
+        std::mem::replace(&mut last, revision) != revision
+    };
+    assert!(has_new(&test));
+    test.read(0).does(Input::Volume(0.2)).wait(30);
+    assert!(!has_new(&test));
+    test.does(Input::Available(SourceKind::Youtube, false));
+    assert!(has_new(&test));
+    test.does(Input::Cues {
+        book: book("a"),
+        sheet: sheet(&[BATTLE, REST, REST]),
+        complete: true,
+    });
+    assert!(has_new(&test));
+    // This is about another book.
+    test.does(Input::Choices {
+        book: book("b"),
+        choices: BookChoices::default(),
+    });
+    assert!(!has_new(&test));
 }

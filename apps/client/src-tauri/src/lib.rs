@@ -7,6 +7,7 @@ mod error;
 mod music;
 mod reading;
 mod resources;
+mod scenes;
 mod settings;
 mod state;
 mod videos;
@@ -86,6 +87,9 @@ pub fn run() -> Result<(), tauri::Error> {
             reading::resolve_place,
             reading::search_book,
             reading::open_link,
+            scenes::book_scenes,
+            scenes::scene_details,
+            scenes::scene_tracks,
             music::music_overview,
             music::choose_music_folder,
             music::remove_music_folder,

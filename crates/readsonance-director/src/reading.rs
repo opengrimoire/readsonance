@@ -45,6 +45,17 @@ impl Extent {
             _ => self.length(),
         }
     }
+
+    /// The section and the offset of a character of the book.
+    pub fn place(&self, point: u64) -> (u32, u32) {
+        let section = self
+            .starts
+            .partition_point(|start| *start <= point)
+            .saturating_sub(1);
+        let offset = point.saturating_sub(self.starts.get(section).copied().unwrap_or(0));
+        let narrow = |number: u64| u32::try_from(number).unwrap_or(u32::MAX);
+        (narrow(section as u64), narrow(offset))
+    }
 }
 
 /// The part of the book on the screen, in characters.
@@ -292,6 +303,8 @@ mod tests {
         };
         assert_eq!((at(0, 7), at(1, 0), at(2, 20)), (7, 100, 120));
         assert_eq!((at(0, 900), at(2, 900), at(9, 0)), (100, 150, 150));
+        assert_eq!(extent.place(7), (0, 7));
+        assert_eq!((extent.place(100), extent.place(120)), ((2, 0), (2, 20)));
     }
 
     #[test]
