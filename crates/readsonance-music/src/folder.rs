@@ -205,9 +205,10 @@ pub fn title_of(path: &str) -> Option<Name> {
     let rest = without_id.trim_start_matches(|character: char| character.is_ascii_digit());
     let digits = without_id.len() - rest.len();
     let title = rest.trim_start_matches([' ', '.', '-', '_', ')']);
-    // "07 Prologue" and "7. Prologue" start with a number, and "1000 words" does not.
-    let has_number =
-        (1..=3).contains(&digits) && (digits == 2 || !rest.starts_with(' ')) && rest != title;
+    let separator = &rest[..rest.len() - title.len()];
+    // "07 Prologue" and "7. Prologue" start with a number, and "7 seasons" does not.
+    let is_clear = digits == 2 || !separator.trim().is_empty();
+    let has_number = (1..=3).contains(&digits) && !separator.is_empty() && is_clear;
     let title = if has_number && !title.is_empty() {
         title
     } else {
