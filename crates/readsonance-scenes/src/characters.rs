@@ -13,7 +13,7 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
-use readsonance_book::{Book, Paragraph, ParagraphKind};
+use readsonance_book::{Book, Locator, Paragraph, ParagraphKind};
 
 use forms::{Form, Name};
 pub use lead::leader;
@@ -26,6 +26,9 @@ const LEAST_PERSON_SHARE: f32 = 0.08;
 const PART_LENGTH: u32 = 5_000;
 /// The most characters of a book.
 const MAX_CHARACTERS: usize = 40;
+
+/// The section and the characters before a name in the book.
+pub type Place = (u32, u32);
 
 /// What the book does with a name in one place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -51,7 +54,7 @@ pub struct Mention {
 
 impl Mention {
     /// The section and the characters before the name, which can be compared with other places.
-    pub fn place(&self) -> (u32, u32) {
+    pub fn place(&self) -> Place {
         (self.section, self.offset)
     }
 }
@@ -85,6 +88,8 @@ pub struct Character {
     pub spellings: Vec<Spelling>,
     /// Where the book names them, in reading order. There is always one.
     pub mentions: Vec<Mention>,
+    /// The first of those places. A choice about the character belongs there.
+    pub place: Locator,
 }
 
 impl Character {
@@ -97,7 +102,7 @@ impl Character {
 
     /// The most usual name among those that the book has used before a place. A name can tell what
     /// happens later, so nobody sees one that they have not read.
-    pub fn name_before(&self, place: (u32, u32)) -> Option<&str> {
+    pub fn name_before(&self, place: Place) -> Option<&str> {
         let mut spellings = self.spellings.iter();
         spellings
             .find(|spelling| spelling.first.place() < place)
@@ -106,7 +111,7 @@ impl Character {
 
     /// Whether the narrator names them more than once in a part of the book. A single time can be a
     /// memory.
-    pub fn is_present(&self, start: (u32, u32), end: (u32, u32)) -> bool {
+    pub fn is_present(&self, start: Place, end: Place) -> bool {
         let mentions = self.mentions_between(start, end).iter();
         mentions
             .filter(|mention| mention.role != Role::Named)
@@ -115,7 +120,7 @@ impl Character {
     }
 
     /// The mentions from a place to another one, without the last.
-    pub fn mentions_between(&self, start: (u32, u32), end: (u32, u32)) -> &[Mention] {
+    pub fn mentions_between(&self, start: Place, end: Place) -> &[Mention] {
         let before = |place| {
             self.mentions
                 .partition_point(|mention| mention.place() < place)
@@ -123,22 +128,65 @@ impl Character {
         let (from, to) = (before(start), before(end));
         self.mentions.get(from..to).unwrap_or_default()
     }
+
+    /// Takes everything of another character who is the same person.
+    fn join(&mut self, other: Self) {
+        self.mentions.extend(other.mentions);
+        self.mentions.sort_unstable();
+        self.spellings.extend(other.spellings);
+        self.spellings = usual_first(std::mem::take(&mut self.spellings));
+        self.place = self.place.min(other.place);
+    }
 }
 
 /// The characters of a book, the most important first.
 pub fn characters(book: &Book) -> Vec<Character> {
-    let mut found: Vec<Character> = join::join(forms::forms(book))
+    let found = join::join(forms::forms(book))
         .into_iter()
         .filter(|forms| is_person(forms))
-        .map(character)
+        .filter_map(|forms| character(book, forms))
         .collect();
-    found.sort_by_cached_key(|character| {
+    let mut found = by_importance(found);
+    found.truncate(MAX_CHARACTERS);
+    found
+}
+
+/// Joins the characters that a person calls the same one, the most important first. Each pair has
+/// two places that name somebody. A pair with a place that names nobody changes nothing.
+pub fn joined(mut characters: Vec<Character>, pairs: &[(Place, Place)]) -> Vec<Character> {
+    for (one, other) in pairs {
+        let (Some(one), Some(other)) = (
+            character_at(&characters, *one),
+            character_at(&characters, *other),
+        ) else {
+            continue;
+        };
+        if one != other {
+            let (first, second) = (one.min(other), one.max(other));
+            let second = characters.remove(second);
+            characters[first].join(second);
+        }
+    }
+    by_importance(characters)
+}
+
+/// The number of the character that the book names in a place.
+pub fn character_at(characters: &[Character], place: Place) -> Option<usize> {
+    characters.iter().position(|character| {
+        let mentions = &character.mentions;
+        mentions
+            .binary_search_by_key(&place, Mention::place)
+            .is_ok()
+    })
+}
+
+fn by_importance(mut characters: Vec<Character>) -> Vec<Character> {
+    characters.sort_by_cached_key(|character| {
         let parts = Reverse(parts(character));
         let mentions = Reverse(character.mentions.len());
         (parts, mentions, character.name().to_owned())
     });
-    found.truncate(MAX_CHARACTERS);
-    found
+    characters
 }
 
 /// In how many parts of the book somebody is named. A person of a single story inside the book has
@@ -171,31 +219,40 @@ fn is_person(forms: &[(Name, Form)]) -> bool {
         && as_person >= as_other
 }
 
-fn character(forms: Vec<(Name, Form)>) -> Character {
+/// Nothing, when the names are not in the text of the book.
+fn character(book: &Book, forms: Vec<(Name, Form)>) -> Option<Character> {
     let mut mentions = Vec::new();
-    // The ways that differ only in capital letters are one.
-    let mut spellings: BTreeMap<String, Spelling> = BTreeMap::new();
+    let mut spellings = Vec::new();
     for (_, form) in forms {
         mentions.extend(form.mentions);
-        for spelling in form.spellings.into_values() {
-            match spellings.entry(spelling.text.to_lowercase()) {
-                Entry::Vacant(place) => {
-                    place.insert(spelling);
-                }
-                Entry::Occupied(mut known) => known.get_mut().add(spelling),
-            }
-        }
+        spellings.extend(form.spellings.into_values());
     }
     mentions.sort_unstable();
+    let first = mentions.first()?;
+    Some(Character {
+        place: book.locator(first.section, first.offset)?,
+        spellings: usual_first(spellings),
+        mentions,
+    })
+}
+
+/// The ways to write a name, the most usual first. Those that differ only in capital letters are one.
+fn usual_first(all: Vec<Spelling>) -> Vec<Spelling> {
+    let mut spellings: BTreeMap<String, Spelling> = BTreeMap::new();
+    for spelling in all {
+        match spellings.entry(spelling.text.to_lowercase()) {
+            Entry::Vacant(place) => {
+                place.insert(spelling);
+            }
+            Entry::Occupied(mut known) => known.get_mut().add(spelling),
+        }
+    }
     let mut spellings: Vec<Spelling> = spellings.into_values().collect();
     spellings.sort_by(|left, right| {
         let count = right.count.cmp(&left.count);
         count.then_with(|| left.text.cmp(&right.text))
     });
-    Character {
-        spellings,
-        mentions,
-    }
+    spellings
 }
 
 #[cfg(test)]
@@ -262,6 +319,37 @@ mod tests {
     fn what_somebody_owns_is_not_a_part_of_the_name() {
         let names = found(&["Then Silver’s Embassy burned.", "Later Silver laughed."]);
         assert_eq!(names, known(&[("Silver", 20)]));
+    }
+
+    #[test]
+    fn a_person_joins_the_names_of_one_character() {
+        let filler = "They talked about the weather for a long time. ".repeat(150);
+        let lizzy = "Later Lizzy smiled. ".repeat(12);
+        let story = format!("Then Elizabeth smiled. {filler}").repeat(10);
+        let jane = format!("Here Jane smiled. {filler}").repeat(11);
+        let book = book(&[&format!("<p>{lizzy}</p>"), &format!("<p>{story}{jane}</p>")]);
+        let names = |all: &[Character]| -> Vec<(String, usize)> {
+            let names = all
+                .iter()
+                .map(|one| (one.name().to_owned(), one.mentions.len()));
+            names.collect()
+        };
+        let all = characters(&book);
+        assert_eq!(
+            names(&all),
+            known(&[("Jane", 11), ("Elizabeth", 10), ("Lizzy", 12)])
+        );
+        let place = |index: usize| all[index].mentions[0].place();
+
+        let one = joined(all.clone(), &[(place(1), place(2)), (place(2), place(1))]);
+        assert_eq!(names(&one), known(&[("Lizzy", 22), ("Jane", 11)]));
+        assert_eq!(one[0].place, all[2].place);
+        assert_eq!(one[0].spellings.len(), 2);
+        assert_eq!(character_at(&one, all[1].mentions[3].place()), Some(0));
+        assert!(one[0].mentions.is_sorted());
+
+        // Nobody has a name there.
+        assert_eq!(joined(all.clone(), &[(place(1), (9, 9))]), all);
     }
 
     #[test]

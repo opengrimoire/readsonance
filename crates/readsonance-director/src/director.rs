@@ -14,9 +14,11 @@ use readsonance_scenes::{Character, CueSheet, Scene};
 use serde::Serialize;
 
 mod cast;
+mod met;
 mod plan;
 
 use cast::Cast;
+pub use met::{Met, ThemeTrack};
 pub use plan::{BookPlan, Plan, PlannedScene, PlannedTrack, ScenePlan};
 
 use crate::choice::{Before, Choice, Moment, Next, Reason, Situation, choose_near_border, rank};
@@ -66,6 +68,8 @@ pub enum Event {
     Resume,
     /// The person asked for another track.
     Skip,
+    /// The person wants to hear this track now, whatever the scene is.
+    Listen(TrackId),
     /// A player says something about a play.
     Player(PlayId, Signal),
 }
@@ -358,7 +362,10 @@ impl Director {
     /// Takes something that happened and says what the players must do.
     pub fn handle(&mut self, now: Duration, event: Event) -> Vec<Command> {
         self.reading.advance(now, &self.config);
-        if matches!(event, Event::Music(true) | Event::Resume | Event::Skip) {
+        if matches!(
+            event,
+            Event::Music(true) | Event::Resume | Event::Skip | Event::Listen(_)
+        ) {
             self.reading.touch(now);
         }
         match event {
@@ -394,6 +401,7 @@ impl Director {
             Event::Pause => self.pause(now, true),
             Event::Resume => self.resume(now, true),
             Event::Skip => self.skip(now),
+            Event::Listen(track) => self.listen(&track, now),
             Event::Player(play, signal) => self.hear(play, signal, now),
         }
         self.review(now);
@@ -479,11 +487,16 @@ impl Director {
     /// Takes what the person chose. Only new tags for this scene make it a new one.
     fn choose(&mut self, choices: Choices, now: Duration) {
         let said = self.said_here(now);
+        let lock = self.lock_here(now);
         self.choices = choices;
         Arc::make_mut(&mut self.cues).follow(&self.choices);
         self.suggest();
         if self.said_here(now) != said {
             self.forget_scene();
+        }
+        let new = self.lock_here(now);
+        if new.is_some() && new != lock {
+            self.stop_listening(now);
         }
         self.obey(now);
     }
@@ -538,6 +551,20 @@ impl Director {
             && self.is_refused(play, now)
         {
             self.follow(now, Change::Person, false);
+        }
+    }
+
+    /// A choice for this place is newer than the wish to hear another track.
+    fn stop_listening(&mut self, now: Duration) {
+        if let State::Playing(play) | State::Planned(play) | State::Paused(play) = &self.state
+            && play.reasons.first() == Some(&Reason::Listen)
+        {
+            let reasons = self.reasons_here(&play.track, now);
+            if let State::Playing(play) | State::Planned(play) | State::Paused(play) =
+                &mut self.state
+            {
+                play.reasons = reasons;
+            }
         }
     }
 
@@ -602,6 +629,11 @@ impl Director {
 
     /// Whether the person chose another track, does not want this one, or does not have it any more.
     fn is_refused(&self, play: &Play, now: Duration) -> bool {
+        if play.reasons.first() == Some(&Reason::Listen) {
+            let has_source = |track: &Track| track.sources.contains(&play.source);
+            return self.choices.blocked.contains(&play.track)
+                || !self.tracks.get(&play.track).is_some_and(has_source);
+        }
         let situation = self.situation(now, self.scene(now), None);
         match situation.lock() {
             Some((track, ..)) => track.id != play.track,
@@ -663,6 +695,41 @@ impl Director {
             self.skipped.insert(play.track.clone(), now);
             self.follow(now, Change::Person, true);
         }
+    }
+
+    /// Plays a track because the person asked for it. It stays until the scene changes. Then it must
+    /// fit, as any other track. Nothing changes when it cannot play.
+    fn listen(&mut self, id: &TrackId, now: Duration) {
+        if let State::Playing(play) | State::Planned(play) = &self.state
+            && play.track == *id
+        {
+            let mut play = play.clone();
+            if matches!(self.state, State::Planned(_)) {
+                play.scene = self.scene_start(now);
+                play.reasons = vec![Reason::Listen];
+                self.state = State::Playing(play);
+            }
+            return;
+        }
+        if matches!(self.state, State::Off | State::Unavailable(_)) {
+            self.failures.clear();
+            self.broken.clear();
+        }
+        let source = self.tracks.get(id).and_then(|track| {
+            let source = self.situation(now, None, None).source(track)?;
+            (!self.choices.blocked.contains(id)).then(|| source.clone())
+        });
+        let Some(source) = source else {
+            return;
+        };
+        self.leave(now, false);
+        let choice = Choice {
+            track: id.clone(),
+            source,
+            from: Duration::ZERO,
+            reasons: vec![Reason::Listen],
+        };
+        self.start(now, choice, Change::Person, Duration::ZERO);
     }
 
     fn hear(&mut self, id: PlayId, signal: Signal, now: Duration) {

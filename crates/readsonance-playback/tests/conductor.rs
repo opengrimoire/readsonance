@@ -13,12 +13,16 @@ use std::time::Duration;
 
 use readsonance_book::Locator;
 use readsonance_director::{Config, PlayId, Signal, Source, SourceKind, Status};
-use readsonance_library::{BookChoices, BookId, LocalTrack, OwnVideo, TrackChoices, Twin};
+use readsonance_library::{
+    BookChoices, BookId, BookTheme, LocalTrack, OwnVideo, TrackChoices, Twin,
+};
 use readsonance_music::TagCorrection;
 use readsonance_music::catalog::{CatalogTrack, Name, TrackId, VideoId, read_catalog};
 use readsonance_music::vocabulary::{Function, Style};
-use readsonance_playback::{BookScenes, Conductor, Input, Kept, Order, Pool, View};
-use readsonance_scenes::{CueSheet, Scene};
+use readsonance_playback::{
+    BookCharacter, BookScenes, Conductor, HeardTheme, Input, Kept, Order, Pool, ThemeState, View,
+};
+use readsonance_scenes::{Character, CueSheet, Mention, Role, Scene, Spelling};
 
 const BATTLE: &str =
     r#"{"mood":-0.5,"energy":0.9,"tension":0.9,"functions":{"combat":1,"danger":0.5}}"#;
@@ -58,8 +62,12 @@ fn sheet(scenes: &[&str]) -> CueSheet {
 
 /// A catalog track with one video: a quiet one or a wild one.
 fn video(name: &str, text: &str) -> (Style, CatalogTrack) {
+    video_of("A game", name, text)
+}
+
+fn video_of(work: &str, name: &str, text: &str) -> (Style, CatalogTrack) {
     let line = format!(
-        r#"{{"id":"{name:0<12}","title":"{name}","artist":"Somebody","work":"A game","links":[{{"youtube":"{name:0<11}"}}],"claims":{{"assistant":{{"tags":{text},"vocals":"none"}}}}}}"#
+        r#"{{"id":"{name:0<12}","title":"{name}","artist":"Somebody","work":"{work}","links":[{{"youtube":"{name:0<11}"}}],"claims":{{"assistant":{{"tags":{text},"vocals":"none"}}}}}}"#
     );
     (Style::Game, read_catalog(&line).unwrap().remove(0))
 }
@@ -543,4 +551,197 @@ fn the_revision_says_when_the_scenes_must_be_read_again() {
         choices: BookChoices::default(),
     });
     assert!(!has_new(&test));
+}
+
+/// A character with a name in these places, who speaks there.
+fn character(name: &str, places: &[u32]) -> Character {
+    let mentions: Vec<_> = places
+        .iter()
+        .map(|offset| Mention {
+            section: 0,
+            offset: *offset,
+            role: Role::Speaks,
+        })
+        .collect();
+    Character {
+        spellings: vec![Spelling {
+            text: name.to_owned(),
+            count: u32::try_from(places.len()).unwrap(),
+            first: mentions[0],
+        }],
+        place: place(places[0]),
+        mentions,
+    }
+}
+
+fn track_id(name: &str) -> TrackId {
+    format!("{name:0<12}").try_into().unwrap()
+}
+
+/// A battle with Dantès, whom the book also calls Edmond, and then a rest with Haydée.
+fn with_characters(name: &str) -> Input {
+    Input::Characters {
+        book: book(name),
+        characters: vec![
+            character("Dantès", &[100, 200, 300, 400]),
+            character("Edmond", &[150, 250]),
+            character("Haydée", &[SCENE + 100]),
+        ],
+    }
+}
+
+fn names(characters: &[BookCharacter]) -> Vec<&str> {
+    let names = characters.iter().map(|character| character.name.as_str());
+    names.collect()
+}
+
+#[test]
+fn a_person_sees_only_the_characters_they_met_and_joins_two_names() {
+    let mut test = Test::new();
+    test.does(with_characters("b"));
+    test.read(0).wait(10);
+    assert!(scenes(&test).characters().is_empty());
+    let revision = test.view().book.unwrap().revision;
+    test.does(with_characters("a"));
+    assert!(test.view().book.unwrap().revision > revision);
+    let met = scenes(&test).characters();
+    assert_eq!(names(&met), ["Dantès", "Edmond"]);
+    assert_eq!(met[0].place, place(100));
+    assert_eq!(met[0].theme, ThemeState::Automatic);
+    assert!(!met[0].is_joined && met[0].more_names.is_empty());
+
+    let joins = vec![(place(100), place(150))];
+    let joined = BookChoices {
+        joins,
+        ..BookChoices::default()
+    };
+    let choose = |choices| Input::Choices {
+        book: book("a"),
+        choices,
+    };
+    test.does(choose(joined));
+    let met = scenes(&test).characters();
+    assert_eq!(names(&met), ["Dantès"]);
+    assert_eq!(met[0].more_names, ["Edmond"]);
+    assert!(met[0].is_joined);
+
+    test.does(choose(BookChoices::default()));
+    assert_eq!(names(&scenes(&test).characters()), ["Dantès", "Edmond"]);
+}
+
+/// Two quiet scenes that Haydée leads, with enough music for a theme.
+fn with_a_theme() -> Test {
+    let mut test = Test::new();
+    let mut catalog = Vec::new();
+    for (name, count) in [("sea", 4), ("sky", 9), ("road", 9), ("town", 9)] {
+        for number in 0..count {
+            let track = format!("{name}{number}");
+            let work = if name == "sea" { name } else { &track };
+            catalog.push(video_of(work, &track, REST));
+        }
+    }
+    let pool = Pool::new(&catalog, vec![], vec![], &BTreeMap::new());
+    test.does(Input::Pool(Arc::new(pool)));
+    test.does(Input::Cues {
+        book: book("a"),
+        sheet: sheet(&[REST, REST]),
+        complete: true,
+    });
+    let places = [100, 200, 300, SCENE + 100, SCENE + 200, SCENE + 300];
+    test.does(Input::Characters {
+        book: book("a"),
+        characters: vec![character("Haydée", &places)],
+    });
+    test
+}
+
+#[test]
+fn the_reason_names_the_character_of_the_theme() {
+    let mut test = with_a_theme();
+    // Another device stored a track that this one does not know.
+    let tracks = vec![track_id("town1"), track_id("gone")];
+    test.does(Input::Choices {
+        book: book("a"),
+        choices: BookChoices {
+            themes: vec![(place(200), BookTheme::Tracks(tracks))],
+            ..BookChoices::default()
+        },
+    });
+    let mut page = 0;
+    test.read(page);
+    // Other music comes first, because a theme is a small part of all of it.
+    while test.view().theme.is_none() {
+        page += 200;
+        assert!(page < SCENE);
+        let (play, _) = test.play();
+        test.does(Input::Heard(play, Signal::Sounding)).wait(100);
+        test.does(Input::Shown {
+            book: book("a"),
+            start: place(page),
+            end: place(page + 1000),
+        });
+        test.wait(80).does(Input::Heard(play, Signal::Ended));
+    }
+    assert_eq!(test.view().theme.as_deref(), Some("Haydée"));
+    assert_eq!(test.view().track.unwrap().title, "town1");
+    let scene = scenes(&test).details(place(500)).unwrap();
+    assert_eq!(scene.theme.as_deref(), Some("Haydée"));
+
+    let met = scenes(&test).characters();
+    assert_eq!(met[0].theme, ThemeState::Chosen);
+    let [town, gone] = &met[0].tracks[..] else {
+        panic!("two tracks");
+    };
+    assert_eq!(town.names.as_ref().unwrap().title, "town1");
+    assert!(town.can_play && town.version.is_some());
+    assert_eq!(gone.id, track_id("gone"));
+    assert!(!gone.can_play && gone.names.is_none());
+
+    let find = |query| {
+        let tracks = scenes(&test).theme_tracks(place(100), query).unwrap();
+        let names = tracks.into_iter().filter_map(|track| track.names);
+        names.map(|names| names.title).collect::<Vec<_>>()
+    };
+    assert_eq!(find("")[0], "town1");
+    assert_eq!(find("SEA2 somebody"), ["sea2"]);
+    assert_eq!(scenes(&test).theme_tracks(place(SCENE), ""), None);
+}
+
+#[test]
+fn a_person_listens_to_a_track_of_a_theme() {
+    let mut test = Test::new();
+    test.does(with_characters("a"));
+    let (file, _) = test.read(0).play();
+    test.does(Input::Heard(file, Signal::Sounding));
+    test.does(Input::Listen(track_id("rest")));
+    assert_eq!(test.play().1.kind(), SourceKind::Youtube);
+    assert_eq!(test.view().track.unwrap().title, "rest");
+    assert_eq!(test.view().theme, None);
+
+    // The person asked for music, so the players try again.
+    test.does(Input::Music(false));
+    test.does(Input::Available(SourceKind::Youtube, false));
+    test.does(Input::Listen(track_id("battle")));
+    assert!(test.orders.contains(&(SourceKind::Youtube, Order::Check)));
+    assert_eq!(test.play().1.kind(), SourceKind::Files);
+}
+
+#[test]
+fn a_theme_that_somebody_heard_is_given_to_store_once() {
+    let mut test = with_a_theme();
+    test.read(0).wait(5);
+    let theme = scenes(&test).characters().remove(0).tracks;
+    assert!(theme.len() >= 3);
+    assert_eq!(test.conductor.new_themes(), []);
+
+    test.does(Input::Listen(theme[0].id.clone()));
+    let (play, _) = test.play();
+    test.does(Input::Heard(play, Signal::Sounding));
+    let heard = HeardTheme {
+        book: book("a"),
+        place: place(100),
+        tracks: theme.into_iter().map(|track| track.id).collect(),
+    };
+    assert_eq!(test.conductor.new_themes(), [heard]);
+    assert_eq!(test.conductor.new_themes(), []);
 }

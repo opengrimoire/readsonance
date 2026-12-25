@@ -19,7 +19,7 @@ mod positions;
 mod preferences;
 mod store;
 
-pub use book_choices::{BookChoice, BookChoices};
+pub use book_choices::{BookChoice, BookChoices, BookTheme};
 pub use books::{Added, BookEntry, Contents, SectionEntry};
 pub use changes::{Change, Kind};
 pub use clock::{Clock, SystemTime, TimeSource};

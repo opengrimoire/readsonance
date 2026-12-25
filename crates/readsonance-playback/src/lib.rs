@@ -4,6 +4,7 @@
 //! that decodes it, and the sound device takes the result without waiting for anybody. The engine
 //! has no threads, files or clock, so a test can read every sample.
 
+mod cast;
 mod conductor;
 mod engine;
 mod feed;
@@ -20,8 +21,9 @@ mod system;
 mod twins;
 mod youtube;
 
+pub use cast::{BookCharacter, CharacterTrack, ThemeState};
 pub use conductor::{
-    BookMusic, Conductor, Input, Kept, Order, SceneMusic, Start, TrackNames, View,
+    BookMusic, Conductor, HeardTheme, Input, Kept, Order, SceneMusic, Start, TrackNames, View,
 };
 pub use engine::{Engine, Fed, Feed, Frame};
 pub use level::gain_for;

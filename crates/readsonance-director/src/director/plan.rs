@@ -25,8 +25,8 @@ static NEVER: BTreeMap<TrackId, Duration> = BTreeMap::new();
 /// and whether it has music are told.
 #[derive(Clone, Debug)]
 pub struct Plan {
-    director: Director,
-    now: Duration,
+    pub(super) director: Director,
+    pub(super) now: Duration,
 }
 
 /// The scenes of a book, in order.
@@ -214,7 +214,7 @@ impl Plan {
     }
 
     /// A situation in which every track has rested.
-    fn situation<'a>(&'a self, scene_lock: Option<&'a TrackId>) -> Situation<'a> {
+    pub(super) fn situation<'a>(&'a self, scene_lock: Option<&'a TrackId>) -> Situation<'a> {
         Situation {
             scene_lock,
             heard: &NEVER,

@@ -3,16 +3,16 @@
 //! A family comes from one soundtrack and has a track for each side of the character that the book
 //! shows, so the theme follows the scene. No two characters share a track.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use readsonance_music::catalog::{Name, TrackId};
 use readsonance_music::vocabulary::{Amount, Mood, Tags};
-use readsonance_scenes::Character;
+use readsonance_scenes::{Place, character_at};
 use serde::{Deserialize, Serialize};
 
 use crate::choice::{Moment, rank};
 use crate::cues::Cues;
-use crate::track::{Place, ThemeChoice, Track};
+use crate::track::{ThemeChoice, Track};
 use crate::{Config, fit};
 
 /// From this tension on, a scene or a track is tense.
@@ -59,6 +59,17 @@ impl Version {
     }
 }
 
+/// Where a theme comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// The person chose its tracks.
+    Chosen,
+    /// The app suggested it, and the person heard it, so it stays.
+    Heard,
+    /// The app suggests it. It can still change.
+    Suggested,
+}
+
 /// The music of a character.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Theme {
@@ -66,8 +77,8 @@ pub struct Theme {
     pub character: usize,
     /// Its tracks.
     pub tracks: Vec<TrackId>,
-    /// Whether the app only suggests it. Otherwise it was chosen or heard before, and it stays.
-    pub is_suggested: bool,
+    /// Where it comes from.
+    pub origin: Origin,
 }
 
 /// The themes of a book.
@@ -79,9 +90,11 @@ pub(crate) struct Themes {
 }
 
 impl Themes {
-    fn add(&mut self, theme: Theme) {
+    /// Adds a theme. A track stays with the character who had it before.
+    fn add(&mut self, mut theme: Theme) {
+        theme.tracks.retain(|track| self.owner(track).is_none());
         for track in &theme.tracks {
-            self.owners.entry(track.clone()).or_insert(theme.character);
+            self.owners.insert(track.clone(), theme.character);
         }
         self.list.push(theme);
     }
@@ -103,22 +116,39 @@ impl Themes {
     pub fn new<'a>(
         cues: &Cues,
         tracks: &[&Track],
-        choices: impl Iterator<Item = &'a (Place, ThemeChoice)>,
+        choices: &[(Place, ThemeChoice)],
+        heard: impl Iterator<Item = &'a (Place, Vec<TrackId>)>,
         config: &Config,
     ) -> Self {
         let mut themes = Self::default();
-        let mut decided = BTreeSet::new();
+        let mut chosen = Vec::<(usize, &ThemeChoice)>::new();
         for (place, choice) in choices {
-            let Some(character) = character_at(&cues.characters, *place) else {
-                continue;
-            };
-            if decided.insert(character)
-                && let ThemeChoice::Tracks(tracks) = choice
+            if let Some(character) = character_at(&cues.characters, *place)
+                && chosen.iter().all(|(other, _)| *other != character)
+            {
+                chosen.push((character, choice));
+            }
+        }
+        chosen.retain(|(_, choice)| **choice != ThemeChoice::Automatic);
+        let is_chosen = |character| chosen.iter().any(|(other, _)| *other == character);
+        for (character, choice) in &chosen {
+            if let ThemeChoice::Tracks(tracks) = choice {
+                themes.add(Theme {
+                    character: *character,
+                    tracks: tracks.clone(),
+                    origin: Origin::Chosen,
+                });
+            }
+        }
+        for (place, tracks) in heard {
+            if let Some(character) = character_at(&cues.characters, *place)
+                && !is_chosen(character)
+                && themes.of(character).is_none()
             {
                 themes.add(Theme {
                     character,
                     tracks: tracks.clone(),
-                    is_suggested: false,
+                    origin: Origin::Heard,
                 });
             }
         }
@@ -155,7 +185,7 @@ impl Themes {
             if themes.list.len() >= config.most_themes {
                 break;
             }
-            if decided.contains(&character) {
+            if is_chosen(character) || themes.of(character).is_some() {
                 continue;
             }
             let Some(portrait) = Portrait::new(cues, character) else {
@@ -185,7 +215,7 @@ impl Themes {
             themes.add(Theme {
                 character,
                 tracks: family.iter().map(|track| track.id.clone()).collect(),
-                is_suggested: true,
+                origin: Origin::Suggested,
             });
         }
         themes
@@ -243,16 +273,6 @@ impl<'a> Room<'a> {
         let fitting = family.iter().filter(|track| fits(tags, track, self.config));
         fitting.count()
     }
-}
-
-/// The number of the character that the book names in a place.
-pub fn character_at(characters: &[Character], place: Place) -> Option<usize> {
-    characters.iter().position(|character| {
-        let mentions = &character.mentions;
-        mentions
-            .binary_search_by_key(&place, readsonance_scenes::Mention::place)
-            .is_ok()
-    })
 }
 
 /// How the book shows a character in the scenes that they lead.

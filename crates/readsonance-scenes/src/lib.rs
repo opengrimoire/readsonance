@@ -12,6 +12,8 @@ mod passages;
 mod split;
 
 pub use analysis::{Impression, cue_sheet, impression, method, summary};
-pub use characters::{Character, Mention, Role, Spelling, characters, leader};
+pub use characters::{
+    Character, Mention, Place, Role, Spelling, character_at, characters, joined, leader,
+};
 pub use cue::{CueSheet, Peak, Scene};
 pub use passages::{Passage, passages};

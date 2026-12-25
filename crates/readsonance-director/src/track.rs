@@ -5,6 +5,7 @@ use readsonance_book::Locator;
 use readsonance_music::TagCorrection;
 use readsonance_music::catalog::{Name, TrackId, VideoId};
 use readsonance_music::vocabulary::{Style, Tags, Vocals};
+use readsonance_scenes::Place;
 use serde::{Deserialize, Serialize};
 
 use crate::Config;
@@ -92,16 +93,18 @@ pub struct Choices {
     /// The themes of characters, by a place that names them. The first one wins when two are about the
     /// same character.
     pub themes: Vec<(Place, ThemeChoice)>,
+    /// The tracks of the suggested themes that the person heard before, in the same form. They count
+    /// for a character without another choice.
+    pub kept_themes: Vec<(Place, Vec<TrackId>)>,
     /// Allows songs with words. Speech never plays.
     pub lyrics: bool,
 }
 
-/// The section and the characters before a name in the book. It says who somebody is without a name.
-pub type Place = (u32, u32);
-
-/// What a character has instead of the theme that the app would suggest.
+/// What the person says about the theme of a character.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ThemeChoice {
+    /// The one that the app suggests.
+    Automatic,
     /// No theme.
     Off,
     /// These tracks.

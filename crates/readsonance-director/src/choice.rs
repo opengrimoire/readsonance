@@ -16,6 +16,8 @@ use crate::{Aspect, Config, fit};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "why", content = "what")]
 pub enum Reason {
+    /// The person asked for it now.
+    Listen,
     /// The person chose it for this scene.
     SceneLock,
     /// The person chose it for the book.

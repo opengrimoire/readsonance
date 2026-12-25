@@ -13,7 +13,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 
-use crate::conductor::{Conductor, Input, Order, Start, View};
+use crate::conductor::{Conductor, HeardTheme, Input, Order, Start, View};
 use crate::output::Output;
 use crate::player::{FilePlayer, Report, Request};
 use crate::pool::Pool;
@@ -328,6 +328,7 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
                     self.save_choice().await;
                 }
             }
+            self.save_themes().await;
             let view = self.conductor.view(self.clock.now());
             self.view.send_if_modified(|shown| {
                 let is_new = *shown != view;
@@ -472,6 +473,20 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
         let mut videos = unavailable(&self.library, now).await?;
         videos.insert(video, now.as_secs());
         self.library.set_preference(UNAVAILABLE, &videos).await
+    }
+
+    /// Stores the themes that the person heard now, so that they stay.
+    async fn save_themes(&mut self) {
+        for theme in self.conductor.new_themes() {
+            let HeardTheme {
+                book,
+                place,
+                tracks,
+            } = theme;
+            if let Err(error) = self.library.keep_theme(&book, &place, &tracks).await {
+                eprintln!("The theme of a character cannot be stored: {error}");
+            }
+        }
     }
 
     async fn save_heard(&mut self) {

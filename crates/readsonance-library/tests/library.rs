@@ -13,7 +13,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use readsonance_book::{BookError, Limits, Locator};
-use readsonance_library::{BookChoice, BookChoices, BookId, Library, LibraryError, TimeSource};
+use readsonance_library::{
+    BookChoice, BookChoices, BookId, BookTheme, Library, LibraryError, TimeSource,
+};
 use readsonance_music::TagCorrection;
 use readsonance_music::catalog::TrackId;
 use readsonance_music::vocabulary::{Mood, Style};
@@ -265,7 +267,7 @@ async fn keeps_the_choices_about_the_music_of_a_book() {
         lyrics: true,
         lock: Some(track(1)),
         scene_locks: vec![(place(1, 200), track(3)), (place(1, 40), track(2))],
-        scene_tags: Vec::new(),
+        ..BookChoices::default()
     };
     assert_eq!(library.book_choices(&book).await.unwrap(), expected);
     assert_eq!(
@@ -324,6 +326,66 @@ async fn keeps_the_tags_of_a_scene_by_part() {
     assert_eq!(tags().await, [(place(1, 40), nothing)]);
     say((0, 200), 90, TagCorrection::Settings(None)).await;
     assert_eq!(tags().await, []);
+}
+
+#[tokio::test]
+async fn keeps_the_themes_of_the_characters() {
+    let folder = Folder::new();
+    let library = open(&folder, ManualTime::default()).await;
+    let book = BookId::try_from("a".repeat(64)).unwrap();
+    let track = |number: u8| TrackId::try_from(format!("{number:012x}")).unwrap();
+    let choose = async |at, theme| {
+        let place = place(1, at);
+        let choice = BookChoice::Theme { place, theme };
+        library.choose_for_book(&book, &choice).await.unwrap();
+    };
+    let choices = async || library.book_choices(&book).await.unwrap();
+    let sea = BookTheme::Tracks(vec![track(1), track(2)]);
+
+    choose(10, sea.clone()).await;
+    choose(20, BookTheme::Off).await;
+    let expected = [(place(1, 20), BookTheme::Off), (place(1, 10), sea.clone())];
+    assert_eq!(choices().await.themes, expected);
+    // The same choice again is the newest one, because two places can be of one character.
+    choose(10, sea.clone()).await;
+    let expected = [(place(1, 10), sea.clone()), (place(1, 20), BookTheme::Off)];
+    assert_eq!(choices().await.themes, expected);
+
+    // What the app keeps never changes what the person says.
+    let heard = [track(3)];
+    library
+        .keep_theme(&book, &place(1, 10), &heard)
+        .await
+        .unwrap();
+    let choices = choices().await;
+    assert_eq!(choices.themes, expected);
+    assert_eq!(choices.kept_themes, [(place(1, 10), heard.to_vec())]);
+}
+
+#[tokio::test]
+async fn separates_every_name_of_a_character_that_was_joined() {
+    let folder = Folder::new();
+    let library = open(&folder, ManualTime::default()).await;
+    let book = BookId::try_from("a".repeat(64)).unwrap();
+    let choose = async |choice| library.choose_for_book(&book, &choice).await.unwrap();
+    let join = |one, other| BookChoice::Join {
+        one: place(1, one),
+        other: place(1, other),
+    };
+    let joins = async || library.book_choices(&book).await.unwrap().joins;
+
+    choose(join(20, 10)).await;
+    choose(join(10, 5)).await;
+    choose(join(30, 40)).await;
+    choose(join(7, 7)).await;
+    assert_eq!(joins().await.len(), 3);
+    let place = place(1, 5);
+    choose(BookChoice::Separate { place }).await;
+    let left = joins().await;
+    assert_eq!(left.len(), 1);
+    assert_eq!((left[0].0.offset, left[0].1.offset), (30, 40));
+    choose(join(10, 20)).await;
+    assert_eq!(joins().await.len(), 2);
 }
 
 #[tokio::test]

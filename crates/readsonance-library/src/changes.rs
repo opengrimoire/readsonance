@@ -78,6 +78,29 @@ impl Writer {
         if known.as_deref() == Some(value.as_str()) {
             return Ok(());
         }
+        self.write(kind, record, field, value).await
+    }
+
+    /// Writes a field with the time of now, even when it has this value. It is for fields that are
+    /// about the same thing, where the newest one counts.
+    pub(crate) async fn renew(
+        &mut self,
+        kind: Kind,
+        record: &str,
+        field: &str,
+        value: &impl Serialize,
+    ) -> Result<(), LibraryError> {
+        let value = serde_json::to_string(value)?;
+        self.write(kind, record, field, value).await
+    }
+
+    async fn write(
+        &mut self,
+        kind: Kind,
+        record: &str,
+        field: &str,
+        value: String,
+    ) -> Result<(), LibraryError> {
         self.clock = Clock::after(self.clock, self.now);
         self.revision += 1;
         sqlx::query(

@@ -1,5 +1,6 @@
 //! What a person chooses about the music of a book. It travels between their devices.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 use readsonance_book::Locator;
@@ -9,6 +10,7 @@ use readsonance_music::vocabulary::Style;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
+use sqlx::sqlite::SqliteRow;
 
 use crate::changes::{Kind, Writer, read_choice};
 use crate::error::LibraryError;
@@ -23,6 +25,26 @@ const LOCK: &str = "lock";
 const SCENE_LOCK: &str = "scene-lock/";
 /// The start of the name of each field with a tag of a scene. The part and the place follow.
 const SCENE_TAGS: &str = "scene-tags/";
+/// The start of the name of each field with the theme of a character. The place follows.
+const THEME: &str = "theme/";
+/// The start of the name of each field with a theme that the app suggested and the person heard. It
+/// is another field, so that the app never writes over what the person says.
+const KEPT_THEME: &str = "kept-theme/";
+/// The start of the name of each field that joins two characters. Their two places follow.
+const JOIN: &str = "join/";
+
+/// The theme of a character.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BookTheme {
+    /// The one that the app suggests. It is a choice too, because an older one can come from another
+    /// place of the same character.
+    Automatic,
+    /// No theme.
+    Off,
+    /// These tracks.
+    Tracks(Vec<TrackId>),
+}
 
 /// One choice about the music of a book.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -56,6 +78,25 @@ pub enum BookChoice {
         /// What the person says about the scene.
         correction: TagCorrection,
     },
+    /// The theme of a character.
+    Theme {
+        /// The place that names the character first.
+        place: Locator,
+        /// The theme.
+        theme: BookTheme,
+    },
+    /// Two names are of the same character.
+    Join {
+        /// The place that has one of the names first.
+        one: Locator,
+        /// The place that has the other name first.
+        other: Locator,
+    },
+    /// The names that the person joined into the character of this place are of different characters.
+    Separate {
+        /// The place that names the character first.
+        place: Locator,
+    },
 }
 
 /// Everything that a person chose about the music of a book.
@@ -73,6 +114,13 @@ pub struct BookChoices {
     /// The tags of scenes, by a place inside each scene. The newest comes first, and it wins when
     /// two of them are about the same part of one scene.
     pub scene_tags: Vec<(Locator, TagCorrection)>,
+    /// The themes of characters, by a place that names each one. The newest comes first, and it wins
+    /// when two of them are about one character.
+    pub themes: Vec<(Locator, BookTheme)>,
+    /// The suggested themes that the person heard, in the same form.
+    pub kept_themes: Vec<(Locator, Vec<TrackId>)>,
+    /// The places of two names of the same character.
+    pub joins: Vec<(Locator, Locator)>,
 }
 
 /// A stored choice about the scene that contains a place.
@@ -132,6 +180,33 @@ impl InScene for SceneTag {
     }
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+struct Theme {
+    place: Locator,
+    theme: BookTheme,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct KeptTheme {
+    place: Locator,
+    tracks: Vec<TrackId>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Join {
+    one: Locator,
+    other: Locator,
+    /// A pair that is not joined any more stays, so that other devices learn it.
+    is_joined: bool,
+}
+
+impl Join {
+    fn field(&self) -> String {
+        let (one, other) = (field_of(&self.one), field_of(&self.other));
+        format!("{JOIN}{one}/{other}")
+    }
+}
+
 impl Library {
     /// Stores a choice about the music of a book.
     ///
@@ -145,18 +220,18 @@ impl Library {
     ) -> Result<(), LibraryError> {
         let mut writer = self.writer().await?;
         let (kind, record) = (Kind::Book, book.as_str());
-        let track = match choice {
+        let tracks = match choice {
             BookChoice::Style(style) => {
                 writer.set(kind, record, STYLE, style).await?;
-                None
+                &[][..]
             }
             BookChoice::Lyrics(lyrics) => {
                 writer.set(kind, record, LYRICS, lyrics).await?;
-                None
+                &[][..]
             }
             BookChoice::Lock(track) => {
                 writer.set(kind, record, LOCK, track).await?;
-                track.as_ref()
+                track.as_slice()
             }
             BookChoice::SceneLock {
                 start,
@@ -170,7 +245,7 @@ impl Library {
                 };
                 let scene = position(start)..position(end);
                 replace(&mut writer, book, SCENE_LOCK, &scene, &lock).await?;
-                track.as_ref()
+                track.as_slice()
             }
             BookChoice::SceneTags {
                 start,
@@ -185,10 +260,64 @@ impl Library {
                 let fields = format!("{SCENE_TAGS}{}/", correction.part().name());
                 let scene = position(start)..position(end);
                 replace(&mut writer, book, &fields, &scene, &tag).await?;
-                None
+                &[][..]
+            }
+            BookChoice::Theme { place, theme } => {
+                let field = format!("{THEME}{}", field_of(place));
+                let value = Theme {
+                    place: *place,
+                    theme: theme.clone(),
+                };
+                writer.renew(kind, record, &field, &value).await?;
+                match theme {
+                    BookTheme::Tracks(tracks) => &tracks[..],
+                    BookTheme::Automatic | BookTheme::Off => &[],
+                }
+            }
+            BookChoice::Join { one, other } => {
+                let join = Join {
+                    one: *one.min(other),
+                    other: *one.max(other),
+                    is_joined: true,
+                };
+                if join.one != join.other {
+                    writer.set(kind, record, &join.field(), &join).await?;
+                }
+                &[]
+            }
+            BookChoice::Separate { place } => {
+                separate(&mut writer, book, place).await?;
+                &[]
             }
         };
-        if let Some(track) = track {
+        for track in tracks {
+            describe(&mut writer, track).await?;
+        }
+        writer.commit().await
+    }
+
+    /// Stores a theme that the app suggested and the person heard, so that it stays. What the person
+    /// says about the character still comes first.
+    ///
+    /// # Errors
+    ///
+    /// The database fails.
+    pub async fn keep_theme(
+        &self,
+        book: &BookId,
+        place: &Locator,
+        tracks: &[TrackId],
+    ) -> Result<(), LibraryError> {
+        let mut writer = self.writer().await?;
+        let field = format!("{KEPT_THEME}{}", field_of(place));
+        let theme = KeptTheme {
+            place: *place,
+            tracks: tracks.to_vec(),
+        };
+        writer
+            .set(Kind::Book, book.as_str(), &field, &theme)
+            .await?;
+        for track in tracks {
             describe(&mut writer, track).await?;
         }
         writer.commit().await
@@ -230,6 +359,24 @@ impl Library {
                         .scene_tags
                         .extend(tag.map(|tag| (tag.place, tag.correction)));
                 }
+                field if field.starts_with(THEME) => {
+                    let theme = read_choice::<Theme>(value);
+                    choices
+                        .themes
+                        .extend(theme.map(|theme| (theme.place, theme.theme)));
+                }
+                field if field.starts_with(KEPT_THEME) => {
+                    let theme = read_choice::<KeptTheme>(value);
+                    choices
+                        .kept_themes
+                        .extend(theme.map(|theme| (theme.place, theme.tracks)));
+                }
+                field if field.starts_with(JOIN) => {
+                    let join = read_choice::<Join>(value).filter(|join| join.is_joined);
+                    choices
+                        .joins
+                        .extend(join.map(|join| (join.one, join.other)));
+                }
                 _ => {}
             }
         }
@@ -247,15 +394,7 @@ async fn replace<T: InScene>(
     choice: &T,
 ) -> Result<(), LibraryError> {
     let (kind, record) = (Kind::Book, book.as_str());
-    let rows = sqlx::query(
-        "SELECT field, value FROM fields WHERE kind = ? AND record = ? AND substr(field, 1, ?) = ?",
-    )
-    .bind(kind.as_str())
-    .bind(record)
-    .bind(i64::try_from(fields.len()).unwrap_or(i64::MAX))
-    .bind(fields)
-    .fetch_all(writer.connection())
-    .await?;
+    let rows = rows_with(writer, book, fields).await?;
     for row in &rows {
         if let Some(old) = read_choice::<T>(row.try_get("value")?)
             && old.has_value()
@@ -266,13 +405,59 @@ async fn replace<T: InScene>(
         }
     }
     if choice.has_value() {
-        let Locator {
-            section, offset, ..
-        } = choice.place();
-        let field = format!("{fields}{section}/{offset}");
+        let field = format!("{fields}{}", field_of(&choice.place()));
         writer.set(kind, record, &field, choice).await?;
     }
     Ok(())
+}
+
+/// The fields of a book whose names start in the same way.
+async fn rows_with(
+    writer: &mut Writer,
+    book: &BookId,
+    fields: &str,
+) -> Result<Vec<SqliteRow>, LibraryError> {
+    let rows = sqlx::query(
+        "SELECT field, value FROM fields WHERE kind = ? AND record = ? AND substr(field, 1, ?) = ?",
+    )
+    .bind(Kind::Book.as_str())
+    .bind(book.as_str())
+    .bind(i64::try_from(fields.len()).unwrap_or(i64::MAX))
+    .bind(fields)
+    .fetch_all(writer.connection())
+    .await?;
+    Ok(rows)
+}
+
+/// Ends every join that leads to a place. A character with joined names is known by the first place
+/// of all of them, which is always an end of a join.
+async fn separate(writer: &mut Writer, book: &BookId, place: &Locator) -> Result<(), LibraryError> {
+    let mut joins = Vec::new();
+    for row in &rows_with(writer, book, JOIN).await? {
+        let join = read_choice::<Join>(row.try_get("value")?);
+        joins.extend(join.filter(|join| join.is_joined));
+    }
+    let mut known = BTreeSet::from([*place]);
+    loop {
+        let is_known = |join: &Join| known.contains(&join.one) || known.contains(&join.other);
+        let (found, rest): (Vec<_>, Vec<_>) = joins.into_iter().partition(is_known);
+        if found.is_empty() {
+            return Ok(());
+        }
+        joins = rest;
+        for mut join in found {
+            known.extend([join.one, join.other]);
+            join.is_joined = false;
+            writer
+                .set(Kind::Book, book.as_str(), &join.field(), &join)
+                .await?;
+        }
+    }
+}
+
+/// How the name of a field says a place.
+fn field_of(place: &Locator) -> String {
+    format!("{}/{}", place.section, place.offset)
 }
 
 /// The order of two places in a book.

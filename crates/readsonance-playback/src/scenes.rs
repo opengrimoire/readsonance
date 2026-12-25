@@ -20,14 +20,16 @@ use crate::summary::Part;
 /// is about two or three for most scenes.
 const LEAST_SHOWN: f32 = 0.3;
 /// More tracks than this do not help a person to choose. They can search.
-const MOST_TRACKS: usize = 50;
+pub(crate) const MOST_TRACKS: usize = 50;
 
 /// The scenes of the open book with their music, at one moment. Reading it takes some time in a
 /// long book, so do it outside the task of the player.
 #[derive(Clone, Debug)]
 pub struct BookScenes {
-    plan: Plan,
-    pool: Arc<Pool>,
+    pub(crate) plan: Plan,
+    pub(crate) pool: Arc<Pool>,
+    /// The places of the names that the person joined.
+    pub(crate) joins: Vec<(Locator, Locator)>,
 }
 
 /// One scene and its music.
@@ -51,6 +53,8 @@ pub struct SceneDetails {
     pub track: Option<TrackNames>,
     /// Why it plays.
     pub reasons: Vec<Reason>,
+    /// The character whose theme it is, when it plays for that reason.
+    pub theme: Option<String>,
 }
 
 /// The tags of a scene, so that a person can correct them.
@@ -83,8 +87,8 @@ pub struct SceneTrack {
 }
 
 impl BookScenes {
-    pub(crate) fn new(plan: Plan, pool: Arc<Pool>) -> Self {
-        Self { plan, pool }
+    pub(crate) fn new(plan: Plan, pool: Arc<Pool>, joins: Vec<(Locator, Locator)>) -> Self {
+        Self { plan, pool, joins }
     }
 
     /// Every scene, without anything that tells the story in advance.
@@ -97,6 +101,10 @@ impl BookScenes {
         let scene = self.plan.scene(place)?;
         let tags = SceneTags::of(&scene);
         let (track, reasons) = scene.track.unzip();
+        let reasons = reasons.unwrap_or_default();
+        let is_theme = matches!(reasons.first(), Some(Reason::Theme(_)));
+        let theme = track.as_ref().filter(|_| is_theme);
+        let theme = theme.and_then(|track| self.plan.theme_name(track));
         Some(SceneDetails {
             start: scene.start,
             end: scene.end,
@@ -105,27 +113,39 @@ impl BookScenes {
             tags,
             lock: scene.lock.map(|track| Kept::of(track, &self.pool)),
             track: track.and_then(|track| Some(self.pool.track(&track)?.into())),
-            reasons: reasons.unwrap_or_default(),
+            theme: theme.map(str::to_owned),
+            reasons,
         })
     }
 
     /// The tracks with all words of a search in their names, the best first. Nothing, when the
     /// scene is ahead or not known.
     pub fn tracks(&self, place: Locator, query: &str) -> Option<Vec<SceneTrack>> {
-        let query = name_key(query);
+        let search = Search::new(query);
         let tracks = self.plan.tracks(place)?.into_iter().filter_map(|planned| {
             let names = TrackNames::from(self.pool.track(planned.track)?);
-            let is_found = query.is_empty() || {
-                let key = names.key();
-                query.split(' ').all(|word| key.contains(word))
-            };
-            is_found.then(|| SceneTrack {
+            search.finds(&names).then(|| SceneTrack {
                 id: planned.track.clone(),
                 names,
                 fits: planned.fits,
             })
         });
         Some(tracks.take(MOST_TRACKS).collect())
+    }
+}
+
+/// The words that a person searches in the names of tracks.
+pub(crate) struct Search(String);
+
+impl Search {
+    pub(crate) fn new(query: &str) -> Self {
+        Self(name_key(query))
+    }
+
+    /// Whether all words are in the names. No words are in every name.
+    pub(crate) fn finds(&self, names: &TrackNames) -> bool {
+        let key = names.key();
+        self.0.split(' ').all(|word| key.contains(word))
     }
 }
 

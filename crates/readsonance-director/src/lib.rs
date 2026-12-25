@@ -17,10 +17,11 @@ mod track;
 pub use choice::Reason;
 pub use config::Config;
 pub use director::{
-    BookPlan, Change, Command, Director, Event, NowPlaying, Plan, PlannedScene, PlannedTrack,
-    PlayId, ScenePlan, Signal, Silence, Sound, Status, Trouble,
+    BookPlan, Change, Command, Director, Event, Met, NowPlaying, Plan, PlannedScene, PlannedTrack,
+    PlayId, ScenePlan, Signal, Silence, Sound, Status, ThemeTrack, Trouble,
 };
 pub use fit::{Aspect, Fit, Level, Weights, fit};
 
-pub use themes::{Theme, Version, character_at};
-pub use track::{Choices, FileId, Place, Source, SourceKind, ThemeChoice, Track};
+pub use readsonance_scenes::Place;
+pub use themes::{Origin, Theme, Version};
+pub use track::{Choices, FileId, Source, SourceKind, ThemeChoice, Track};

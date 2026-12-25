@@ -4,13 +4,14 @@ use std::time::Duration;
 
 use readsonance_book::Locator;
 use readsonance_director::{
-    Change, Choices, Command, Config, Director, Event, PlayId, Signal, Source, SourceKind, Status,
+    Change, Choices, Command, Config, Director, Event, NowPlaying, PlayId, Reason, Signal, Source,
+    SourceKind, Status, ThemeChoice,
 };
-use readsonance_library::{BookChoices, BookId};
+use readsonance_library::{BookChoices, BookId, BookTheme};
 use readsonance_music::catalog::TrackId;
 use readsonance_music::name_key;
 use readsonance_music::vocabulary::Style;
-use readsonance_scenes::CueSheet;
+use readsonance_scenes::{Character, CueSheet, character_at, joined};
 use serde::Serialize;
 
 use crate::pool::{Pool, PoolTrack};
@@ -27,6 +28,8 @@ pub enum Input {
     Resume,
     /// The person wants another track.
     Skip,
+    /// The person wants to hear this track now.
+    Listen(TrackId),
     /// The person chose a volume, from 0 to 1.
     Volume(f32),
     /// The players that the person wants to use.
@@ -50,6 +53,13 @@ pub enum Input {
         sheet: CueSheet,
         /// Whether the whole book is analyzed.
         complete: bool,
+    },
+    /// The characters of a book, the most important first.
+    Characters {
+        /// The book.
+        book: BookId,
+        /// The characters, without the joins of the person.
+        characters: Vec<Character>,
     },
     /// The part of a book on the screen.
     Shown {
@@ -114,6 +124,8 @@ pub struct View {
     pub status: Status,
     /// The names of the track that plays or that the person paused.
     pub track: Option<TrackNames>,
+    /// The character whose theme it is, when it plays for that reason.
+    pub theme: Option<String>,
     /// The volume, from 0 to 1.
     pub volume: f32,
     /// The players that are there.
@@ -204,6 +216,17 @@ impl TrackNames {
     }
 }
 
+/// A theme that the app suggested and the person heard.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeardTheme {
+    /// The book.
+    pub book: BookId,
+    /// The first place that names the character.
+    pub place: Locator,
+    /// The tracks.
+    pub tracks: Vec<TrackId>,
+}
+
 /// Joins the reading, the director and the players. It has no clock and does no work of its own, so
 /// a test can run hours of reading in a moment.
 #[derive(Debug)]
@@ -212,6 +235,10 @@ pub struct Conductor {
     pool: Arc<Pool>,
     book: Option<BookId>,
     choices: BookChoices,
+    /// The characters of the book, without the joins of the person.
+    characters: Vec<Character>,
+    /// How many of the themes that the person heard in this book were given to store.
+    stored_themes: usize,
     /// Grows with each change that another plan can come from.
     revision: u64,
     volume: f32,
@@ -238,6 +265,8 @@ impl Conductor {
             pool: Arc::default(),
             book: None,
             choices: BookChoices::default(),
+            characters: Vec::new(),
+            stored_themes: 0,
             revision: 0,
             volume,
             available: BTreeSet::new(),
@@ -255,6 +284,7 @@ impl Conductor {
             Input::Opened { .. }
                 | Input::Closed
                 | Input::Cues { .. }
+                | Input::Characters { .. }
                 | Input::Choices { .. }
                 | Input::Pool(_)
                 | Input::Available(..)
@@ -274,6 +304,10 @@ impl Conductor {
                 Event::Resume
             }
             Input::Skip => Event::Skip,
+            Input::Listen(track) => {
+                orders.extend(self.check_players());
+                Event::Listen(self.known(&track))
+            }
             Input::Volume(volume) => {
                 self.volume = if volume.is_finite() {
                     volume.clamp(0.0, 1.0)
@@ -317,6 +351,8 @@ impl Conductor {
             } => {
                 self.book = Some(book);
                 self.choices = choices;
+                self.characters.clear();
+                self.stored_themes = 0;
                 // The book first, because the choices are about its places.
                 let commands = self.director.handle(now, Event::Opened(sections));
                 orders.extend(self.route(commands));
@@ -325,10 +361,15 @@ impl Conductor {
             Input::Closed => {
                 self.book = None;
                 self.choices = BookChoices::default();
+                self.characters.clear();
+                self.stored_themes = 0;
                 Event::Closed
             }
             // A message about the book before this one can be late.
-            Input::Cues { book, .. } | Input::Shown { book, .. } | Input::Choices { book, .. }
+            Input::Cues { book, .. }
+            | Input::Characters { book, .. }
+            | Input::Shown { book, .. }
+            | Input::Choices { book, .. }
                 if self.book.as_ref() != Some(&book) =>
             {
                 return orders;
@@ -337,8 +378,19 @@ impl Conductor {
                 sheet, complete, ..
             } => Event::Cues { sheet, complete },
             Input::Shown { start, end, .. } => Event::Shown { start, end },
+            Input::Characters { characters, .. } => {
+                self.characters = characters;
+                self.cast()
+            }
             Input::Choices { choices, .. } => {
+                let has_new_joins = self.choices.joins != choices.joins;
                 self.choices = choices;
+                if has_new_joins {
+                    // The characters first, because the themes are about them.
+                    let cast = self.cast();
+                    let commands = self.director.handle(now, cast);
+                    orders.extend(self.route(commands));
+                }
                 Event::Choices(self.all_choices())
             }
             Input::Pool(pool) => {
@@ -385,6 +437,7 @@ impl Conductor {
         View {
             status: self.director.status(),
             track: self.names.as_ref().map(|(_, names)| names.clone()),
+            theme: self.theme_name(now),
             volume: self.volume,
             available: self.available.clone(),
             wanted: self.wanted.clone(),
@@ -394,8 +447,58 @@ impl Conductor {
 
     /// The scenes of the open book and their music.
     pub fn scenes(&self, now: Duration) -> Option<(&BookId, BookScenes)> {
-        let scenes = BookScenes::new(self.director.plan(now), Arc::clone(&self.pool));
+        let scenes = BookScenes::new(
+            self.director.plan(now),
+            Arc::clone(&self.pool),
+            self.choices.joins.clone(),
+        );
         Some((self.book.as_ref()?, scenes))
+    }
+
+    /// The themes of the open book that the person heard for the first time since the last call, so
+    /// that they can be stored. Each one comes with the first place of its character.
+    pub fn new_themes(&mut self) -> Vec<HeardTheme> {
+        let kept = self.director.kept_themes();
+        let characters = self.director.characters();
+        let new = kept.iter().skip(self.stored_themes);
+        let themes = new.filter_map(|(place, tracks)| {
+            Some(HeardTheme {
+                book: self.book.clone()?,
+                place: characters[character_at(characters, *place)?].place,
+                tracks: tracks.clone(),
+            })
+        });
+        let themes = themes.collect();
+        self.stored_themes = kept.len();
+        themes
+    }
+
+    /// The characters of the book, with the joins of the person.
+    fn cast(&self) -> Event {
+        let place = |place: &Locator| (place.section, place.offset);
+        let joins = self.choices.joins.iter();
+        let joins: Vec<_> = joins
+            .map(|(one, other)| (place(one), place(other)))
+            .collect();
+        Event::Characters(joined(self.characters.clone(), &joins))
+    }
+
+    fn theme_name(&self, now: Duration) -> Option<String> {
+        let (Status::Playing(playing) | Status::Planned(playing) | Status::Paused(playing)) =
+            self.director.status()
+        else {
+            return None;
+        };
+        let NowPlaying { track, reasons, .. } = playing;
+        let is_theme = matches!(reasons.first(), Some(Reason::Theme(_)));
+        let name = self.director.theme_name(&track, now).filter(|_| is_theme)?;
+        Some(name.to_owned())
+    }
+
+    /// The ID that a track has in the pool.
+    fn known(&self, id: &TrackId) -> TrackId {
+        let track = self.pool.track(id);
+        track.map_or_else(|| id.clone(), |track| track.track.id.clone())
     }
 
     fn book_music(&self, id: BookId, now: Duration) -> BookMusic {
@@ -432,10 +535,12 @@ impl Conductor {
 
     /// The choices of the person, with the ID that each track has in the pool.
     fn all_choices(&self) -> Choices {
-        let known = |id: &TrackId| {
-            self.pool
-                .track(id)
-                .map_or_else(|| id.clone(), |track| track.track.id.clone())
+        let known = |id: &TrackId| self.known(id);
+        let place = |place: &Locator| (place.section, place.offset);
+        let theme = |theme: &BookTheme| match theme {
+            BookTheme::Automatic => ThemeChoice::Automatic,
+            BookTheme::Off => ThemeChoice::Off,
+            BookTheme::Tracks(tracks) => ThemeChoice::Tracks(tracks.iter().map(known).collect()),
         };
         Choices {
             blocked: self.pool.blocked().clone(),
@@ -446,7 +551,18 @@ impl Conductor {
                 .iter()
                 .map(|(place, id)| (*place, known(id)))
                 .collect(),
-            themes: Vec::new(),
+            themes: self
+                .choices
+                .themes
+                .iter()
+                .map(|(character, choice)| (place(character), theme(choice)))
+                .collect(),
+            kept_themes: self
+                .choices
+                .kept_themes
+                .iter()
+                .map(|(character, tracks)| (place(character), tracks.iter().map(known).collect()))
+                .collect(),
             scene_tags: self.choices.scene_tags.clone(),
             style: self.choices.style,
             lyrics: self.choices.lyrics,

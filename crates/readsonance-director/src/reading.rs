@@ -5,7 +5,7 @@ use std::time::Duration;
 use readsonance_book::Locator;
 
 use crate::Config;
-use crate::track::Place;
+use readsonance_scenes::Place;
 
 /// A move this short says nothing about the speed.
 const LEAST_MEASURE: u64 = 300;

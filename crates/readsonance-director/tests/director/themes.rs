@@ -1,6 +1,6 @@
 //! The themes of the characters.
 
-use readsonance_director::{Place, Reason, ThemeChoice, Version};
+use readsonance_director::{Origin, Place, Reason, ThemeChoice, Version};
 use readsonance_scenes::{Character, Mention, Role, Spelling};
 
 use super::*;
@@ -28,6 +28,7 @@ fn cast(story: &Story) -> Vec<Character> {
             None => {
                 let mentions: Vec<_> = mentions.collect();
                 found.push(Character {
+                    place: super::place(mentions[0].offset),
                     spellings: vec![Spelling {
                         text: (*name).to_owned(),
                         count: 6,
@@ -123,7 +124,7 @@ fn a_theme_is_one_soundtrack_with_a_track_for_each_side() {
     tracks.extend(soundtrack("sea", 6, &[GRIEF, TRAVEL, BATTLE, REST]));
     let test = read_story(&story, tracks);
     assert_eq!(theme(&test, "Ana"), Some(ids(&["sea1", "sea3", "sea4"])));
-    assert!(test.director.themes()[0].is_suggested);
+    assert_eq!(test.director.themes()[0].origin, Origin::Suggested);
 }
 
 #[test]
@@ -192,7 +193,7 @@ fn the_person_can_choose_a_theme_or_turn_it_off() {
         ..Choices::default()
     }));
     assert_eq!(theme(&test, "Ana"), Some(ids(&["quiet1"])));
-    assert!(!test.director.themes()[0].is_suggested);
+    assert_eq!(test.director.themes()[0].origin, Origin::Chosen);
     assert_eq!(theme(&test, "Luis"), None);
 
     test.does(Event::Choices(Choices::default()));
@@ -324,14 +325,148 @@ fn a_theme_that_was_heard_stays_when_the_library_grows() {
         hear(&mut test, page * PAGE, 200);
     }
     test.signal(Signal::Sounding);
-    let kept = [(
-        named_in(0),
-        ThemeChoice::Tracks(test.director.themes()[0].tracks.clone()),
-    )];
+    let kept = [(named_in(0), test.director.themes()[0].tracks.clone())];
     assert_eq!(test.director.kept_themes(), kept);
     test.does(Event::Tracks(all));
     assert_eq!(theme(&test, "Ana"), Some(ids(&["sea1", "sea2", "sea3"])));
 
     test.does(Event::Closed);
     assert!(test.director.kept_themes().is_empty());
+}
+
+#[test]
+fn a_theme_that_was_heard_in_another_session_comes_back() {
+    let story = [("Ana", REST), ("Ana", REST), ("", REST)];
+    let sea = soundtrack("sea", 5, &[WALK; 3]);
+    let sky = soundtrack("sky", 6, &[REST; 4]);
+    let mut test = read_story(&story, [library(), sea, sky].concat());
+    assert_eq!(theme(&test, "Ana").unwrap()[0], id("sky1"));
+
+    let heard = vec![(named_in(0), ids(&["sea1", "sea2", "sea3"]))];
+    let with = |themes| {
+        Event::Choices(Choices {
+            themes,
+            kept_themes: heard.clone(),
+            ..Choices::default()
+        })
+    };
+    test.does(with(vec![]));
+    assert_eq!(theme(&test, "Ana").unwrap()[0], id("sea1"));
+    assert_eq!(test.director.themes()[0].origin, Origin::Heard);
+
+    // What the person says comes first, and the newest is the only one that counts.
+    let off = (named_in(1), ThemeChoice::Off);
+    test.does(with(vec![off.clone()]));
+    assert_eq!(theme(&test, "Ana"), None);
+    test.does(with(vec![(named_in(0), ThemeChoice::Automatic), off]));
+    assert_eq!(theme(&test, "Ana").unwrap()[0], id("sea1"));
+}
+
+#[test]
+fn a_track_goes_to_the_character_who_got_it_last() {
+    let story = [("Ana", REST), ("Luis", REST)];
+    let mut test = read_story(&story, library());
+    test.does(Event::Choices(Choices {
+        themes: vec![
+            (named_in(1), ThemeChoice::Tracks(ids(&["quiet1", "quiet2"]))),
+            (named_in(0), ThemeChoice::Tracks(ids(&["quiet2", "quiet3"]))),
+        ],
+        ..Choices::default()
+    }));
+    assert_eq!(theme(&test, "Luis"), Some(ids(&["quiet1", "quiet2"])));
+    assert_eq!(theme(&test, "Ana"), Some(ids(&["quiet3"])));
+}
+
+#[test]
+fn a_track_that_the_person_asks_for_plays_until_the_scene_changes() {
+    let story = [("", REST), ("", REST), ("", BATTLE)];
+    let mut test = read_story(&story, library());
+    test.does(Event::Listen(id("fight1")));
+    assert_eq!(test.playing().track, id("fight1"));
+    assert_eq!(test.playing().reasons, [Reason::Listen]);
+    test.signal(Signal::Sounding).show(PAGE).wait(100);
+    assert_eq!(test.playing().track, id("fight1"));
+    // It does not fit the next scene either, so its time is over.
+    test.show(SCENE).wait(40);
+    assert_ne!(test.playing().track, id("fight1"));
+}
+
+#[test]
+fn a_newer_choice_for_the_scene_ends_what_the_person_listens_to() {
+    let mut test = read_story(&[("", REST), ("", REST)], library());
+    let lock = |track| Choices {
+        scene_locks: vec![(super::place(10), id(track))],
+        ..Choices::default()
+    };
+    test.does(Event::Choices(lock("quiet1")));
+    test.does(Event::Listen(id("fight1")));
+    test.does(Event::Choices(Choices {
+        lyrics: true,
+        ..lock("quiet1")
+    }));
+    assert_eq!(test.playing().track, id("fight1"));
+    test.does(Event::Choices(lock("quiet2")));
+    assert_eq!(test.playing().track, id("quiet2"));
+}
+
+#[test]
+fn listening_turns_the_music_on_when_the_track_can_play() {
+    let mut test = read_story(&[("", REST), ("", REST)], library());
+    test.does(Event::Music(false));
+    test.does(Event::Listen(id("unknown")));
+    assert_eq!(test.director.status(), Status::Off);
+    test.does(Event::Choices(Choices {
+        blocked: [id("quiet1")].into(),
+        ..Choices::default()
+    }));
+    test.does(Event::Listen(id("quiet1")));
+    assert_eq!(test.director.status(), Status::Off);
+    test.does(Event::Listen(id("quiet2")));
+    assert_eq!(test.playing().track, id("quiet2"));
+}
+
+#[test]
+fn the_list_has_only_the_characters_and_the_names_that_the_reader_knows() {
+    let story = [("Luis", REST), ("Ana", REST), ("Ana", REST), ("Eva", REST)];
+    let sea = soundtrack("sea", 5, &[REST; 4]);
+    let mut test = read_story(&story, [library(), sea].concat());
+    let mut characters = cast(&story);
+    characters[1].spellings.push(Spelling {
+        text: "the queen".to_owned(),
+        count: 1,
+        first: Mention {
+            section: 0,
+            offset: 3 * SCENE,
+            role: Role::Named,
+        },
+    });
+    test.does(Event::Characters(characters));
+    let names = |test: &Test| -> Vec<Vec<String>> {
+        let plan = test.director.plan(test.now);
+        let met = plan.met().into_iter();
+        met.map(|met| met.names.into_iter().map(str::to_owned).collect())
+            .collect()
+    };
+    test.show(PAGE).wait(10).signal(Signal::Sounding);
+    assert_eq!(names(&test), [["Luis"]]);
+    // A jump counts after a while.
+    test.show(3 * SCENE - PAGE).wait(40);
+    assert_eq!(names(&test), [["Ana"], ["Luis"]]);
+
+    let plan = test.director.plan(test.now);
+    let met = plan.met();
+    assert_eq!(met[0].origin, Some(Origin::Suggested));
+    assert_eq!(met[0].tracks[0].version, Some(Version::Calm));
+    assert!(met[0].tracks[0].can_play);
+    assert_eq!((met[1].origin, met[1].is_off), (None, false));
+
+    // The tracks of the theme are the first ones, and nobody can ask about who comes later.
+    let tracks = plan.theme_tracks(named_in(1)).unwrap();
+    let first: Vec<_> = tracks[..4]
+        .iter()
+        .map(|track| track.track.clone())
+        .collect();
+    assert_eq!(Some(first), theme(&test, "Ana"));
+    assert_eq!(tracks.len(), 40);
+    assert_eq!(plan.theme_tracks(named_in(3)), None);
 }

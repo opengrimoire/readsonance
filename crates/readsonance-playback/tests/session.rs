@@ -20,6 +20,7 @@ use readsonance_library::{BookChoices, BookId, Library, SystemTime};
 use readsonance_music::catalog::{CatalogTrack, TrackId, read_catalog};
 use readsonance_music::vocabulary::Style;
 use readsonance_playback::{Device, Input, Lost, Order, Output, OutputError, Session, Tap, View};
+use readsonance_scenes::{Character, CueSheet, Mention, Role, Scene, Spelling};
 use tokio::sync::mpsc::unbounded_channel;
 use tokio::time::{sleep, timeout};
 
@@ -277,4 +278,106 @@ async fn only_the_scenes_of_the_open_book_are_told() {
     assert!(session.scenes(&id("b")).await.is_none());
     session.send(Input::Closed);
     assert!(session.scenes(&id("a")).await.is_none());
+}
+
+#[tokio::test]
+async fn a_theme_that_was_heard_is_stored_with_the_book() {
+    let home = Home::new("theme").await;
+    let tags = r#"{"mood":0.7,"energy":0.1,"tension":0.05,"functions":{"rest":1}}"#;
+    let catalog: Vec<_> = (0..30)
+        .map(|number| {
+            let id = format!("{number:012}");
+            let video = &id[1..];
+            // Four of them are one soundtrack.
+            let work = if number < 4 { 0 } else { number };
+            let line = format!(
+                r#"{{"id":"{id}","title":"{id}","artist":"Somebody","work":"{work}","links":[{{"youtube":"{video}"}}],"claims":{{"assistant":{{"tags":{tags},"vocals":"none"}}}}}}"#
+            );
+            (Style::Game, read_catalog(&line).unwrap().remove(0))
+        })
+        .collect();
+    let (session, task) = Session::start(home.library.clone(), catalog, QuietOutput, |_| {})
+        .await
+        .unwrap();
+    tokio::spawn(task);
+    let book: BookId = "a".repeat(64).try_into().unwrap();
+    session.send(Input::Available(SourceKind::Youtube, true));
+    session.send(Input::Opened {
+        book: book.clone(),
+        sections: vec![20_000],
+        choices: BookChoices::default(),
+    });
+    let scene = |start| Scene {
+        start: place(start),
+        end: place(start + 10_000),
+        words: 1800,
+        tags: serde_json::from_str(tags).unwrap(),
+        peak: None,
+    };
+    session.send(Input::Cues {
+        book: book.clone(),
+        sheet: CueSheet {
+            method: 1,
+            scenes: vec![scene(0), scene(10_000)],
+        },
+        complete: true,
+    });
+    let mentions: Vec<_> = [0, 200, 300, 10_100, 10_200, 10_300]
+        .map(|offset| Mention {
+            section: 0,
+            offset,
+            role: Role::Speaks,
+        })
+        .into();
+    session.send(Input::Characters {
+        book: book.clone(),
+        characters: vec![Character {
+            spellings: vec![Spelling {
+                text: "Haydée".to_owned(),
+                count: 6,
+                first: mentions[0],
+            }],
+            place: place(0),
+            mentions,
+        }],
+    });
+    session.send(Input::Shown {
+        book: book.clone(),
+        start: place(400),
+        end: place(1400),
+    });
+    let theme = timeout(DEADLINE, async {
+        loop {
+            let met = session.scenes(&book).await.unwrap().characters();
+            if let Some(character) = met.first().filter(|met| !met.tracks.is_empty()) {
+                return character.tracks.clone();
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+    });
+    let theme: Vec<_> = theme
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|track| track.id)
+        .collect();
+
+    session.send(Input::Listen(theme[0].clone()));
+    let view = until(&session, |view| matches!(view.status, Status::Playing(_))).await;
+    let Status::Playing(playing) = view.status else {
+        panic!("it plays");
+    };
+    session.send(Input::Heard(playing.play, Signal::Sounding));
+    let stored = timeout(DEADLINE, async {
+        loop {
+            let choices = home.library.book_choices(&book).await.unwrap();
+            if !choices.kept_themes.is_empty() {
+                return choices;
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+    });
+    let stored = stored.await.unwrap();
+    assert_eq!(stored.kept_themes, [(place(0), theme)]);
+    assert!(stored.themes.is_empty());
 }

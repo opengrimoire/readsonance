@@ -4,12 +4,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use readsonance_music::catalog::TrackId;
-use readsonance_scenes::Character;
+use readsonance_scenes::{Character, Place};
 
 use super::{Director, Play, State};
 use crate::choice::Reason;
-use crate::themes::{Theme, Themes, Version};
-use crate::track::{Place, ThemeChoice, Track};
+use crate::themes::{Origin, Theme, Themes, Version};
+use crate::track::Track;
 
 /// What the director knows about the characters.
 #[derive(Clone, Debug, Default)]
@@ -17,7 +17,7 @@ pub(super) struct Cast {
     pub themes: Arc<Themes>,
     /// The suggested themes that somebody heard in this book. They do not change any more, also
     /// when the analysis finds more scenes.
-    kept: Vec<(Place, ThemeChoice)>,
+    kept: Vec<(Place, Vec<TrackId>)>,
     /// The character whom the reader is with.
     visit: Option<Visit>,
     /// How long music sounded, without the track of this moment.
@@ -45,19 +45,21 @@ impl Cast {
 
     /// Keeps a suggested theme when the person hears it, because they start to know it.
     pub fn keep(&mut self, play: &Play, characters: &[Character]) {
-        if !matches!(play.reasons.first(), Some(Reason::Theme(_))) {
+        if !matches!(
+            play.reasons.first(),
+            Some(Reason::Theme(_) | Reason::Listen)
+        ) {
             return;
         }
         let owner = self.themes.owner(&play.track);
         let Some(theme) = owner.and_then(|character| self.themes.of(character)) else {
             return;
         };
-        if theme.is_suggested
+        if theme.origin == Origin::Suggested
             && let Some(place) = first_place(characters, theme.character)
             && self.kept.iter().all(|(kept, _)| *kept != place)
         {
-            let tracks = ThemeChoice::Tracks(theme.tracks.clone());
-            self.kept.push((place, tracks));
+            self.kept.push((place, theme.tracks.clone()));
         }
     }
 }
@@ -86,7 +88,7 @@ impl Director {
 
     /// The suggested themes that somebody heard since the book opened, so that the caller can give
     /// them back the next time.
-    pub fn kept_themes(&self) -> &[(Place, ThemeChoice)] {
+    pub fn kept_themes(&self) -> &[(Place, Vec<TrackId>)] {
         &self.cast.kept
     }
 
@@ -120,8 +122,14 @@ impl Director {
             .values()
             .filter(|track| situation.is_allowed(track) && has_player(track))
             .collect();
-        let choices = self.choices.themes.iter().chain(&self.cast.kept);
-        self.cast.themes = Arc::new(Themes::new(&self.cues, &tracks, choices, &self.config));
+        let heard = self.choices.kept_themes.iter().chain(&self.cast.kept);
+        self.cast.themes = Arc::new(Themes::new(
+            &self.cues,
+            &tracks,
+            &self.choices.themes,
+            heard,
+            &self.config,
+        ));
     }
 
     /// Follows the reader from one character to another.
