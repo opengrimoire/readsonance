@@ -35,6 +35,8 @@ pub enum Status {
     Silent,
     /// The extension that answered has another version.
     Outdated,
+    /// The page does not look as the extension expects, so the session ended.
+    Strange,
     /// The app controls a tab.
     Connected,
 }
@@ -244,7 +246,11 @@ impl Session {
                         self.enter(State::Idle);
                     }
                 }
-                ToApp::Hello { .. } | ToApp::Strange => self.enter(State::Idle),
+                ToApp::Hello { .. } => self.enter(State::Idle),
+                ToApp::Strange => {
+                    self.enter(State::Idle);
+                    self.status.send_replace(Status::Strange);
+                }
             },
             Event::Closed { number } if self.is_now(number) => self.enter(State::Idle),
             Event::Message { .. } | Event::Closed { .. } => {}

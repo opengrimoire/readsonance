@@ -13,7 +13,7 @@
     "format": "cargo fmt --all && prettier --write . && pnpm run lab:py ruff format .",
     "check:format": "cargo fmt --all --check && prettier --check . && pnpm run lab:py ruff format --check .",
     "check:lint": "eslint . && cargo clippy --workspace --all-targets --locked -- -D warnings && pnpm run lab:py ruff check .",
-    "check:types": "tsc -p tsconfig.json && pnpm --filter @readsonance/client run check && pnpm run lab:py mypy .",
+    "check:types": "tsc -p tsconfig.json && pnpm --filter @readsonance/extension run check && pnpm --filter @readsonance/client run check && pnpm run lab:py mypy .",
     "check:commits": "node scripts/check-commits.ts",
     "check:licenses": "node scripts/check-npm-licenses.ts && cargo deny --all-features check bans licenses sources",
     "check:audit": "pnpm audit --audit-level low && cargo deny --all-features check advisories && pnpm run lab:py:audit",
@@ -24,11 +24,13 @@
     "shots": "pnpm --filter @readsonance/client run shots",
     "shots:app": "node scripts/shots-app.ts",
     "build:web": "pnpm --filter @readsonance/client run build",
+    "build:extension": "pnpm --filter @readsonance/extension run build",
     "test:web": "vitest run",
     "test:reader": "pnpm --filter @readsonance/client run test:reader",
     "test:rust": "cargo test --workspace --locked",
+    "test:extension": "pnpm --filter @readsonance/extension run test:browser",
     "test:py": "pnpm run lab:py pytest -q",
-    "test": "pnpm run test:web && pnpm run test:reader && pnpm run test:rust && pnpm run test:py",
+    "test": "pnpm run test:web && pnpm run test:reader && pnpm run test:extension && pnpm run test:rust && pnpm run test:py",
     "validate": "pnpm run check:format && pnpm run build:web && pnpm run check:lint && pnpm run check:types && pnpm run check:commits && pnpm run check:licenses && pnpm run check:audit && pnpm run test"
   },
   "devDependencies": {

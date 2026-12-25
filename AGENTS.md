@@ -112,9 +112,10 @@ The YouTube rules come from its [terms of service](https://www.youtube.com/stati
 | `pnpm run setup:hooks` | Turns on the check of commit messages. Run it once per checkout. |
 | `pnpm run format` | Formats Rust, TypeScript and Python. |
 | `pnpm run validate` | Runs every check: format, lint, types, commit messages, licenses, audits and tests. Run it before each push. |
-| `pnpm run test:rust`, `test:web`, `test:reader`, `test:py` | Runs one group of tests. `test:reader` opens the sample books in Chromium. |
+| `pnpm run test:rust`, `test:web`, `test:reader`, `test:extension`, `test:py` | Runs one group of tests. `test:reader` opens the sample books in Chromium. `test:extension` tries the extension in Chromium against a false page. |
 | `pnpm run shots`, `shots:app [BOOK]` | Saves pictures in `apps/client/dist-shots`: each screen with sample books, or the real app on a virtual display. `shots:app` needs a debug build, `xvfb` and `ffmpeg`. |
 | `pnpm run build:web` | Builds the interface. The Rust code of the app needs it before it compiles. |
+| `pnpm run build:extension` | Builds the browser extension in `extensions/chromium/dist`. |
 | `pnpm run fetch:runtime` | Gets the official ONNX Runtime, which runs the models, and checks its hash. Run it once per checkout. |
 | `pnpm run build:app` | Builds the packages of the app for this system. It needs the runtime. |
 | `pnpm --filter @readsonance/client tauri dev` | Runs the app. |
