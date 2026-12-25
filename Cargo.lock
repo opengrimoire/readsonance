@@ -3390,8 +3390,10 @@ name = "readsonance-analysis"
 version = "0.1.0"
 dependencies = [
  "readsonance-book",
+ "readsonance-director",
  "readsonance-library",
  "readsonance-models",
+ "readsonance-music",
  "readsonance-scenes",
  "reqwest",
  "rustls",

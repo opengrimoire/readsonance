@@ -41,12 +41,14 @@ export const es: Catalog = {
   "music.retry": "Reintentar",
   "music.downloading": "Descargando el modelo, {done} de {total}",
   "music.reading": "Entendiendo el libro, {percent} %",
+  "music.waiting":
+    "Las próximas páginas están listas. El resto del libro viene después de parte de tu música, {percent} %",
   "music.stopped": "El análisis de este libro está detenido.",
   "music.complete": "Todo el libro está listo.",
   "music.failed.download": "No se pudo descargar el modelo. Revisa la conexión.",
   "music.failed.disk": "La app no puede guardar el modelo. Revisa el espacio libre.",
   "music.failed.model": "El modelo no funciona en este dispositivo.",
-  "music.failed.book": "Este libro no se puede analizar.",
+  "music.failed.content": "Este libro no se puede analizar.",
 
   "style.theme": "Tema",
   "style.theme.light": "Claro",

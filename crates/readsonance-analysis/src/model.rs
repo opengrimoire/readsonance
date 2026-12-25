@@ -1,14 +1,14 @@
+use std::fmt;
 use std::future::Future;
 use std::path::PathBuf;
 
-use readsonance_models::files::{ModelFile, TEXT_MODEL, TEXT_TOKENIZER};
-use readsonance_models::{ModelError, TextEncoder, load_runtime};
+use readsonance_models::files::{AUDIO_MODEL, ModelFile, TEXT_MODEL, TEXT_TOKENIZER};
+use readsonance_models::{AudioEncoder, ModelError, TextEncoder, load_runtime};
 use readsonance_scenes::{Impression, Passage, impression};
 
 use crate::AnalysisError;
 use crate::download::{bytes_on_disk, download, secure_client};
 
-const FILES: [ModelFile; 2] = [TEXT_TOKENIZER, TEXT_MODEL];
 /// More threads than this do not make one passage much faster.
 const MOST_THREADS: usize = 4;
 
@@ -22,10 +22,20 @@ pub trait PassageReader {
     fn read(&mut self, passage: &Passage) -> Result<Impression, ModelError>;
 }
 
-/// The model for text: how to get it and how to open it. The tests use a fake one.
-pub trait TextModel: Send + 'static {
+/// Hears parts of a track, one by one.
+pub trait SoundListener {
+    /// The vector of a window of mono sound.
+    ///
+    /// # Errors
+    ///
+    /// The model fails.
+    fn hear(&mut self, window: &[f32]) -> Result<Vec<f32>, ModelError>;
+}
+
+/// A model: how to get it and how to open it. The tests use a fake one.
+pub trait Model: Send + 'static {
     /// The open model.
-    type Reader: PassageReader;
+    type Open;
 
     /// Whether all files are on the device.
     fn is_installed(&self) -> bool;
@@ -41,7 +51,7 @@ pub trait TextModel: Send + 'static {
     /// # Errors
     ///
     /// A file is damaged, or the runtime refuses it.
-    fn open(&self) -> Result<Self::Reader, ModelError>;
+    fn open(&self) -> Result<Self::Open, ModelError>;
 
     /// Deletes the files, because they are damaged.
     ///
@@ -51,13 +61,56 @@ pub trait TextModel: Send + 'static {
     fn remove(&self) -> Result<(), AnalysisError>;
 }
 
-/// The real model, in a folder of this device.
-#[derive(Clone, Debug)]
-pub struct InstalledModel {
-    /// The ONNX Runtime library.
-    pub runtime: PathBuf,
-    /// Where the models are.
-    pub folder: PathBuf,
+/// A real model, in a folder of this device.
+pub struct InstalledModel<Open> {
+    runtime: PathBuf,
+    folder: PathBuf,
+    files: &'static [ModelFile],
+    /// Opens the verified files, in the order of `files`.
+    load: fn(&[PathBuf]) -> Result<Open, ModelError>,
+}
+
+impl InstalledModel<TextEncoder> {
+    /// The model that reads books. `runtime` is the ONNX Runtime library, and `folder` is where
+    /// the models are.
+    pub fn text(runtime: PathBuf, folder: PathBuf) -> Self {
+        Self {
+            runtime,
+            folder,
+            files: &[TEXT_TOKENIZER, TEXT_MODEL],
+            load: |files| match files {
+                [tokenizer, model] => TextEncoder::open(model, tokenizer, threads()),
+                _ => Err(ModelError::Output),
+            },
+        }
+    }
+}
+
+impl InstalledModel<AudioEncoder> {
+    /// The model that hears music. `runtime` is the ONNX Runtime library, and `folder` is where
+    /// the models are.
+    pub fn audio(runtime: PathBuf, folder: PathBuf) -> Self {
+        Self {
+            runtime,
+            folder,
+            files: &[AUDIO_MODEL],
+            load: |files| match files {
+                [model] => AudioEncoder::open(model, threads()),
+                _ => Err(ModelError::Output),
+            },
+        }
+    }
+}
+
+impl<Open> fmt::Debug for InstalledModel<Open> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("InstalledModel")
+            .field("runtime", &self.runtime)
+            .field("folder", &self.folder)
+            .field("files", &self.files)
+            .finish_non_exhaustive()
+    }
 }
 
 impl PassageReader for TextEncoder {
@@ -66,24 +119,31 @@ impl PassageReader for TextEncoder {
     }
 }
 
-impl TextModel for InstalledModel {
-    type Reader = TextEncoder;
+impl SoundListener for AudioEncoder {
+    fn hear(&mut self, window: &[f32]) -> Result<Vec<f32>, ModelError> {
+        self.encode(window)
+    }
+}
+
+impl<Open: 'static> Model for InstalledModel<Open> {
+    type Open = Open;
 
     fn is_installed(&self) -> bool {
-        FILES.iter().all(|file| {
+        self.files.iter().all(|file| {
             std::fs::metadata(file.in_folder(&self.folder))
                 .is_ok_and(|metadata| metadata.len() == file.bytes)
         })
     }
 
     fn bytes(&self) -> u64 {
-        FILES.iter().map(|file| file.bytes).sum()
+        self.files.iter().map(|file| file.bytes).sum()
     }
 
     async fn download(&self, progress: impl Fn(u64)) -> Result<(), AnalysisError> {
         let client = secure_client()?;
-        for (index, file) in FILES.iter().enumerate() {
-            let others: u64 = FILES
+        for (index, file) in self.files.iter().enumerate() {
+            let others: u64 = self
+                .files
                 .iter()
                 .enumerate()
                 .filter(|(other, _)| *other != index)
@@ -96,14 +156,18 @@ impl TextModel for InstalledModel {
         Ok(())
     }
 
-    fn open(&self) -> Result<TextEncoder, ModelError> {
+    fn open(&self) -> Result<Open, ModelError> {
         load_runtime(&self.runtime)?;
-        let [tokenizer, model] = [TEXT_TOKENIZER, TEXT_MODEL].map(|file| file.verify(&self.folder));
-        TextEncoder::open(&model?, &tokenizer?, threads())
+        let files: Result<Vec<PathBuf>, ModelError> = self
+            .files
+            .iter()
+            .map(|file| file.verify(&self.folder))
+            .collect();
+        (self.load)(&files?)
     }
 
     fn remove(&self) -> Result<(), AnalysisError> {
-        for file in FILES {
+        for file in self.files {
             let path = file.in_folder(&self.folder);
             match std::fs::remove_file(&path) {
                 Err(source) if source.kind() != std::io::ErrorKind::NotFound => {

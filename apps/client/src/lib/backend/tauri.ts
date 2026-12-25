@@ -10,6 +10,7 @@ import type {
   Found,
   OpenedBook,
   SettingName,
+  Subject,
   Unsubscribe,
 } from "./types.ts";
 import { BackendError, ERROR_CODES } from "./types.ts";
@@ -67,12 +68,12 @@ export const tauriBackend: Backend = {
   search: (id, query) => call<Found[]>("search_book", { id, query }),
   openLink: (address) => call<undefined>("open_link", { address }),
 
-  analysisStatus: () => call<AnalysisStatus>("analysis_status"),
-  resumeAnalysis: () => call<undefined>("resume_analysis"),
-  stopAnalysis: () => call<undefined>("stop_analysis"),
-  onAnalysisChanged: (listener): Promise<Unsubscribe> =>
-    listen<AnalysisStatus>("analysis-changed", (event) => {
-      listener(event.payload);
+  analysisStatus: (subject) => call<AnalysisStatus>("analysis_status", { subject }),
+  resumeAnalysis: (subject) => call<undefined>("resume_analysis", { subject }),
+  stopAnalysis: (subject) => call<undefined>("stop_analysis", { subject }),
+  onAnalysisChanged: (subject, listener): Promise<Unsubscribe> =>
+    listen<{ subject: Subject; status: AnalysisStatus }>("analysis-changed", ({ payload }) => {
+      if (payload.subject === subject) listener(payload.status);
     }),
 
   readSetting: (name: SettingName) => call<unknown>("read_setting", { name }),

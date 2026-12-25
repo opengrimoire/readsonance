@@ -1,16 +1,17 @@
-//! Commands of the analysis of the open book.
+//! Commands of the analysis of the open book and of the music.
 
 use std::path::PathBuf;
 
-use readsonance_analysis::{Analysis, AnalysisError, InstalledModel, Status};
+use readsonance_analysis::{Analysis, AnalysisError, InstalledModel, Status, Subject};
 use readsonance_library::Library;
+use serde::Serialize;
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::error::{AppError, ErrorCode};
 use crate::state::App;
 
-/// The event with a new [`Status`].
+/// The event with a new [`Status`] of one subject.
 const CHANGED: &str = "analysis-changed";
 /// The folder of the models inside the data folder of the app.
 const MODELS: &str = "models";
@@ -21,23 +22,34 @@ const RUNTIME_FILE: &str = "onnxruntime.dll";
 #[cfg(not(windows))]
 const RUNTIME_FILE: &str = "libonnxruntime.so";
 
+/// What the window gets when one of the analyses changes.
+#[derive(Clone, Serialize)]
+struct Changed {
+    subject: Subject,
+    status: Status,
+}
+
 /// Starts the analysis, and sends its changes to the window.
 pub fn start(tauri: &AppHandle, library: Library) -> Result<Analysis, Box<dyn std::error::Error>> {
-    let model = InstalledModel {
-        runtime: runtime(tauri)?,
-        folder: tauri.path().app_local_data_dir()?.join(MODELS),
-    };
-    let analysis = Analysis::start(library, model)?;
-    let mut status = analysis.status();
-    let window = tauri.clone();
-    tauri::async_runtime::spawn(async move {
-        while status.changed().await.is_ok() {
-            let status = status.borrow_and_update().clone();
-            if let Err(error) = window.emit(CHANGED, status) {
-                eprintln!("The window did not get an event: {error}");
+    let runtime = runtime(tauri)?;
+    let models = tauri.path().app_local_data_dir()?.join(MODELS);
+    let analysis = Analysis::start(
+        library,
+        InstalledModel::text(runtime.clone(), models.clone()),
+        InstalledModel::audio(runtime, models),
+    )?;
+    for subject in [Subject::Book, Subject::Music] {
+        let mut status = analysis.status(subject);
+        let window = tauri.clone();
+        tauri::async_runtime::spawn(async move {
+            while status.changed().await.is_ok() {
+                let status = status.borrow_and_update().clone();
+                if let Err(error) = window.emit(CHANGED, Changed { subject, status }) {
+                    eprintln!("The window did not get an event: {error}");
+                }
             }
-        }
-    });
+        });
+    }
     Ok(analysis)
 }
 
@@ -54,22 +66,22 @@ fn runtime(tauri: &AppHandle) -> Result<PathBuf, tauri::Error> {
     Ok(installed)
 }
 
-/// What the analysis does now.
+/// What an analysis does now.
 #[tauri::command]
-pub fn analysis_status(app: State<'_, App>) -> Status {
-    app.analysis.status().borrow().clone()
+pub fn analysis_status(app: State<'_, App>, subject: Subject) -> Status {
+    app.analysis.status(subject).borrow().clone()
 }
 
-/// Continues the analysis. It downloads the model when it is missing.
+/// Continues an analysis. It downloads the model when it is missing.
 #[tauri::command]
-pub fn resume_analysis(app: State<'_, App>) -> Result<(), AppError> {
-    Ok(app.analysis.resume()?)
+pub fn resume_analysis(app: State<'_, App>, subject: Subject) -> Result<(), AppError> {
+    Ok(app.analysis.resume(subject)?)
 }
 
-/// Stops the analysis or the download until the person continues it.
+/// Stops an analysis or the download until the person continues it.
 #[tauri::command]
-pub fn stop_analysis(app: State<'_, App>) -> Result<(), AppError> {
-    Ok(app.analysis.stop()?)
+pub fn stop_analysis(app: State<'_, App>, subject: Subject) -> Result<(), AppError> {
+    Ok(app.analysis.stop(subject)?)
 }
 
 impl From<AnalysisError> for AppError {

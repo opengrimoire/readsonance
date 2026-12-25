@@ -71,7 +71,7 @@
 
   // The backend is the same one while the app runs.
   // svelte-ignore state_referenced_locally
-  const analysis = new AnalysisView(backend, explain);
+  const analysis = new AnalysisView(backend, "book", explain);
   $effect(() => analysis.follow());
 
   const places = new Latest<Locator>((locator) => backend.savePlace(book.id, locator), explain);

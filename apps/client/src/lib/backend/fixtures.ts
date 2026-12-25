@@ -8,6 +8,7 @@ import type {
   Chapter,
   Found,
   SettingName,
+  Subject,
 } from "./types.ts";
 
 /** What Rust reads in a fixture. See `fixtures/README.md`. */
@@ -54,12 +55,13 @@ function filesOf(id: string): Map<string, string> {
   );
 }
 
-/** The states of the analysis that `?analysis=` can choose. */
+/** The states that `?analysis=` can choose for the book. */
 const ANALYSIS: Readonly<Record<string, AnalysisStatus>> = {
   ask: { state: "needs-model", bytes: 135_390_915, declined: false },
   declined: { state: "needs-model", bytes: 135_390_915, declined: true },
   downloading: { state: "downloading", done: 52_000_000, total: 135_390_915 },
-  reading: { state: "reading", done: 0.37 },
+  reading: { state: "working", done: 0.37 },
+  waiting: { state: "waiting", done: 0.37 },
   failed: { state: "failed", problem: "download", detail: "" },
 };
 
@@ -71,8 +73,8 @@ class FixtureBackend implements Backend {
   readonly #opened: string | null;
   readonly #places = new Map<string, Locator>();
   readonly #settings = new Map<SettingName, unknown>();
-  #analysis: AnalysisStatus;
-  #onAnalysis: ((status: AnalysisStatus) => void) | null = null;
+  readonly #analysis: Record<Subject, AnalysisStatus>;
+  readonly #onAnalysis = new Map<Subject, (status: AnalysisStatus) => void>();
   /** What the reader asked for. The tests read it. */
   readonly links: string[] = [];
 
@@ -91,7 +93,8 @@ class FixtureBackend implements Backend {
       }),
     );
     this.#settings.set("reading", style);
-    this.#analysis = ANALYSIS[options.get("analysis") ?? ""] ?? { state: "complete" };
+    const book = ANALYSIS[options.get("analysis") ?? ""] ?? { state: "complete" };
+    this.#analysis = { book, music: { state: "idle" } };
   }
 
   /** The last place that the reader saved. */
@@ -188,27 +191,30 @@ class FixtureBackend implements Backend {
     return Promise.resolve();
   };
 
-  analysisStatus = (): Promise<AnalysisStatus> => Promise.resolve(this.#analysis);
+  analysisStatus = (subject: Subject): Promise<AnalysisStatus> =>
+    Promise.resolve(this.#analysis[subject]);
 
-  resumeAnalysis = (): Promise<void> => this.#changeAnalysis({ state: "reading", done: 0 });
+  resumeAnalysis = (subject: Subject): Promise<void> =>
+    this.#changeAnalysis(subject, { state: "working", done: 0 });
 
-  stopAnalysis = (): Promise<void> =>
-    this.#changeAnalysis(
-      this.#analysis.state === "needs-model"
-        ? { ...this.#analysis, declined: true }
-        : { state: "stopped" },
+  stopAnalysis = (subject: Subject): Promise<void> => {
+    const status = this.#analysis[subject];
+    return this.#changeAnalysis(
+      subject,
+      status.state === "needs-model" ? { ...status, declined: true } : { state: "stopped" },
     );
+  };
 
-  onAnalysisChanged: Backend["onAnalysisChanged"] = (listener) => {
-    this.#onAnalysis = listener;
+  onAnalysisChanged: Backend["onAnalysisChanged"] = (subject, listener) => {
+    this.#onAnalysis.set(subject, listener);
     return Promise.resolve(() => {
-      this.#onAnalysis = null;
+      this.#onAnalysis.delete(subject);
     });
   };
 
-  #changeAnalysis(status: AnalysisStatus): Promise<void> {
-    this.#analysis = status;
-    this.#onAnalysis?.(status);
+  #changeAnalysis(subject: Subject, status: AnalysisStatus): Promise<void> {
+    this.#analysis[subject] = status;
+    this.#onAnalysis.get(subject)?.(status);
     return Promise.resolve();
   }
 

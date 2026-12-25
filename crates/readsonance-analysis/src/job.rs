@@ -103,6 +103,19 @@ impl Job {
         cue_sheet(&self.book, &self.passages[part], &impressions)
     }
 
+    /// How many words are ready from the person on, without a gap. A book that is ready to its end
+    /// has no limit.
+    pub(crate) fn words_ahead(&self) -> usize {
+        let end = self.read_part().end;
+        if end == self.passages.len() {
+            return usize::MAX;
+        }
+        self.passages[self.here..end]
+            .iter()
+            .map(|passage| passage.words)
+            .sum()
+    }
+
     /// The passages without a gap around the person.
     fn read_part(&self) -> Range<usize> {
         let is_read = |index: &usize| self.impressions[*index].is_some();

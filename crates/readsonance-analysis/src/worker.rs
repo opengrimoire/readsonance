@@ -4,73 +4,46 @@ use std::time::Duration;
 use readsonance_book::Locator;
 use readsonance_library::{BookId, Library};
 use readsonance_models::{ModelError, give_way, release_memory};
+use readsonance_music::vocabulary::Tags;
 use readsonance_scenes::{CueSheet, method};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 use tokio::time::timeout;
 
+use crate::access::{Access, Gate, Status};
 use crate::job::Job;
-use crate::{AnalysisError, PassageReader, TextModel};
+use crate::queue::Queue;
+use crate::{AnalysisError, Model, PassageReader, SoundListener};
 
-/// How long the model stays in memory without work.
+/// How long a model stays in memory without work.
 const IDLE: Duration = Duration::from_secs(60);
 /// How many passages the worker reads before it stores and shows them.
 const BATCH: usize = 4;
-/// The choice of the person about the analysis, in the library.
-const WANTED: &str = "analysis";
+/// The choices of the person about the two models, in the library.
+const BOOK_CHOICE: &str = "analysis";
+const MUSIC_CHOICE: &str = "music-analysis";
+/// A usual reading speed, to turn words into time.
+const WORDS_PER_MINUTE: usize = 230;
+/// The book takes the turn when less than this is ready after the person.
+const NEAR: usize = 10 * WORDS_PER_MINUTE;
+/// The book gives the turn when this is ready after the person.
+const FAR: usize = 30 * WORDS_PER_MINUTE;
+/// With this many analyzed tracks there is something to choose from, so the rest of the book goes
+/// before the rest of the music.
+const FIRST_TRACKS: u32 = 50;
+/// How many of the next scenes decide which track is next.
+const NEXT_SCENES: usize = 5;
 
-/// What the analysis does now.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(tag = "state", rename_all = "kebab-case")]
-pub enum Status {
-    /// No book is open.
-    Idle,
-    /// The model is not on the device, and the person must decide.
-    NeedsModel {
-        /// Size of the download.
-        bytes: u64,
-        /// The person already said no, so the app does not ask again.
-        declined: bool,
-    },
-    /// The model is on its way.
-    Downloading {
-        /// Bytes on the device.
-        done: u64,
-        /// Bytes of all files.
-        total: u64,
-    },
-    /// It reads the open book.
-    Reading {
-        /// The part of the words that is read, from 0 to 1.
-        done: f32,
-    },
-    /// The person stopped it.
-    Stopped,
-    /// The open book is complete.
-    Complete,
-    /// It cannot continue until the person tries again.
-    Failed {
-        /// The kind of problem.
-        problem: Problem,
-        /// The technical reason.
-        detail: String,
-    },
-}
-
-/// What stopped the analysis.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+/// What an analysis is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum Problem {
-    /// The model cannot be downloaded.
-    Download,
-    /// A file cannot be read or written.
-    Disk,
-    /// The model does not work on this device.
-    Model,
-    /// The book cannot be analyzed.
+pub enum Subject {
+    /// The open book.
     Book,
+    /// The music of this device.
+    Music,
 }
 
 /// The scenes of the open book.
@@ -88,37 +61,49 @@ enum Command {
     Open(BookId, Option<Locator>),
     Close,
     Moved(BookId, Locator),
-    Start,
-    Stop,
+    Start(Subject),
+    Stop(Subject),
+    NewMusic,
 }
 
 /// The analysis that runs in the background. It ends when this value is dropped.
 pub struct Analysis {
     commands: UnboundedSender<Command>,
-    status: watch::Receiver<Status>,
+    book: watch::Receiver<Status>,
+    music: watch::Receiver<Status>,
     cues: watch::Receiver<Option<Cues>>,
 }
 
 impl Analysis {
-    /// Starts the thread of the analysis.
+    /// Starts the thread of the analysis, with the model that reads and the model that hears.
     ///
     /// # Errors
     ///
     /// The system cannot start a thread.
-    pub fn start(library: Library, model: impl TextModel) -> std::io::Result<Self> {
-        Self::start_with(library, model, IDLE)
+    pub fn start<Text, Audio>(library: Library, text: Text, audio: Audio) -> std::io::Result<Self>
+    where
+        Text: Model<Open: PassageReader>,
+        Audio: Model<Open: SoundListener>,
+    {
+        Self::start_with(library, text, audio, IDLE)
     }
 
-    fn start_with(
+    fn start_with<Text, Audio>(
         library: Library,
-        model: impl TextModel,
+        text: Text,
+        audio: Audio,
         idle: Duration,
-    ) -> std::io::Result<Self> {
+    ) -> std::io::Result<Self>
+    where
+        Text: Model<Open: PassageReader>,
+        Audio: Model<Open: SoundListener>,
+    {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
         let (commands, waiting) = unbounded_channel();
-        let (status, status_reader) = watch::channel(Status::Idle);
+        let (book_status, book) = watch::channel(Status::Idle);
+        let (music_status, music) = watch::channel(Status::Idle);
         let (cues, cues_reader) = watch::channel(None);
         std::thread::Builder::new()
             .name("analysis".to_owned())
@@ -128,21 +113,24 @@ impl Analysis {
                 }
                 let worker = Worker {
                     library,
-                    model: Arc::new(model),
                     idle,
                     commands: waiting,
-                    status,
-                    cues,
-                    wanted: None,
-                    reader: None,
+                    text: Access::new(text, BOOK_CHOICE),
+                    audio: Access::new(audio, MUSIC_CHOICE),
+                    loaded: Loaded::Nothing,
+                    turn: Subject::Book,
                     open: None,
-                    failure: None,
+                    queue: Queue::default(),
+                    book_status,
+                    music_status,
+                    cues,
                 };
                 runtime.block_on(worker.run());
             })?;
         Ok(Self {
             commands,
-            status: status_reader,
+            book,
+            music,
             cues: cues_reader,
         })
     }
@@ -174,27 +162,39 @@ impl Analysis {
         self.send(Command::Moved(book, place))
     }
 
-    /// The person wants the analysis. It downloads the model when it is missing.
+    /// Looks for music that is not analyzed. The app calls this after each change of the music.
     ///
     /// # Errors
     ///
     /// The thread is gone.
-    pub fn resume(&self) -> Result<(), AnalysisError> {
-        self.send(Command::Start)
+    pub fn new_music(&self) -> Result<(), AnalysisError> {
+        self.send(Command::NewMusic)
     }
 
-    /// The person does not want the analysis now. What is done stays.
+    /// The person wants this analysis. It downloads the model when it is missing.
     ///
     /// # Errors
     ///
     /// The thread is gone.
-    pub fn stop(&self) -> Result<(), AnalysisError> {
-        self.send(Command::Stop)
+    pub fn resume(&self, subject: Subject) -> Result<(), AnalysisError> {
+        self.send(Command::Start(subject))
     }
 
-    /// The status, now and after each change.
-    pub fn status(&self) -> watch::Receiver<Status> {
-        self.status.clone()
+    /// The person does not want this analysis now. What is done stays.
+    ///
+    /// # Errors
+    ///
+    /// The thread is gone.
+    pub fn stop(&self, subject: Subject) -> Result<(), AnalysisError> {
+        self.send(Command::Stop(subject))
+    }
+
+    /// The status of one analysis, now and after each change.
+    pub fn status(&self, subject: Subject) -> watch::Receiver<Status> {
+        match subject {
+            Subject::Book => self.book.clone(),
+            Subject::Music => self.music.clone(),
+        }
     }
 
     /// The scenes of the open book, now and after each change.
@@ -221,117 +221,234 @@ enum Work {
     Complete,
 }
 
+/// The model in memory. There is never more than one.
+enum Loaded<Reader, Listener> {
+    Nothing,
+    Text(Reader),
+    Audio(Listener),
+}
+
+impl<Reader, Listener> Loaded<Reader, Listener> {
+    fn text(
+        &mut self,
+        open: impl FnOnce() -> Result<Reader, ModelError>,
+    ) -> Result<&mut Reader, ModelError> {
+        if !matches!(self, Self::Text(_)) {
+            self.free();
+            *self = Self::Text(open()?);
+            // The runtime reads the file into copies that it does not keep.
+            release_memory();
+        }
+        match self {
+            Self::Text(reader) => Ok(reader),
+            _ => Err(ModelError::Output),
+        }
+    }
+
+    fn audio(
+        &mut self,
+        open: impl FnOnce() -> Result<Listener, ModelError>,
+    ) -> Result<&mut Listener, ModelError> {
+        if !matches!(self, Self::Audio(_)) {
+            self.free();
+            *self = Self::Audio(open()?);
+            release_memory();
+        }
+        match self {
+            Self::Audio(listener) => Ok(listener),
+            _ => Err(ModelError::Output),
+        }
+    }
+
+    fn free(&mut self) {
+        if !matches!(self, Self::Nothing) {
+            *self = Self::Nothing;
+            release_memory();
+        }
+    }
+}
+
 /// What the worker does next. It follows from the facts that the worker keeps, so the two never
 /// disagree.
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Step {
     /// Wait for a command.
-    Wait(Status),
-    Download,
-    Read,
+    Wait,
+    Download(Subject),
+    Work(Subject),
 }
 
-struct Worker<Model: TextModel> {
+struct Worker<Text: Model, Audio: Model> {
     library: Library,
-    model: Arc<Model>,
     idle: Duration,
     commands: UnboundedReceiver<Command>,
-    status: watch::Sender<Status>,
-    cues: watch::Sender<Option<Cues>>,
-    /// The choice of the person, or `None` before the first one.
-    wanted: Option<bool>,
-    /// The model, while it is in memory.
-    reader: Option<Model::Reader>,
+    text: Access<Text>,
+    audio: Access<Audio>,
+    loaded: Loaded<Text::Open, Audio::Open>,
+    /// Who works when both have work.
+    turn: Subject,
     open: Option<OpenBook>,
-    /// The last problem, until the person tries again or opens a book.
-    failure: Option<(Problem, String)>,
+    queue: Queue,
+    book_status: watch::Sender<Status>,
+    music_status: watch::Sender<Status>,
+    cues: watch::Sender<Option<Cues>>,
 }
 
-impl<Model: TextModel> Worker<Model> {
+impl<Text, Audio> Worker<Text, Audio>
+where
+    Text: Model<Open: PassageReader>,
+    Audio: Model<Open: SoundListener>,
+{
     async fn run(mut self) {
-        match self.library.preference(WANTED).await {
-            Ok(wanted) => self.wanted = wanted,
-            Err(error) => self.fail(&error.into()),
-        }
+        self.text.load(&self.library).await;
+        self.audio.load(&self.library).await;
+        self.load_music().await;
         loop {
-            let result = match self.step() {
-                Step::Wait(status) => {
-                    self.show(status);
-                    let Some(command) = self.wait().await else {
-                        return;
-                    };
-                    self.obey(command).await
-                }
-                Step::Download => match self.download().await {
-                    Some(result) => result,
+            match self.step() {
+                Step::Wait => match self.wait().await {
+                    Some(command) => self.obey(command).await,
                     None => return,
                 },
-                Step::Read => match self.commands.try_recv() {
+                Step::Download(subject) => {
+                    let result = match subject {
+                        Subject::Book => {
+                            let model = Arc::clone(&self.text.model);
+                            self.download(&*model, subject).await
+                        }
+                        Subject::Music => {
+                            let model = Arc::clone(&self.audio.model);
+                            self.download(&*model, subject).await
+                        }
+                    };
+                    match result {
+                        Some(result) => self.check(subject, result),
+                        None => return,
+                    }
+                }
+                Step::Work(subject) => match self.commands.try_recv() {
                     Ok(command) => self.obey(command).await,
-                    Err(TryRecvError::Empty) => self.read().await,
+                    Err(TryRecvError::Empty) => {
+                        let result = match subject {
+                            Subject::Book => self.read().await,
+                            Subject::Music => self.hear().await,
+                        };
+                        self.check(subject, result);
+                    }
                     Err(TryRecvError::Disconnected) => return,
                 },
-            };
-            if let Err(error) = result {
-                self.fail(&error);
             }
         }
     }
 
-    fn step(&self) -> Step {
-        let Some(open) = &self.open else {
-            return Step::Wait(Status::Idle);
+    fn check(&mut self, subject: Subject, result: Result<(), AnalysisError>) {
+        if let Err(error) = result {
+            match subject {
+                Subject::Book => self.text.fail(&error),
+                Subject::Music => self.audio.fail(&error),
+            }
+        }
+    }
+
+    /// Decides the next step and shows the status of both.
+    fn step(&mut self) -> Step {
+        let book = match &self.open {
+            None => Gate::Closed(Status::Idle),
+            Some(open) if matches!(open.work, Work::Complete) => Gate::Closed(Status::Complete),
+            Some(_) => self.text.gate(),
         };
-        if matches!(open.work, Work::Complete) {
-            return Step::Wait(Status::Complete);
+        let music = if !self.queue.has_tracks() {
+            Gate::Closed(Status::Idle)
+        } else if self.queue.is_done() {
+            Gate::Closed(Status::Complete)
+        } else {
+            self.audio.gate()
+        };
+        let next = match (&book, &music) {
+            (Gate::Closed(_), Gate::Closed(_)) => None,
+            (_, Gate::Closed(_)) => Some(Subject::Book),
+            (Gate::Closed(_), _) => Some(Subject::Music),
+            _ => {
+                self.turn = self.next_turn();
+                Some(self.turn)
+            }
+        };
+        let done = match &self.open {
+            Some(OpenBook {
+                work: Work::Reading(job),
+                ..
+            }) => job.done(),
+            _ => 0.0,
+        };
+        let is_next = |subject| next == Some(subject);
+        show(&self.book_status, &book, is_next(Subject::Book), done);
+        let heard = self.queue.done();
+        show(&self.music_status, &music, is_next(Subject::Music), heard);
+        match next {
+            None => Step::Wait,
+            Some(subject) => {
+                let gate = match subject {
+                    Subject::Book => book,
+                    Subject::Music => music,
+                };
+                match gate {
+                    Gate::Download => Step::Download(subject),
+                    _ => Step::Work(subject),
+                }
+            }
         }
-        if let Some((problem, detail)) = &self.failure {
-            return Step::Wait(Status::Failed {
-                problem: *problem,
-                detail: detail.clone(),
-            });
-        }
-        match (self.model.is_installed(), self.wanted) {
-            (true, Some(false)) => Step::Wait(Status::Stopped),
-            (true, _) => Step::Read,
-            (false, Some(true)) => Step::Download,
-            (false, wanted) => Step::Wait(Status::NeedsModel {
-                bytes: self.model.bytes(),
-                declined: wanted == Some(false),
-            }),
+    }
+
+    /// The next pages come first, then enough music to choose from, then the rest of the book.
+    fn next_turn(&self) -> Subject {
+        let ahead = match &self.open {
+            Some(OpenBook {
+                work: Work::Reading(job),
+                ..
+            }) => job.words_ahead(),
+            _ => 0,
+        };
+        let is_urgent = ahead < NEAR || (ahead < FAR && self.turn == Subject::Book);
+        if is_urgent || self.queue.heard() >= FIRST_TRACKS {
+            Subject::Book
+        } else {
+            Subject::Music
         }
     }
 
     /// The next command, or `None` when the app is gone. The model leaves the memory after some
     /// time without work.
     async fn wait(&mut self) -> Option<Command> {
-        if self.reader.is_some() {
+        if !matches!(self.loaded, Loaded::Nothing) {
             if let Ok(command) = timeout(self.idle, self.commands.recv()).await {
                 return command;
             }
-            self.reader = None;
-            release_memory();
+            self.loaded.free();
         }
         self.commands.recv().await
     }
 
-    async fn obey(&mut self, command: Command) -> Result<(), AnalysisError> {
+    async fn obey(&mut self, command: Command) {
         match command {
             Command::Open(id, place) => {
-                self.leave().await?;
-                self.failure = None;
-                let sheet = self.library.cue_sheet(&id, method()).await?;
+                self.leave().await;
+                self.text.forget_failure();
+                self.turn = Subject::Book;
                 let mut work = Work::Waiting;
-                if let Some(sheet) = sheet {
-                    work = Work::Complete;
-                    self.cues.send_replace(Some(Cues {
-                        book: id.clone(),
-                        sheet,
-                        complete: true,
-                    }));
+                match self.library.cue_sheet(&id, method()).await {
+                    Ok(Some(sheet)) => {
+                        work = Work::Complete;
+                        self.cues.send_replace(Some(Cues {
+                            book: id.clone(),
+                            sheet,
+                            complete: true,
+                        }));
+                    }
+                    Ok(None) => {}
+                    Err(error) => self.text.fail(&error.into()),
                 }
                 self.open = Some(OpenBook { id, place, work });
             }
-            Command::Close => self.leave().await?,
+            Command::Close => self.leave().await,
             Command::Moved(book, place) => {
                 if let Some(open) = &mut self.open
                     && open.id == book
@@ -342,34 +459,45 @@ impl<Model: TextModel> Worker<Model> {
                     }
                 }
             }
-            Command::Start => {
-                self.failure = None;
-                self.choose(true).await?;
+            Command::Start(subject) => self.choose(subject, true).await,
+            Command::Stop(subject) => {
+                self.choose(subject, false).await;
+                if subject == Subject::Book {
+                    let saved = self.save().await;
+                    self.check(subject, saved);
+                }
             }
-            Command::Stop => {
-                self.choose(false).await?;
-                self.save().await?;
-            }
+            Command::NewMusic => self.load_music().await,
         }
-        Ok(())
     }
 
-    async fn choose(&mut self, wanted: bool) -> Result<(), AnalysisError> {
-        self.wanted = Some(wanted);
-        Ok(self.library.set_preference(WANTED, &wanted).await?)
+    async fn choose(&mut self, subject: Subject, wanted: bool) {
+        let result = match subject {
+            Subject::Book => self.text.choose(wanted, &self.library).await,
+            Subject::Music => self.audio.choose(wanted, &self.library).await,
+        };
+        self.check(subject, result);
+    }
+
+    async fn load_music(&mut self) {
+        let result = self.queue.load(&self.library).await;
+        self.check(Subject::Music, result);
     }
 
     /// Stores the work and forgets the open book.
-    async fn leave(&mut self) -> Result<(), AnalysisError> {
+    async fn leave(&mut self) {
         let saved = self.save().await;
+        self.check(Subject::Book, saved);
         self.open = None;
         self.cues.send_replace(None);
-        saved
     }
 
-    /// Downloads the model and still obeys the commands. The result is `None` when the app is gone.
-    async fn download(&mut self) -> Option<Result<(), AnalysisError>> {
-        let model = Arc::clone(&self.model);
+    /// Downloads a model and still obeys the commands. The result is `None` when the app is gone.
+    async fn download(
+        &mut self,
+        model: &impl Model,
+        subject: Subject,
+    ) -> Option<Result<(), AnalysisError>> {
         let total = model.bytes();
         let (bytes, mut progress) = watch::channel(0);
         let download = model.download(|done| {
@@ -380,18 +508,19 @@ impl<Model: TextModel> Worker<Model> {
             tokio::select! {
                 result = &mut download => return Some(result),
                 command = self.commands.recv() => {
-                    if let Err(error) = self.obey(command?).await {
-                        return Some(Err(error));
-                    }
-                    if !matches!(self.step(), Step::Download) {
+                    self.obey(command?).await;
+                    if self.step() != Step::Download(subject) {
                         return Some(Ok(()));
                     }
                 }
-                _ = progress.changed() => {
-                    let done = *progress.borrow_and_update();
-                    self.show(Status::Downloading { done, total });
-                }
+                _ = progress.changed() => {}
             }
+            let status = match subject {
+                Subject::Book => &self.book_status,
+                Subject::Music => &self.music_status,
+            };
+            let done = *progress.borrow_and_update();
+            replace(status, Status::Downloading { done, total });
         }
     }
 
@@ -406,10 +535,8 @@ impl<Model: TextModel> Worker<Model> {
             Work::Waiting => {
                 let stored = self.library.impressions(&open.id, method()).await?;
                 let book = self.library.text(&open.id)?;
-                let job = Box::new(Job::new(book, open.place.as_ref(), &stored));
-                let done = job.done();
-                open.work = Work::Reading(job);
-                self.show(Status::Reading { done });
+                let job = Job::new(book, open.place.as_ref(), &stored);
+                open.work = Work::Reading(Box::new(job));
                 self.publish();
                 return Ok(());
             }
@@ -417,24 +544,38 @@ impl<Model: TextModel> Worker<Model> {
         let Some((index, passage)) = job.next() else {
             return self.complete().await;
         };
-        let reader = match &mut self.reader {
-            Some(reader) => reader,
-            None => {
-                let reader = self.model.open()?;
-                // The runtime reads the file into copies that it does not keep.
-                release_memory();
-                self.reader.insert(reader)
-            }
-        };
+        let reader = self.loaded.text(|| self.text.model.open())?;
         let impression = reader.read(passage)?;
         job.keep(index, impression);
-        let (done, unsaved) = (job.done(), job.unsaved());
-        self.show(Status::Reading { done });
-        if unsaved >= BATCH {
+        if job.unsaved() >= BATCH {
             self.save().await?;
             self.publish();
         }
         Ok(())
+    }
+
+    /// Does a small part of the work of one track.
+    async fn hear(&mut self) -> Result<(), AnalysisError> {
+        let scenes = self.next_scenes();
+        let (loaded, audio) = (&mut self.loaded, &self.audio.model);
+        self.queue
+            .step(&self.library, &scenes, || loaded.audio(|| audio.open()))
+            .await
+    }
+
+    /// What the next scenes of the book are like, as far as they are known.
+    fn next_scenes(&self) -> Vec<Tags> {
+        let place = self.open.as_ref().and_then(|open| open.place);
+        let place = place.map_or((0, 0), |place| (place.section, place.offset));
+        self.cues.borrow().as_ref().map_or(Vec::new(), |cues| {
+            cues.sheet
+                .scenes
+                .iter()
+                .skip_while(|scene| (scene.end.section, scene.end.offset) <= place)
+                .take(NEXT_SCENES)
+                .map(|scene| scene.tags.clone())
+                .collect()
+        })
     }
 
     /// Stores the passages that are read.
@@ -491,270 +632,27 @@ impl<Model: TextModel> Worker<Model> {
         }
         Ok(())
     }
+}
 
-    fn fail(&mut self, error: &AnalysisError) {
-        let problem = match error {
-            AnalysisError::Network(_) | AnalysisError::Answer(_) | AnalysisError::Damaged => {
-                Problem::Download
-            }
-            AnalysisError::Io { .. } => Problem::Disk,
-            AnalysisError::Model(_) => Problem::Model,
-            AnalysisError::Library(_) | AnalysisError::Gone => Problem::Book,
-        };
-        let mut detail = error.to_string();
-        if matches!(error, AnalysisError::Model(ModelError::Hash { .. })) {
-            // The next try downloads it again.
-            if let Err(error) = self.model.remove() {
-                detail = format!("{detail}, and {error}");
-            }
-        }
-        self.failure = Some((problem, detail));
-    }
+/// Shows what one analysis does. A download shows its own progress.
+fn show(status: &watch::Sender<Status>, gate: &Gate, is_next: bool, done: f32) {
+    let new = match gate {
+        Gate::Closed(status) => status.clone(),
+        Gate::Download if is_next => return,
+        Gate::Open if is_next => Status::Working { done },
+        _ => Status::Waiting { done },
+    };
+    replace(status, new);
+}
 
-    fn show(&self, status: Status) {
-        self.status.send_if_modified(|current| {
-            let is_new = *current != status;
-            *current = status;
-            is_new
-        });
-    }
+fn replace(status: &watch::Sender<Status>, new: Status) {
+    status.send_if_modified(|current| {
+        let is_new = *current != new;
+        *current = new;
+        is_new
+    });
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-
-    use readsonance_book::Limits;
-    use readsonance_library::SystemTime;
-    use readsonance_scenes::{Impression, Passage};
-
-    use super::*;
-    use crate::testing::{Folder, calm, epub};
-
-    /// What the fake model did, and how it must behave.
-    #[derive(Default)]
-    struct Facts {
-        installed: AtomicBool,
-        /// The download never ends.
-        slow: AtomicBool,
-        fails: AtomicBool,
-        read: AtomicUsize,
-        in_memory: AtomicUsize,
-    }
-
-    #[derive(Clone, Default)]
-    struct FakeModel(Arc<Facts>);
-
-    struct FakeReader(Arc<Facts>);
-
-    impl Drop for FakeReader {
-        fn drop(&mut self) {
-            self.0.in_memory.fetch_sub(1, Ordering::SeqCst);
-        }
-    }
-
-    impl PassageReader for FakeReader {
-        fn read(&mut self, _: &Passage) -> Result<Impression, ModelError> {
-            if self.0.fails.load(Ordering::SeqCst) {
-                return Err(ModelError::Output);
-            }
-            std::thread::sleep(Duration::from_millis(1));
-            self.0.read.fetch_add(1, Ordering::SeqCst);
-            Ok(calm())
-        }
-    }
-
-    impl TextModel for FakeModel {
-        type Reader = FakeReader;
-
-        fn is_installed(&self) -> bool {
-            self.0.installed.load(Ordering::SeqCst)
-        }
-
-        fn bytes(&self) -> u64 {
-            100
-        }
-
-        async fn download(&self, progress: impl Fn(u64)) -> Result<(), AnalysisError> {
-            progress(40);
-            if self.0.fails.load(Ordering::SeqCst) {
-                return Err(AnalysisError::Answer(503));
-            }
-            if self.0.slow.load(Ordering::SeqCst) {
-                std::future::pending::<()>().await;
-            }
-            self.0.installed.store(true, Ordering::SeqCst);
-            Ok(())
-        }
-
-        fn open(&self) -> Result<FakeReader, ModelError> {
-            self.0.in_memory.fetch_add(1, Ordering::SeqCst);
-            Ok(FakeReader(Arc::clone(&self.0)))
-        }
-
-        fn remove(&self) -> Result<(), AnalysisError> {
-            self.0.installed.store(false, Ordering::SeqCst);
-            Ok(())
-        }
-    }
-
-    struct Setup {
-        library: Library,
-        book: BookId,
-        model: FakeModel,
-        analysis: Analysis,
-        /// The last field, so the folder disappears at the end.
-        _folder: Folder,
-    }
-
-    impl Setup {
-        async fn new(passages: usize, installed: bool) -> Self {
-            let folder = Folder::new();
-            let file = folder.path().join("book.epub");
-            std::fs::write(&file, epub(2, passages)).unwrap();
-            let path = folder.path().join("library");
-            let library = Library::open(&path, Limits::default(), SystemTime)
-                .await
-                .unwrap();
-            let book = library.add(&file).await.unwrap().book;
-            let model = FakeModel::default();
-            model.0.installed.store(installed, Ordering::SeqCst);
-            let analysis = start(&library, &model);
-            Self {
-                library,
-                book,
-                model,
-                analysis,
-                _folder: folder,
-            }
-        }
-
-        fn open(&self) {
-            self.analysis.open(self.book.clone(), None).unwrap();
-        }
-
-        async fn until(&self, is_expected: impl Fn(&Status) -> bool) -> Status {
-            until(&self.analysis, is_expected).await
-        }
-    }
-
-    fn start(library: &Library, model: &FakeModel) -> Analysis {
-        let idle = Duration::from_millis(20);
-        Analysis::start_with(library.clone(), model.clone(), idle).unwrap()
-    }
-
-    async fn until(analysis: &Analysis, is_expected: impl Fn(&Status) -> bool) -> Status {
-        let mut status = analysis.status();
-        let found = timeout(Duration::from_secs(20), status.wait_for(is_expected)).await;
-        found.expect("the status never came").unwrap().clone()
-    }
-
-    #[tokio::test]
-    async fn analyzes_a_book_once() {
-        let setup = Setup::new(5, true).await;
-        setup.open();
-        setup.until(|status| *status == Status::Complete).await;
-        let cues = setup.analysis.cues().borrow().clone().unwrap();
-        assert!(cues.complete);
-        assert_eq!(cues.book, setup.book);
-        let words: u32 = cues.sheet.scenes.iter().map(|scene| scene.words).sum();
-        assert_eq!(words, 1000);
-
-        setup.analysis.close().unwrap();
-        setup.until(|status| *status == Status::Idle).await;
-        assert_eq!(*setup.analysis.cues().borrow(), None);
-        setup.open();
-        setup.until(|status| *status == Status::Complete).await;
-        assert_eq!(setup.analysis.cues().borrow().as_ref(), Some(&cues));
-        assert_eq!(setup.model.0.read.load(Ordering::SeqCst), 10);
-    }
-
-    #[tokio::test]
-    async fn asks_before_the_download_and_only_once() {
-        let setup = Setup::new(1, false).await;
-        setup.open();
-        let asks = |declined| Status::NeedsModel {
-            bytes: 100,
-            declined,
-        };
-        setup.until(|status| *status == asks(false)).await;
-        setup.analysis.stop().unwrap();
-        setup.until(|status| *status == asks(true)).await;
-
-        let again = start(&setup.library, &setup.model);
-        again.open(setup.book.clone(), None).unwrap();
-        until(&again, |status| *status == asks(true)).await;
-        again.resume().unwrap();
-        until(&again, |status| *status == Status::Complete).await;
-    }
-
-    #[tokio::test]
-    async fn the_person_can_stop_the_download() {
-        let setup = Setup::new(1, false).await;
-        setup.model.0.slow.store(true, Ordering::SeqCst);
-        setup.open();
-        setup.analysis.resume().unwrap();
-        let downloading = Status::Downloading {
-            done: 40,
-            total: 100,
-        };
-        setup.until(|status| *status == downloading).await;
-        setup.analysis.stop().unwrap();
-        setup
-            .until(|status| matches!(status, Status::NeedsModel { declined: true, .. }))
-            .await;
-    }
-
-    #[tokio::test]
-    async fn stops_and_continues_where_it_was() {
-        let setup = Setup::new(200, true).await;
-        setup.open();
-        setup
-            .until(|status| matches!(status, Status::Reading { done } if *done > 0.02))
-            .await;
-        setup.analysis.stop().unwrap();
-        setup.until(|status| *status == Status::Stopped).await;
-        let read = setup.model.0.read.load(Ordering::SeqCst);
-        assert!(read < 400);
-        let partial = setup.analysis.cues().borrow().clone().unwrap();
-        assert!(!partial.complete);
-
-        // The app starts again and still knows that the person stopped it.
-        let again = start(&setup.library, &setup.model);
-        again.open(setup.book.clone(), None).unwrap();
-        until(&again, |status| *status == Status::Stopped).await;
-        again.resume().unwrap();
-        until(&again, |status| *status == Status::Complete).await;
-        assert_eq!(setup.model.0.read.load(Ordering::SeqCst), 400);
-    }
-
-    #[tokio::test]
-    async fn the_model_leaves_the_memory_after_the_work() {
-        let setup = Setup::new(1, true).await;
-        setup.open();
-        setup.until(|status| *status == Status::Complete).await;
-        for _ in 0..200 {
-            if setup.model.0.in_memory.load(Ordering::SeqCst) == 0 {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        panic!("the model is still in memory");
-    }
-
-    #[tokio::test]
-    async fn a_failure_waits_for_the_person() {
-        let setup = Setup::new(1, false).await;
-        setup.model.0.fails.store(true, Ordering::SeqCst);
-        setup.open();
-        setup.analysis.resume().unwrap();
-        let failed = |expected| move |status: &Status| matches!(status, Status::Failed { problem, .. } if *problem == expected);
-        setup.until(failed(Problem::Download)).await;
-        setup.model.0.installed.store(true, Ordering::SeqCst);
-        setup.analysis.resume().unwrap();
-        setup.until(failed(Problem::Model)).await;
-        setup.model.0.fails.store(false, Ordering::SeqCst);
-        setup.analysis.resume().unwrap();
-        setup.until(|status| *status == Status::Complete).await;
-    }
-}
+#[path = "worker_tests.rs"]
+mod tests;

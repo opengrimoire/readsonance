@@ -23,8 +23,10 @@
           done: formatSize(status.done),
           total: formatSize(status.total),
         });
-      case "reading":
+      case "working":
         return t("music.reading", { percent: Math.floor(status.done * 100) });
+      case "waiting":
+        return t("music.waiting", { percent: Math.floor(status.done * 100) });
       case "stopped":
         return t("music.stopped");
       case "complete":
@@ -36,7 +38,7 @@
   /** How much is done, from 0 to 1, while something runs. */
   const done = $derived.by(() => {
     if (status.state === "downloading") return status.done / status.total;
-    return status.state === "reading" ? status.done : null;
+    return status.state === "working" || status.state === "waiting" ? status.done : null;
   });
 </script>
 

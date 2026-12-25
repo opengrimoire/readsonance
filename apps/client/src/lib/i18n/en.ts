@@ -39,12 +39,14 @@ export const en = {
   "music.retry": "Try again",
   "music.downloading": "Downloading the model, {done} of {total}",
   "music.reading": "Understanding the book, {percent}%",
+  "music.waiting":
+    "The next pages are ready. The rest of the book comes after some of your music, {percent}%",
   "music.stopped": "The analysis of this book is stopped.",
   "music.complete": "The whole book is ready.",
   "music.failed.download": "The model could not be downloaded. Check the connection.",
   "music.failed.disk": "The app cannot write the model. Check the free space.",
   "music.failed.model": "The model does not work on this device.",
-  "music.failed.book": "This book cannot be analyzed.",
+  "music.failed.content": "This book cannot be analyzed.",
 
   "style.theme": "Theme",
   "style.theme.light": "Light",

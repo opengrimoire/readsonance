@@ -88,7 +88,10 @@ export interface Found {
   readonly after: string;
 }
 
-/** What the analysis of the open book does now. */
+/** What an analysis is about. */
+export type Subject = "book" | "music";
+
+/** What one of the analyses does now. */
 export type AnalysisStatus =
   | { readonly state: "idle" | "stopped" | "complete" }
   | {
@@ -99,11 +102,11 @@ export type AnalysisStatus =
       readonly declined: boolean;
     }
   | { readonly state: "downloading"; readonly done: number; readonly total: number }
-  /** `done` is the part of the words that is read, from 0 to 1. */
-  | { readonly state: "reading"; readonly done: number }
+  /** `done` is the part that is analyzed, from 0 to 1. A waiting one continues after the other. */
+  | { readonly state: "working" | "waiting"; readonly done: number }
   | {
       readonly state: "failed";
-      readonly problem: "download" | "disk" | "model" | "book";
+      readonly problem: "download" | "disk" | "model" | "content";
       readonly detail: string;
     };
 
@@ -140,13 +143,16 @@ export interface Backend {
   search(id: string, query: string): Promise<readonly Found[]>;
   openLink(address: string): Promise<void>;
 
-  analysisStatus(): Promise<AnalysisStatus>;
-  /** Continues the analysis of the open book. It downloads the model when it is missing. */
-  resumeAnalysis(): Promise<void>;
-  /** Stops the analysis or the download until the person continues it. */
-  stopAnalysis(): Promise<void>;
-  /** Tells each change of the analysis. */
-  onAnalysisChanged(listener: (status: AnalysisStatus) => void): Promise<Unsubscribe>;
+  analysisStatus(subject: Subject): Promise<AnalysisStatus>;
+  /** Continues an analysis. It downloads the model when it is missing. */
+  resumeAnalysis(subject: Subject): Promise<void>;
+  /** Stops an analysis or its download until the person continues it. */
+  stopAnalysis(subject: Subject): Promise<void>;
+  /** Tells each change of an analysis. */
+  onAnalysisChanged(
+    subject: Subject,
+    listener: (status: AnalysisStatus) => void,
+  ): Promise<Unsubscribe>;
 
   /** Reads choices. The caller checks them, because an older version can have written them. */
   readSetting(name: SettingName): Promise<unknown>;
