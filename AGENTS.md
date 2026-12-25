@@ -62,7 +62,7 @@ These come from the [YouTube developer policies](https://developers.google.com/y
 - Play YouTube only in its embedded player. Keep it visible, at least 200 by 200 pixels, with nothing in front of it, and send a `Referer`. Never play it in the background.
 - Only one YouTube player can start by itself at a time, so there is no crossfade between two YouTube tracks.
 - Never download, cache, proxy, separate or analyze YouTube audio, and never scrape YouTube.
-- Do not derive tags or scores from YouTube API data, and do not keep that data for more than 30 days. Music tags come from people, open metadata or audio that the analyst may use.
+- Do not derive tags or scores from YouTube API data, and do not keep that data for more than 30 days. Music tags come from people, open metadata or audio that the analyst may use. A model may suggest tags from general knowledge, but they stay marked as provisional until a person or an analysis replaces them.
 - Analyze audio only from files that the user owns or that have an open license.
 - Check the license of each model and dataset. Several good music models, such as MuQ-MuLan and MERT, forbid commercial use and are not allowed here.
 - The mood data of AcousticBrainz is not reliable. Its own team closed the project for that reason.
