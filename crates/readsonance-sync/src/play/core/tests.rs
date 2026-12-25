@@ -644,3 +644,123 @@ fn a_new_choice_travels_at_once() {
     let effects = test.core.effects();
     assert!(matches!(&effects[..], [Effect::Choices(own)] if *own == book('b')));
 }
+
+#[test]
+fn the_last_word_reaches_a_device_that_was_away() {
+    let (mut test, line) = Test::joined('b');
+    test.core
+        .heard(test.now, line, Message::Plays(Box::new(playing('b'))));
+    test.core.effects();
+    test.core.broken(test.now, line);
+    let first = call(&test.core.effects());
+    test.core.play_here();
+    assert_eq!(music(&test.core.effects()), ["music true"]);
+    assert_eq!(test.core.place(), Place::Here { notice: None });
+
+    test.core.called(test.now, first, Err(Trouble::Away));
+    let again = call(&test.wait(3));
+    test.core.called(test.now, again, Ok(()));
+    let start = Message::Start {
+        token: 7,
+        manner: Manner::Again,
+    };
+    assert_eq!(sent(&test.core.effects()), [start]);
+    test.core.heard(test.now, again, welcome(false, Some('b')));
+    let effects = test.core.effects();
+    assert_eq!(sent(&effects), [Message::Leave]);
+    assert!(music(&effects).is_empty());
+    assert_eq!(test.core.wake(), None);
+}
+
+#[test]
+fn a_device_that_stays_away_does_not_get_calls_for_ever() {
+    let (mut test, line) = Test::joined('b');
+    test.core.broken(test.now, line);
+    test.core.play_here();
+    let mut line = call(&test.core.effects());
+    for _ in 0..30 {
+        test.core.called(test.now, line, Err(Trouble::Away));
+        let Some(next) = test.wait(3).iter().find_map(|effect| match effect {
+            Effect::Call { line, .. } => Some(*line),
+            _ => None,
+        }) else {
+            break;
+        };
+        line = next;
+    }
+    assert_eq!(test.core.wake(), None);
+}
+
+/// Accepts the call of the test and says what the other device gets.
+fn accept(test: &mut Test) -> Vec<Message> {
+    let line = call(&test.core.effects());
+    test.core.called(test.now, line, Ok(()));
+    test.core.effects();
+    test.core.heard(test.now, line, welcome(true, None));
+    sent(&test.core.effects())
+}
+
+#[test]
+fn music_that_played_elsewhere_goes_on_after_a_second_try() {
+    let (mut test, line) = Test::joined('b');
+    test.core
+        .heard(test.now, line, Message::Plays(Box::new(playing('b'))));
+    test.core.changed(view(Status::Off, Some(book('b'))));
+    test.core.play_on(device('e'), false, 8);
+    let next = call(&test.core.effects());
+    test.core.called(test.now, next, Ok(()));
+    test.core.heard(test.now, next, Message::Busy);
+    test.core.effects();
+
+    test.core.play_on(device('e'), true, 9);
+    assert!(accept(&mut test).contains(&Message::Pressed(Press::Music(true))));
+}
+
+#[test]
+fn music_that_was_off_stays_off_after_a_second_try() {
+    let (mut test, line) = Test::joined('b');
+    let off = view(Status::Off, Some(book('b')));
+    test.core
+        .heard(test.now, line, Message::Plays(Box::new(off.clone())));
+    test.core.changed(off);
+    test.core.broken(test.now, line);
+    test.core.effects();
+    test.wait(40);
+    test.core.play_on(device('c'), false, 8);
+    assert!(!accept(&mut test).contains(&Message::Pressed(Press::Music(true))));
+}
+
+#[test]
+fn music_that_played_elsewhere_comes_back_before_the_next_device_answers() {
+    let (mut test, line) = Test::joined('b');
+    test.core
+        .heard(test.now, line, Message::Plays(Box::new(playing('b'))));
+    test.core.changed(view(Status::Off, Some(book('b'))));
+    test.core.play_on(device('e'), false, 8);
+    test.core.effects();
+    test.core.play_here();
+    assert_eq!(music(&test.core.effects()), ["music true"]);
+}
+
+#[test]
+fn a_notice_goes_away_when_the_person_read_it() {
+    let (mut test, line) = Test::joined('b');
+    test.core.heard(test.now, line, Message::Over(End::Taken));
+    test.core.effects();
+    test.core.dismiss();
+    assert_eq!(test.core.place(), Place::Here { notice: None });
+    assert!(test.core.effects().is_empty());
+}
+
+#[test]
+fn a_volume_that_makes_no_sense_ends_the_session() {
+    let (mut test, line) = Test::joined('b');
+    let loud = View {
+        volume: 9.0,
+        ..playing('b')
+    };
+    test.core
+        .heard(test.now, line, Message::Plays(Box::new(loud)));
+    let why = Why::Failed(Trouble::Failed);
+    assert!(matches!(test.core.place(), Place::Here { notice: Some(notice) } if notice.why == why));
+}

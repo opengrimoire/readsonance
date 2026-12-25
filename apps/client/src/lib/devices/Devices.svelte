@@ -73,6 +73,7 @@
 
   {#if view}
     <div role="status">
+      {#if view.is_off}<p class="notice">{t("devices.off")}</p>{/if}
       {#if view.is_deaf}<p class="notice">{t("devices.deaf")}</p>{/if}
       {#if view.trouble}<p class="notice">{t(`devices.trouble.${view.trouble}`)}</p>{/if}
     </div>
@@ -109,19 +110,21 @@
       </button>
     {/if}
 
-    <Pairing {backend} {view} onfail={explain} />
+    {#if !view.is_off}
+      <Pairing {backend} {view} onfail={explain} />
 
-    <label class="own">
-      <span>{t("devices.name")}</span>
-      <input
-        type="text"
-        maxlength={LONGEST_NAME}
-        value={view.name}
-        onchange={(event) => {
-          rename(event.currentTarget);
-        }}
-      />
-    </label>
+      <label class="own">
+        <span>{t("devices.name")}</span>
+        <input
+          type="text"
+          maxlength={LONGEST_NAME}
+          value={view.name}
+          onchange={(event) => {
+            rename(event.currentTarget);
+          }}
+        />
+      </label>
+    {/if}
   {/if}
 </main>
 

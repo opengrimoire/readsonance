@@ -159,7 +159,11 @@ impl Local {
             (Purpose::Pair { proof }, _) => {
                 let own = self.identity.fingerprint();
                 if let Some(secret) = invitations.accept(&proof, &caller, own) {
-                    self.trust(&request.who, &caller, &address).await?;
+                    if let Err(error) = self.trust(&request.who, &caller, &address).await {
+                        send(&mut channel, &Answer::Refused(Refusal::Failed)).await?;
+                        close(&mut channel).await;
+                        return Err(error);
+                    }
                     let answer = Answer::Welcome {
                         who: self.introduction(),
                         proof: Some(secret.proof(Side::Listens, &caller, own)),

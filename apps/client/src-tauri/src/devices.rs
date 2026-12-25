@@ -36,7 +36,7 @@ pub struct PlaceElsewhere {
     place: Locator,
 }
 
-/// Starts to talk with the other devices.
+/// Starts to talk with the other devices. The app works alone when that is not possible.
 pub async fn start(
     tauri: &AppHandle,
     library: Library,
@@ -44,7 +44,11 @@ pub async fn start(
     let folder = tauri.path().app_local_data_dir()?;
     std::fs::create_dir_all(&folder)?;
     let name = system_name().unwrap_or_else(|| NAMELESS.to_owned());
-    let started = Devices::start(library, &folder.join(KEY), &name, Options::default()).await?;
+    let started = Devices::start(library, &folder.join(KEY), &name, Options::default()).await;
+    let started = started.unwrap_or_else(|error| {
+        eprintln!("The other devices are off: {error}");
+        Devices::off(&name)
+    });
     send_changes(tauri.clone(), started.0.view(), CHANGED, View::clone);
     Ok(started)
 }
@@ -86,7 +90,11 @@ pub fn follow(tauri: &AppHandle, mut events: UnboundedReceiver<Event>) {
                     }
                     continue;
                 }
-                Event::Arrived(book) => BTreeSet::from([book]),
+                Event::Arrived(book) => {
+                    // The person can remove it on another device while it comes.
+                    delete_removed(&app).await;
+                    BTreeSet::from([book])
+                }
             };
             if let Err(error) = tauri.emit(BOOKS_CHANGED, books) {
                 eprintln!("The window did not get an event: {error}");
@@ -246,6 +254,12 @@ pub fn play_on(app: State<'_, App>, id: String, replaces: bool) -> Result<(), Ap
 #[tauri::command]
 pub fn play_here(app: State<'_, App>) {
     app.music.stage.play_here();
+}
+
+/// Forgets why the music does not play on the other device.
+#[tauri::command]
+pub fn dismiss_notice(app: State<'_, App>) {
+    app.music.stage.dismiss();
 }
 
 impl From<SyncError> for AppError {

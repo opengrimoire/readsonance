@@ -384,6 +384,8 @@ class FixtureBackend implements Backend {
     return Promise.resolve();
   };
 
+  dismissNotice: Backend["dismissNotice"] = () => this.playHere();
+
   chooseForBook: Backend["chooseForBook"] = (id, choice) => {
     this.music.choose(id, choice);
     return Promise.resolve();

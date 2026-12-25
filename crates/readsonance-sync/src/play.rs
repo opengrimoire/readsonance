@@ -134,6 +134,7 @@ enum Ask {
         token: u64,
     },
     PlayHere,
+    Dismiss,
     Settled(oneshot::Sender<()>),
 }
 
@@ -241,6 +242,11 @@ impl Stage {
         self.ask(Ask::PlayHere);
     }
 
+    /// The person read why the music does not play on the other device.
+    pub fn dismiss(&self) {
+        self.ask(Ask::Dismiss);
+    }
+
     /// The scenes of the open book. Nothing, when another book is open or when this device plays
     /// for another one.
     pub async fn scenes(&self, book: &BookId) -> Option<BookScenes> {
@@ -340,6 +346,7 @@ impl<Youtube: FnMut() + Send> Task<Youtube> {
                 token,
             } => self.core.play_on(device, replaces, token),
             Ask::PlayHere => self.core.play_here(),
+            Ask::Dismiss => self.core.dismiss(),
             Ask::Settled(_) => {}
         }
     }

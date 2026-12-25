@@ -1,12 +1,17 @@
 import type { DevicesState } from "./backend/devices.ts";
+import { SvelteMap } from "svelte/reactivity";
+
 import type { Backend } from "./backend/types.ts";
 import { t } from "./i18n/index.svelte.ts";
+import type { Locator } from "./reader/locator.ts";
 
 /** What the interface knows about the other devices of the person. */
 export class DevicesView {
   readonly #backend: Backend;
   readonly #fail: (reason: unknown) => void;
   #state = $state.raw<DevicesState | null>(null);
+  /** The last place on another device that the person did not want, for each book. */
+  readonly declined = new SvelteMap<string, Locator>();
 
   /**
    * @param backend - Where the exchange with the devices runs.

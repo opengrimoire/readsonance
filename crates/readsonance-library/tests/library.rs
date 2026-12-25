@@ -530,3 +530,55 @@ async fn a_book_arrives_from_another_device_in_parts() {
     assert!(matches!(wrong, Err(LibraryError::OtherBook)));
     assert_eq!(files_in(&folders[1].0.join("library/books")), 1);
 }
+
+#[tokio::test]
+async fn a_book_that_the_person_adds_again_stays() {
+    let folders = [Folder::new(), Folder::new()];
+    let file = folders[0].0.join("book.epub");
+    write_book(&file, "A book", PNG);
+    let (early, late) = (ManualTime::default(), ManualTime::default());
+    late.0.store(60_000, Ordering::Relaxed);
+    let one = open(&folders[0], early).await;
+    let two = open(&folders[1], late).await;
+    let fingerprint = Fingerprint::try_from("a".repeat(64)).unwrap();
+    two.add_peer(one.device(), "One", &fingerprint)
+        .await
+        .unwrap();
+    let book = one.add(&file).await.unwrap().book;
+    let page = one.changes_since(0).await.unwrap();
+    two.merge(one.device(), page).await.unwrap();
+    one.remove(&book).await.unwrap();
+
+    // This device does not know about the removal yet.
+    two.add(&file).await.unwrap();
+    let page = one.changes_since(0).await.unwrap();
+    two.merge(one.device(), page).await.unwrap();
+    assert_eq!(two.books().await.unwrap().len(), 1);
+    assert!(two.delete_removed(None).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_removed_book_leaves_no_unfinished_file() {
+    let folders = [Folder::new(), Folder::new()];
+    let file = folders[0].0.join("book.epub");
+    write_book(&file, "A book", PNG);
+    let one = open(&folders[0], ManualTime::default()).await;
+    let two = open(&folders[1], ManualTime::default()).await;
+    let fingerprint = Fingerprint::try_from("a".repeat(64)).unwrap();
+    two.add_peer(one.device(), "One", &fingerprint)
+        .await
+        .unwrap();
+    let book = one.add(&file).await.unwrap().book;
+    let page = one.changes_since(0).await.unwrap();
+    two.merge(one.device(), page).await.unwrap();
+    let (mut arriving, _) = two.arriving_file(&book).unwrap();
+    arriving.write_all(b"a part").unwrap();
+    two.delete_removed(None).await.unwrap();
+    assert_eq!(files_in(&folders[1].0.join("library/books")), 1);
+
+    one.remove(&book).await.unwrap();
+    let page = one.changes_since(0).await.unwrap();
+    two.merge(one.device(), page).await.unwrap();
+    two.delete_removed(None).await.unwrap();
+    assert_eq!(files_in(&folders[1].0.join("library/books")), 0);
+}

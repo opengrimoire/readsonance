@@ -71,6 +71,8 @@ export interface DevicesState {
   readonly pairing: Pairing;
   /** The books that are coming, and those that failed, by their IDs. */
   readonly downloads: Readonly<Partial<Record<string, Download>>>;
+  /** Whether nothing works with other devices until the app starts again. */
+  readonly is_off: boolean;
   /** Whether this device cannot listen, so the others cannot call it. */
   readonly is_deaf: boolean;
   /** Why the last thing that the person asked for failed here. */

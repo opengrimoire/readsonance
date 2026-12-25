@@ -1,10 +1,13 @@
 <script lang="ts">
+  import X from "@lucide/svelte/icons/x";
+
   import type { Backend } from "../backend/types.ts";
   import type { DevicesView } from "../devices.svelte.ts";
   import { t } from "../i18n/index.svelte.ts";
   import { explainPlace } from "../music/place.ts";
   import type { PlayerView } from "../player.svelte.ts";
   import Button from "../ui/Button.svelte";
+  import IconButton from "../ui/IconButton.svelte";
 
   interface Props {
     backend: Backend;
@@ -28,7 +31,18 @@
 
 {#if problem}
   <section>
-    <p role="status">{problem}</p>
+    <div class="problem">
+      <p role="status">{problem}</p>
+      {#if notice}
+        <IconButton
+          icon={X}
+          label={t("playOn.dismiss")}
+          onclick={() => {
+            backend.dismissNotice().catch(onfail);
+          }}
+        />
+      {/if}
+    </div>
     <div>
       {#if notice}
         <Button
@@ -52,6 +66,12 @@
   section {
     display: grid;
     gap: 12px;
+  }
+
+  .problem {
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
   }
 
   p {

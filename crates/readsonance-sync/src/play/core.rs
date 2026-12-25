@@ -76,12 +76,31 @@ impl Link {
     }
 }
 
+/// How the last try to use another device ended.
+#[derive(Debug)]
+struct Ended {
+    notice: Notice,
+    /// Whether the music played there, or on the device before, so another try turns it on again.
+    is_on: bool,
+}
+
+/// A device that still plays for this one, because the person ended it without a connection.
+#[derive(Debug)]
+struct Farewell {
+    device: DeviceId,
+    token: Token,
+    /// The call that brings the last word. It is never up.
+    link: Link,
+    /// After this moment, that device ends its music alone.
+    until: Instant,
+}
+
 /// Where the music plays. There is only one state for both roles, so a device can never play for
 /// another one while its own music plays elsewhere.
 #[derive(Debug)]
 enum State {
     /// The music of this device plays for its own book.
-    Here(Option<Notice>),
+    Here(Option<Ended>),
     /// The person wants to use another device, which did not accept yet. Until then, nothing
     /// changes here.
     Joining {
@@ -121,6 +140,7 @@ pub(super) struct Core {
     /// The book that is open on this device.
     own: Option<Reading>,
     state: State,
+    farewell: Option<Farewell>,
     /// Connections that did not say yet what they want.
     waiting: BTreeMap<LineId, (DeviceId, Instant)>,
     last_line: LineId,
@@ -139,6 +159,7 @@ impl Core {
             times,
             own: None,
             state: State::Here(None),
+            farewell: None,
             waiting: BTreeMap::new(),
             last_line: 0,
             local,
@@ -222,7 +243,7 @@ impl Core {
                 }
                 return;
             }
-            State::Here(notice) if press == Press::Music(true) => *notice = None,
+            State::Here(ended) if press == Press::Music(true) => *ended = None,
             // From now on, the music of this device says whether the person wants it.
             State::Joining { is_on, .. } if matches!(press, Press::Music(_)) => *is_on = false,
             _ => {}
@@ -252,12 +273,19 @@ impl Core {
             }
             State::There { view, .. } => view.as_deref().is_some_and(is_on),
             State::Joining { is_on, .. } => *is_on,
-            // The connection was lost while that device played, and the person tries it again.
-            State::Here(Some(notice)) => notice.why == Why::Lost,
+            State::Here(Some(ended)) => ended.is_on,
             // The music of this device says it when the other one answers.
             State::Serving { .. } | State::Here(None) => false,
         };
         self.leave(End::Taken);
+        // A new session there ends the old one.
+        if self
+            .farewell
+            .as_ref()
+            .is_some_and(|old| old.device == device)
+        {
+            self.forget_farewell();
+        }
         let line = self.call(&device, true);
         self.state = State::Joining {
             device,
@@ -279,12 +307,19 @@ impl Core {
             State::There { view, .. } => view.as_deref().is_some_and(is_on),
             State::Serving { .. } => self.own.is_some(),
             // After a lost connection, only this button starts the music here.
-            State::Here(notice) => notice.is_some() && self.own.is_some(),
-            State::Joining { .. } => false,
+            State::Here(ended) => ended.is_some() && self.own.is_some(),
+            State::Joining { is_on, .. } => *is_on,
         };
         self.leave(End::Taken);
         if is_on {
             self.effects.push(Effect::Session(Input::Music(true)));
+        }
+    }
+
+    /// The person read why the music does not play on the other device.
+    pub fn dismiss(&mut self) {
+        if let State::Here(ended) = &mut self.state {
+            *ended = None;
         }
     }
 
@@ -293,14 +328,26 @@ impl Core {
         match std::mem::replace(&mut self.state, State::Here(None)) {
             State::Here(_) => {}
             State::Joining { line, .. } => self.effects.push(Effect::Hang(line)),
-            State::There { link, .. } => match link {
-                Link::Up(line) => {
+            State::There {
+                device,
+                token,
+                heard,
+                link,
+                ..
+            } => {
+                if let Link::Up(line) = link {
                     self.effects.push(Effect::Send(line.id, Message::Leave));
                     self.effects.push(Effect::Hang(line.id));
+                } else {
+                    self.forget_farewell();
+                    self.farewell = Some(Farewell {
+                        device,
+                        token,
+                        link,
+                        until: heard + self.times.lost,
+                    });
                 }
-                Link::Calling(line) => self.effects.push(Effect::Hang(line)),
-                Link::Resting(_) => {}
-            },
+            }
             State::Serving { line, .. } => {
                 if let Some(line) = line {
                     self.effects.push(Effect::Send(line.id, Message::Over(end)));
@@ -343,6 +390,22 @@ impl Core {
 
     /// A call of this device ended with a connection, or without one.
     pub fn called(&mut self, now: Instant, line: LineId, result: Result<(), Trouble>) {
+        if let Some(farewell) = &mut self.farewell
+            && farewell.link.is_calling(line)
+        {
+            match result {
+                Ok(()) => {
+                    let start = Message::Start {
+                        token: farewell.token,
+                        manner: Manner::Again,
+                    };
+                    self.effects.push(Effect::Send(line, start));
+                }
+                Err(Trouble::Unpaired) => self.farewell = None,
+                Err(_) => farewell.link = Link::Resting(now + self.times.pause),
+            }
+            return;
+        }
         match (&mut self.state, result) {
             (
                 State::Joining {
@@ -359,16 +422,8 @@ impl Core {
                 self.effects
                     .push(Effect::Send(line, Message::Start { token, manner }));
             }
-            (
-                State::Joining {
-                    line: own, device, ..
-                },
-                Err(trouble),
-            ) if *own == line => {
-                self.state = State::Here(Some(Notice {
-                    device: device.clone(),
-                    why: Why::Failed(trouble),
-                }));
+            (State::Joining { line: own, .. }, Err(trouble)) if *own == line => {
+                self.stop(Why::Failed(trouble))
             }
             (
                 State::There {
@@ -387,14 +442,10 @@ impl Core {
             (
                 State::There {
                     link: Link::Calling(own),
-                    device,
                     ..
                 },
                 Err(Trouble::Unpaired),
-            ) if *own == line => {
-                let device = device.clone();
-                self.stop(device, Why::Failed(Trouble::Unpaired));
-            }
+            ) if *own == line => self.stop(Why::Failed(Trouble::Unpaired)),
             (State::There { link, .. }, Err(_)) if link.is_calling(line) => {
                 *link = Link::Resting(now + self.times.pause);
             }
@@ -406,8 +457,17 @@ impl Core {
 
     /// The other device does not play for this one any more. Nothing starts here alone, because
     /// both could sound at the same time.
-    fn stop(&mut self, device: DeviceId, why: Why) {
-        self.state = State::Here(Some(Notice { device, why }));
+    fn stop(&mut self, why: Why) {
+        let (device, is_on) = match &self.state {
+            State::Joining { device, is_on, .. } => (device, *is_on),
+            State::There { device, view, .. } => (device, view.as_deref().is_some_and(is_on)),
+            State::Here(_) | State::Serving { .. } => return,
+        };
+        let notice = Notice {
+            device: device.clone(),
+            why,
+        };
+        self.state = State::Here(Some(Ended { notice, is_on }));
     }
 
     /// Another device called. Says the number of its connection.
@@ -431,6 +491,16 @@ impl Core {
             }
             return;
         }
+        if let Some(farewell) = &self.farewell
+            && farewell.link.is_calling(line)
+        {
+            // Any other answer says that it does not play for this device any more.
+            if matches!(message, Message::Welcome { .. }) {
+                self.effects.push(Effect::Send(line, Message::Leave));
+            }
+            self.forget_farewell();
+            return;
+        }
         match &mut self.state {
             State::Joining { line: own, .. } if *own == line => self.answered(now, line, message),
             State::There { link, .. } if link.is_calling(line) || link.is_up(line) => {
@@ -451,22 +521,22 @@ impl Core {
 
     /// The device that plays said something to this one, which reads.
     fn answered(&mut self, now: Instant, line: LineId, message: Message) {
-        let (device, is_open) = match &self.state {
-            State::Joining { device, .. } => (device.clone(), false),
-            State::There { device, link, .. } => (device.clone(), matches!(link, Link::Up(_))),
+        let is_open = match &self.state {
+            State::Joining { .. } => false,
+            State::There { link, .. } => matches!(link, Link::Up(_)),
             _ => return,
         };
         match message {
             Message::Welcome { book, .. } if !is_open => self.enter(now, line, book.as_ref()),
             Message::Busy if !is_open => {
                 self.effects.push(Effect::Hang(line));
-                self.stop(device, Why::Busy);
+                self.stop(Why::Busy);
             }
             Message::Unknown if !is_open => {
                 self.effects.push(Effect::Hang(line));
-                self.stop(device, Why::Lost);
+                self.stop(Why::Lost);
             }
-            Message::Plays(new) if is_open => {
+            Message::Plays(new) if is_open && (0.0..=1.0).contains(&new.volume) => {
                 if let State::There { heard, view, .. } = &mut self.state {
                     *heard = now;
                     *view = Some(new);
@@ -484,11 +554,11 @@ impl Core {
                     End::Unpaired => Why::Failed(Trouble::Unpaired),
                     End::Failed => Why::Failed(Trouble::Failed),
                 };
-                self.stop(device, why);
+                self.stop(why);
             }
             _ => {
                 self.effects.push(Effect::Hang(line));
-                self.stop(device, Why::Failed(Trouble::Failed));
+                self.stop(Why::Failed(Trouble::Failed));
             }
         }
     }
@@ -681,12 +751,15 @@ impl Core {
     /// A connection ended.
     pub fn broken(&mut self, now: Instant, line: LineId) {
         self.waiting.remove(&line);
+        if let Some(farewell) = &mut self.farewell
+            && farewell.link.is_calling(line)
+        {
+            farewell.link = Link::Resting(now + self.times.pause);
+            return;
+        }
         match &mut self.state {
-            State::Joining {
-                line: own, device, ..
-            } if *own == line => {
-                let device = device.clone();
-                self.stop(device, Why::Failed(Trouble::Away));
+            State::Joining { line: own, .. } if *own == line => {
+                self.stop(Why::Failed(Trouble::Away));
             }
             State::There { link, .. } => match link {
                 Link::Up(own) if own.id == line => self.call_again(),
@@ -713,6 +786,15 @@ impl Core {
         }
     }
 
+    /// Stops trying to say the last word.
+    fn forget_farewell(&mut self) {
+        if let Some(farewell) = self.farewell.take()
+            && let Link::Calling(line) = farewell.link
+        {
+            self.effects.push(Effect::Hang(line));
+        }
+    }
+
     /// The person does not trust a device any more.
     pub fn removed(&mut self, device: &DeviceId) {
         let lines: Vec<LineId> = self
@@ -725,6 +807,13 @@ impl Core {
             self.waiting.remove(&line);
             self.effects.push(Effect::Hang(line));
         }
+        if self
+            .farewell
+            .as_ref()
+            .is_some_and(|old| old.device == *device)
+        {
+            self.forget_farewell();
+        }
         match &self.state {
             State::Joining { device: with, .. }
             | State::There { device: with, .. }
@@ -733,7 +822,7 @@ impl Core {
             {
                 self.leave(End::Unpaired);
             }
-            State::Here(Some(notice)) if notice.device == *device => {
+            State::Here(Some(ended)) if ended.notice.device == *device => {
                 self.state = State::Here(None);
             }
             _ => {}
@@ -787,6 +876,12 @@ impl Core {
             .values()
             .map(|(_, since)| *since + times.answer)
             .collect();
+        if let Some(farewell) = &self.farewell {
+            wakes.push(farewell.until);
+            if let Link::Resting(until) = farewell.link {
+                wakes.push(until);
+            }
+        }
         match &self.state {
             State::Here(_) => {}
             State::Joining { until, .. } => wakes.extend(*until),
@@ -828,26 +923,16 @@ impl Core {
             self.waiting.remove(&line);
             self.effects.push(Effect::Hang(line));
         }
+        self.say_goodbye(now);
         match &mut self.state {
             State::Here(_) => {}
-            State::Joining {
-                line,
-                device,
-                until,
-                ..
-            } => {
+            State::Joining { line, until, .. } => {
                 if until.is_some_and(|until| until <= now) {
-                    let device = device.clone();
                     self.effects.push(Effect::Hang(*line));
-                    self.stop(device, Why::Failed(Trouble::Away));
+                    self.stop(Why::Failed(Trouble::Away));
                 }
             }
-            State::There {
-                device,
-                heard,
-                link,
-                ..
-            } => {
+            State::There { heard, link, .. } => {
                 let is_lost = *heard + times.lost <= now;
                 let is_silent = *heard + times.silence <= now;
                 match link {
@@ -867,8 +952,7 @@ impl Core {
                     Link::Calling(_) | Link::Resting(_) => {}
                 }
                 if is_lost {
-                    let device = device.clone();
-                    self.stop(device, Why::Lost);
+                    self.stop(Why::Lost);
                 }
             }
             State::Serving {
@@ -894,11 +978,29 @@ impl Core {
         }
     }
 
+    /// Calls the device that still plays, until it is too late to matter.
+    fn say_goodbye(&mut self, now: Instant) {
+        let Some(farewell) = &self.farewell else {
+            return;
+        };
+        if farewell.until <= now {
+            self.forget_farewell();
+            return;
+        }
+        if matches!(farewell.link, Link::Resting(until) if until <= now) {
+            let device = farewell.device.clone();
+            let link = Link::Calling(self.call(&device, false));
+            if let Some(farewell) = &mut self.farewell {
+                farewell.link = link;
+            }
+        }
+    }
+
     /// Where the music plays, for the person.
     pub fn place(&self) -> Place {
         match &self.state {
-            State::Here(notice) => Place::Here {
-                notice: notice.clone(),
+            State::Here(ended) => Place::Here {
+                notice: ended.as_ref().map(|ended| ended.notice.clone()),
             },
             State::Joining { device, .. } => Place::Joining {
                 device: device.clone(),

@@ -119,6 +119,7 @@ export const tauriBackend: Backend = {
     }),
   playOn: (id, replaces) => call<undefined>("play_on", { id, replaces }),
   playHere: () => call<undefined>("play_here"),
+  dismissNotice: () => call<undefined>("dismiss_notice"),
   chooseForBook: (id, choice) => call<undefined>("choose_for_book", { id, choice }),
   bookScenes: (id) => call<BookScenes | null>("book_scenes", { id }),
   sceneDetails: (id, place) => call<SceneDetails | null>("scene_details", { id, place }),

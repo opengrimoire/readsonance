@@ -113,13 +113,34 @@ impl Library {
     ///
     /// # Errors
     ///
-    /// The file is not the expected book, or it cannot be stored. It does not stay, because more
-    /// bytes cannot make it right.
+    /// The file is not the expected book, or it cannot be stored. A wrong file does not stay, because
+    /// more bytes cannot make it right.
     pub async fn finish_arrival(&self, book: &BookId) -> Result<(), LibraryError> {
         let path = self.arriving_path(book);
         let stored = self.store_file(&path, Some(book)).await;
-        std::fs::remove_file(&path).map_err(|source| LibraryError::Io { path, source })?;
+        if matches!(
+            stored,
+            Ok(_) | Err(LibraryError::OtherBook | LibraryError::Book(_))
+        ) {
+            std::fs::remove_file(&path).map_err(|source| LibraryError::Io { path, source })?;
+        }
         stored.map(|_| ())
+    }
+
+    /// The books with a file that did not arrive to its end.
+    pub(crate) fn arriving_books(&self) -> Result<Vec<BookId>, LibraryError> {
+        let folder = self.folder.join(BOOKS);
+        let failed = |source| LibraryError::Io {
+            path: folder.clone(),
+            source,
+        };
+        let mut books = Vec::new();
+        for entry in std::fs::read_dir(&folder).map_err(failed)? {
+            let name = entry.map_err(failed)?.file_name();
+            let book = name.to_str().and_then(|name| name.strip_suffix(ARRIVING));
+            books.extend(book.and_then(|book| BookId::try_from(book.to_owned()).ok()));
+        }
+        Ok(books)
     }
 
     pub(crate) fn arriving_path(&self, book: &BookId) -> PathBuf {

@@ -315,6 +315,8 @@ export const es: Catalog = {
   "devices.synced": "Sincronizado {when}",
   "devices.look": "Sincronizar ahora",
   "devices.name": "Nombre de este dispositivo",
+  "devices.off":
+    "Ahora no puedes usar otros dispositivos. Vuelve a abrir la aplicación para intentarlo otra vez.",
   "devices.deaf":
     "Este dispositivo no puede escuchar en la red. Aún llega a los demás, pero ellos no llegan a él.",
   "devices.removeTitle": "¿Eliminar «{name}»?",
@@ -369,6 +371,7 @@ export const es: Catalog = {
   "playOn.failed": "La música no puede sonar en {name}.",
   "playOn.take": "Reproducir ahí de todos modos",
   "playOn.retry": "Reintentar",
+  "playOn.dismiss": "Ocultar este mensaje",
   "playOn.here": "Reproducir aquí",
   "playOn.ownBook": "Usarlo para este libro",
   "playOn.youtube": "Abrir YouTube en {name}",

@@ -73,8 +73,6 @@
   let controls = $state(true);
   /** Where the person read last on another device. */
   let further = $state.raw<PlaceElsewhere | null>(null);
-  /** The last place on another device that the person did not want. */
-  let declined = $state.raw<Locator | null>(null);
 
   const chapter = $derived(opened && place ? chapterAt(opened.chapters, place.start) : -1);
   const percent = $derived(
@@ -87,6 +85,7 @@
   const end = $derived(
     place ? { section: place.start.section, offset: place.end, context: 0 } : null,
   );
+  const declined = $derived(devices.declined.get(book.id) ?? null);
   const asked = $derived(further && end && isWorthAsking(further, end, declined) ? further : null);
 
   function explain(reason: unknown): void {
@@ -443,7 +442,7 @@
       no={t("continue.no")}
       yes={t("continue.yes")}
       onno={() => {
-        declined = asked.place;
+        devices.declined.set(book.id, asked.place);
       }}
       onyes={() => {
         view?.goTo(asked.place).catch(explain);

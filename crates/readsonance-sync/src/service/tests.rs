@@ -463,9 +463,10 @@ async fn a_cue_sheet_arrives_when_it_fits_the_book() {
                 }
             }
         } else {
-            phone
-                .sees(|view| view.devices[0].trouble == Some(Trouble::Failed))
-                .await;
+            // The rest of the exchange still works.
+            phone.add_book("Only here").await;
+            phone.agrees_with(&computer).await;
+            phone.sees(|view| view.devices[0].trouble.is_none()).await;
         }
         let here: Option<CueSheet> = phone.library.cue_sheet(&book, method()).await.unwrap();
         assert_eq!(here, arrives.then_some(sheet));
@@ -581,4 +582,16 @@ async fn devices_find_each_other_on_the_network() {
     phone.sees(|view| view.devices.len() == 1).await;
     phone.agrees_with(&computer).await;
     phone.sees(|view| view.devices[0].synced.is_some()).await;
+}
+
+#[tokio::test]
+async fn a_device_alone_answers_every_command() {
+    let (devices, mut events, mut calls) = Devices::off("PC");
+    assert!(devices.view().borrow().is_off);
+    devices.look();
+    devices.invite();
+    assert!(events.recv().await.is_none());
+    assert!(calls.next().await.is_none());
+    let device = DeviceId::try_from("a".repeat(32)).unwrap();
+    assert!(devices.call(device, true).await.is_err());
 }

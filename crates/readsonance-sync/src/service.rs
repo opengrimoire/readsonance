@@ -11,7 +11,7 @@ use readsonance_library::{BookId, DeviceId, Library, LibraryError, Merged, Peer,
 use serde::Serialize;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
-use tokio::task::{AbortHandle, JoinSet};
+use tokio::task::{AbortHandle, Id, JoinSet};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use crate::books::{receive_book, send_book};
@@ -37,6 +37,10 @@ const MOST_RETRIES: u32 = 2;
 const SEARCH: Duration = Duration::from_secs(12);
 /// The most devices that can visit at the same time.
 const MOST_VISITS: usize = 16;
+/// The most calls at the same time to addresses that say that they are a device.
+const MOST_PROBES: usize = 8;
+/// The most of those addresses that one search for a known device tries.
+const MOST_TRIES: usize = 32;
 /// The pause when the system cannot accept a connection.
 const ACCEPT_PAUSE: Duration = Duration::from_millis(200);
 /// The most messages about the progress of downloads that wait. Another one follows soon.
@@ -166,6 +170,8 @@ pub struct View {
     pub pairing: Pairing,
     /// The books that are coming, and those that failed.
     pub downloads: BTreeMap<BookId, Download>,
+    /// Whether nothing works with other devices until the app starts again.
+    pub is_off: bool,
     /// Whether this device cannot listen, so the others cannot call it.
     pub is_deaf: bool,
     /// Why the last thing that the person asked for failed here.
@@ -278,7 +284,7 @@ impl Devices {
             invitations: Arc::default(),
             links: BTreeMap::new(),
             jobs: JoinSet::new(),
-            visits: 0,
+            work: BTreeMap::new(),
             downloads: BTreeMap::new(),
             queue: Arc::default(),
             progress,
@@ -296,6 +302,26 @@ impl Devices {
             view: seen,
         };
         Ok((devices, events, Calls(called)))
+    }
+
+    /// A device alone, for when the work cannot start. Reading and music do not need it.
+    #[must_use]
+    pub fn off(name: &str) -> (Self, mpsc::UnboundedReceiver<Event>, Calls) {
+        let view = View {
+            name: device_name(name),
+            is_off: true,
+            ..View::default()
+        };
+        // Nobody holds the other ends, so every command and every wait ends at once.
+        let devices = Self {
+            commands: mpsc::unbounded_channel().0,
+            view: watch::channel(view).1,
+        };
+        (
+            devices,
+            mpsc::unbounded_channel().1,
+            Calls(mpsc::unbounded_channel().1),
+        )
     }
 
     /// What the person sees now and later.
@@ -436,6 +462,16 @@ enum Finished {
     Fetched(BookId, Result<(), SyncError>),
 }
 
+/// What a job works on, to know what ended when it gives no result.
+enum Job {
+    Exchange(DeviceId),
+    Visit,
+    Probe,
+    Pair,
+    Fetch(BookId),
+    Call,
+}
+
 struct Progress {
     book: BookId,
     here: u64,
@@ -455,7 +491,8 @@ struct Service {
     invitations: Arc<Invitations>,
     links: BTreeMap<DeviceId, Link>,
     jobs: JoinSet<Finished>,
-    visits: usize,
+    /// What each job works on.
+    work: BTreeMap<Id, Job>,
     downloads: BTreeMap<BookId, AbortHandle>,
     /// Lets one book come at a time.
     queue: Arc<Mutex<()>>,
@@ -483,11 +520,14 @@ impl Service {
                     self.welcome(stream);
                     Ok(())
                 }
-                Some(finished) = self.jobs.join_next() => match finished {
-                    Ok(finished) => self.finish(finished).await,
+                Some(finished) = self.jobs.join_next_with_id() => match finished {
+                    Ok((id, finished)) => {
+                        self.end(id, false);
+                        self.finish(finished).await
+                    }
                     // The person stopped it, or it failed in a way that nobody expected.
-                    Err(_) => {
-                        self.forget_jobs();
+                    Err(error) => {
+                        self.end(error.id(), true);
                         Ok(())
                     }
                 },
@@ -535,7 +575,7 @@ impl Service {
                 self.listen().await;
                 self.state.pairing = Pairing::Searching;
                 let (local, found) = (self.local.clone(), self.found.clone());
-                self.jobs.spawn(async move {
+                self.start(Job::Pair, async move {
                     Finished::Paired(find_and_pair(&local, &code, address, found).await)
                 });
                 Ok(())
@@ -670,13 +710,13 @@ impl Service {
         let is_local = stream
             .peer_addr()
             .is_ok_and(|address| self.local.network.allows(address.ip()));
-        if !is_local || self.visits >= MOST_VISITS {
+        if !is_local || self.count(|job| matches!(job, Job::Visit)) >= MOST_VISITS {
             return;
         }
-        self.visits += 1;
         let (local, invitations) = (self.local.clone(), self.invitations.clone());
-        self.jobs
-            .spawn(async move { Finished::Visited(visit(&local, stream, &invitations).await) });
+        self.start(Job::Visit, async move {
+            Finished::Visited(visit(&local, stream, &invitations).await)
+        });
     }
 
     fn plan(&mut self) {
@@ -689,6 +729,7 @@ impl Service {
     fn exchange_when_due(&mut self) {
         let now = Instant::now();
         let found = addresses(&self.found.borrow());
+        let mut called = Vec::new();
         for link in self.links.values_mut() {
             if link.is_working || link.due.is_none_or(|due| due > now) {
                 continue;
@@ -696,15 +737,18 @@ impl Service {
             link.due = None;
             link.is_working = true;
             link.is_urgent = false;
-            let (local, peer, found) = (self.local.clone(), link.peer.clone(), found.clone());
-            self.jobs.spawn(async move {
+            called.push(link.peer.clone());
+        }
+        for peer in called {
+            let (local, found) = (self.local.clone(), found.clone());
+            self.start(Job::Exchange(peer.device.clone()), async move {
                 Finished::Exchanged(call_to_exchange(&local, &peer, &found).await)
             });
         }
     }
 
     /// Calls the addresses that are new on the network. One of them can be a device of the person
-    /// that changed its address or just started.
+    /// that changed its address or just started. The others wait until a call ends.
     fn probe(&mut self) {
         let found = addresses(&self.found.borrow_and_update());
         self.tried.retain(|address| found.contains(address));
@@ -712,12 +756,16 @@ impl Service {
             return;
         }
         let peers: Vec<Peer> = self.links.values().map(|link| link.peer.clone()).collect();
-        for address in found {
-            if !self.tried.insert(address) {
-                continue;
-            }
+        let running = self.count(|job| matches!(job, Job::Probe));
+        let new: Vec<SocketAddr> = found
+            .into_iter()
+            .filter(|address| !self.tried.contains(address))
+            .take(MOST_PROBES.saturating_sub(running))
+            .collect();
+        for address in new {
+            self.tried.insert(address);
             let (local, peers) = (self.local.clone(), peers.clone());
-            self.jobs.spawn(async move {
+            self.start(Job::Probe, async move {
                 // Somebody else can use the app on the same network.
                 let Ok((peer, mut channel)) = local.call(address, &peers, Purpose::Exchange).await
                 else {
@@ -747,7 +795,7 @@ impl Service {
         let found = addresses(&self.found.borrow());
         let (local, progress) = (self.local.clone(), self.progress.clone());
         let (queue, wanted) = (self.queue.clone(), book.clone());
-        let job = self.jobs.spawn(async move {
+        let job = self.start(Job::Fetch(book.clone()), async move {
             let _turn = queue.lock().await;
             let result = fetch_book(&local, &peers, &found, &wanted, &progress).await;
             Finished::Fetched(wanted, result)
@@ -769,7 +817,7 @@ impl Service {
         };
         let (local, peer) = (self.local.clone(), link.peer.clone());
         let found = addresses(&self.found.borrow());
-        self.jobs.spawn(async move {
+        self.start(Job::Call, async move {
             let mut outcome = None;
             if is_first {
                 let exchanged = call_to_exchange(&local, &peer, &found).await;
@@ -807,16 +855,16 @@ impl Service {
             Finished::Called(None) => {}
             Finished::Called(Some(outcome)) => self.note(outcome).await?,
             Finished::Visited(visit) => {
-                self.visits = self.visits.saturating_sub(1);
                 match visit {
                     Ok(Visited::Exchanged(outcome)) => self.note(outcome).await?,
                     Ok(Visited::Paired(device)) => self.meet(&device).await?,
-                    Ok(Visited::Play(device, channel)) => {
+                    // The person can remove a device while it calls.
+                    Ok(Visited::Play(device, channel)) if self.links.contains_key(&device) => {
                         // Without an owner of the music the connection ends, and the caller sees it.
                         let _ = self.calls.send(Call::Visit(device, channel));
                     }
                     // Whoever called sees the reason of an error.
-                    Ok(Visited::Book) | Err(_) => {}
+                    Ok(Visited::Book | Visited::Play(..)) | Err(_) => {}
                 }
             }
             Finished::Paired(Ok(device)) => {
@@ -906,20 +954,39 @@ impl Service {
         Ok(())
     }
 
-    /// After jobs ended without a result.
-    fn forget_jobs(&mut self) {
-        self.visits = self.visits.min(self.jobs.len());
-        for link in self.links.values_mut() {
-            link.is_working = false;
+    fn start(
+        &mut self,
+        job: Job,
+        work: impl Future<Output = Finished> + Send + 'static,
+    ) -> AbortHandle {
+        let handle = self.jobs.spawn(work);
+        self.work.insert(handle.id(), job);
+        handle
+    }
+
+    fn count(&self, is_one: impl Fn(&Job) -> bool) -> usize {
+        self.work.values().filter(|job| is_one(job)).count()
+    }
+
+    /// Forgets a job that ended. One that `is_lost` gave no result, so what waited for it stops.
+    fn end(&mut self, id: Id, is_lost: bool) {
+        match self.work.remove(&id) {
+            Some(Job::Probe) => self.probe(),
+            Some(Job::Exchange(device)) if is_lost => {
+                if let Some(link) = self.links.get_mut(&device) {
+                    link.is_working = false;
+                }
+            }
+            Some(Job::Pair) if is_lost => self.state.pairing = Pairing::None,
+            // The person can have asked for the same book again.
+            Some(Job::Fetch(book))
+                if is_lost && self.downloads.get(&book).is_some_and(|job| job.id() == id) =>
+            {
+                self.downloads.remove(&book);
+                self.state.downloads.remove(&book);
+            }
+            _ => {}
         }
-        if self.state.pairing == Pairing::Searching {
-            self.state.pairing = Pairing::None;
-        }
-        self.downloads.retain(|_, job| !job.is_finished());
-        let running = &self.downloads;
-        self.state
-            .downloads
-            .retain(|book, download| running.contains_key(book) || download.trouble.is_some());
     }
 
     fn publish(&mut self) {
@@ -1022,7 +1089,11 @@ async fn reach(
     purpose: &Purpose,
 ) -> Result<(Peer, Channel), SyncError> {
     let last = peer.address.as_ref().and_then(|text| text.parse().ok());
-    let others = found.iter().copied().filter(|one| Some(*one) != last);
+    let others = found
+        .iter()
+        .copied()
+        .filter(|one| Some(*one) != last)
+        .take(MOST_TRIES);
     let mut trouble = SyncError::Silence;
     for address in last.into_iter().chain(others) {
         match local

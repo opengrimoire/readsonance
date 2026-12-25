@@ -58,6 +58,7 @@ const STATES: Readonly<Record<string, Partial<DevicesState>>> = {
     ),
     is_deaf: true,
   },
+  off: { is_off: true },
   inviting: { invitation: FIXTURE_INVITATION },
 };
 
@@ -87,6 +88,7 @@ export class FixtureDevices {
       invitation: null,
       pairing: { state: "none" },
       downloads: {},
+      is_off: false,
       is_deaf: false,
       trouble: null,
       ...state,

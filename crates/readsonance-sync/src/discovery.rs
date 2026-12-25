@@ -13,6 +13,8 @@ use crate::network::Network;
 const SERVICE: &str = "_readsonance._tcp.local.";
 /// The most devices that this one remembers. Anybody on the network can invent them.
 const MOST_FOUND: usize = 64;
+/// The most addresses of one device. A computer with virtual networks has several.
+const MOST_ADDRESSES: usize = 16;
 
 /// The devices that say that they are there, by their random name.
 pub(crate) type Found = BTreeMap<String, Vec<SocketAddr>>;
@@ -73,6 +75,7 @@ fn follow(event: ServiceEvent, own: &str, tell: &watch::Sender<Found>) {
                 .map(|address| SocketAddr::new(address, service.get_port()))
                 .collect();
             addresses.sort_unstable();
+            addresses.truncate(MOST_ADDRESSES);
             let name = service.get_fullname().to_owned();
             tell.send_if_modified(|found| {
                 let has_room = found.len() < MOST_FOUND || found.contains_key(&name);

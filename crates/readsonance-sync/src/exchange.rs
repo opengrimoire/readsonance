@@ -3,7 +3,7 @@
 //! One takes and the other gives, and then they change places. The one that takes says how far it
 //! has read, so it gets only what is new, and a connection that ends in the middle loses nothing.
 
-use readsonance_library::{BookId, Library, Merged, Page, Peer};
+use readsonance_library::{BookId, Library, LibraryError, Merged, Page, Peer};
 use readsonance_scenes::{CueSheet, method};
 use serde::{Deserialize, Serialize};
 
@@ -99,14 +99,17 @@ async fn take(
     result: &mut Exchanged,
 ) -> Result<(), SyncError> {
     let mut since = peer.cursor;
+    let mut has_restarted = false;
     loop {
         send(channel, &Ask::Changes { since }).await?;
         let page: Page = receive(channel, LARGE).await?;
         let (next, more) = (page.next, page.more);
         // A device that lost its data starts again from the beginning, but only once.
-        if more && next <= since && !result.merged.is_empty() {
+        let restarts = next <= since;
+        if more && (page.changes.is_empty() || (restarts && has_restarted)) {
             return Err(SyncError::Wrong("page"));
         }
+        has_restarted |= restarts;
         let merged = library.merge(&peer.device, page).await?;
         if let Some(known) = &mut result.known {
             // What came from the other device is not new for it.
@@ -144,10 +147,16 @@ async fn take_sheets(
         let Some(sheet) = receive::<Option<CueSheet>>(channel, LARGE).await? else {
             continue;
         };
-        let sections = library.contents(&book).await?.sections;
+        let sections = match library.contents(&book).await {
+            Ok(contents) => contents.sections,
+            // The person removed it a moment ago.
+            Err(LibraryError::UnknownBook) => continue,
+            Err(error) => return Err(error.into()),
+        };
         let lengths: Vec<u32> = sections.iter().map(|section| section.length).collect();
+        // A sheet that does not fit the book is of no use, but the rest of the exchange is.
         if sheet.method != method || !sheet.is_sound(&lengths) {
-            return Err(SyncError::Wrong("cue sheet"));
+            continue;
         }
         library.save_cue_sheet(&book, method, &sheet).await?;
         result.sheets.push(book);

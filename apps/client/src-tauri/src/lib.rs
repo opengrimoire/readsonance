@@ -136,6 +136,7 @@ pub fn run() -> Result<(), tauri::Error> {
             devices::place_elsewhere,
             devices::play_on,
             devices::play_here,
+            devices::dismiss_notice,
             characters::book_characters,
             characters::character_tracks,
             scenes::book_scenes,

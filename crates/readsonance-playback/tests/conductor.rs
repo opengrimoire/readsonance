@@ -832,3 +832,24 @@ fn a_choice_from_another_device_plays_here_or_the_nearest_track_does() {
     };
     assert_eq!(play.reasons[0], Reason::StandIn);
 }
+
+#[test]
+fn a_theme_of_music_that_only_another_device_has_is_not_replaced() {
+    let mut test = with_a_theme();
+    test.does(Input::Choices {
+        book: book("a"),
+        choices: BookChoices {
+            kept_themes: vec![(place(100), vec![track_id("gone")])],
+            ..BookChoices::default()
+        },
+    });
+    let (first, _) = test.read(0).play();
+    test.does(Input::Heard(first, Signal::Sounding)).wait(5);
+    test.read(SCENE).wait(40);
+    let theme = scenes(&test).characters().list.remove(0).tracks;
+    assert!(theme.len() >= 3, "this device still has a theme");
+    test.does(Input::Listen(theme[0].id.clone()));
+    let (play, _) = test.play();
+    test.does(Input::Heard(play, Signal::Sounding));
+    assert_eq!(test.conductor.new_themes(), []);
+}

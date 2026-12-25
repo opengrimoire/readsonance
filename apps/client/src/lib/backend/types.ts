@@ -306,6 +306,8 @@ export interface Backend {
   playOn(device: string, replaces: boolean): Promise<void>;
   /** Plays the music on this device again. */
   playHere(): Promise<void>;
+  /** Forgets why the music does not play on the other device. */
+  dismissNotice(): Promise<void>;
   /** Changes what the person wants to hear in a book. */
   chooseForBook(id: string, choice: BookChoice): Promise<void>;
   /** The scenes of the open book, or `null` before the player knows the book. */

@@ -504,6 +504,15 @@ impl Conductor {
                 tracks: tracks.clone(),
             })
         });
+        // Another device can have the music of a stored theme that is not here. That theme stays.
+        let is_stored = |place: &Locator| {
+            let character = character_at(characters, (place.section, place.offset));
+            self.choices.kept_themes.iter().any(|(other, tracks)| {
+                character_at(characters, (other.section, other.offset)) == character
+                    && !tracks.iter().any(|track| self.pool.is_blocked(track))
+            })
+        };
+        let themes = themes.filter(|theme| !is_stored(&theme.place));
         let themes: Vec<_> = themes.collect();
         self.stored_themes = kept.len();
         // From here, they follow the IDs of the pool as the ones that are stored already.

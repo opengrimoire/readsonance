@@ -143,7 +143,8 @@ impl Library {
             writer.set(Kind::Book, record, TITLE, title).await?;
             writer.set(Kind::Book, record, AUTHORS, &authors).await?;
             writer.set(Kind::Book, record, LANGUAGE, language).await?;
-            writer.set(Kind::Book, record, REMOVED, &false).await?;
+            // A removal on another device that did not arrive yet is older than this.
+            writer.renew(Kind::Book, record, REMOVED, &false).await?;
             if new {
                 let now = self.time.now();
                 writer.set(Kind::Book, record, ADDED, &now).await?;
@@ -306,7 +307,7 @@ impl Library {
     }
 
     /// Deletes the copies of the books that the person removed on another device, except the one
-    /// that is open. Says which ones.
+    /// that is open. Says which ones. What arrived of such a book goes too.
     ///
     /// # Errors
     ///
@@ -331,8 +332,23 @@ impl Library {
                 deleted.push(book);
             }
         }
+        let mut stopped = Vec::new();
+        for book in self.arriving_books()? {
+            let is_removed: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM fields
+                 WHERE kind = ? AND record = ? AND field = ? AND value = 'true')",
+            )
+            .bind(Kind::Book.as_str())
+            .bind(book.as_str())
+            .bind(REMOVED)
+            .fetch_one(writer.connection())
+            .await?;
+            if is_removed && open != Some(&book) {
+                stopped.push(book);
+            }
+        }
         writer.commit().await?;
-        for book in &deleted {
+        for book in deleted.iter().chain(&stopped) {
             self.delete_copy(book)?;
         }
         Ok(deleted)

@@ -310,6 +310,7 @@ export const en = {
   "devices.synced": "Synced {when}",
   "devices.look": "Sync now",
   "devices.name": "Name of this device",
+  "devices.off": "Other devices are not available now. Start the app again to try once more.",
   "devices.deaf":
     "This device cannot listen on the network. It still reaches the others, but they cannot reach it.",
   "devices.removeTitle": "Remove “{name}”?",
@@ -361,6 +362,7 @@ export const en = {
   "playOn.failed": "The music cannot play on {name}.",
   "playOn.take": "Play there anyway",
   "playOn.retry": "Try again",
+  "playOn.dismiss": "Hide this message",
   "playOn.here": "Play here",
   "playOn.ownBook": "Use it for this book",
   "playOn.youtube": "Open YouTube on {name}",

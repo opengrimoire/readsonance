@@ -69,6 +69,12 @@ test("says what is wrong with each device", async ({ page }) => {
   await expect(page.getByRole("listitem").filter({ hasText: "Tablet" })).toContainText("Syncing");
 });
 
+test("says that other devices are not available", async ({ page }) => {
+  await openDevices(page, "devices=off");
+  await expect(page.getByText("Other devices are not available now")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show a code" })).toHaveCount(0);
+});
+
 test("removes a device only after a question", async ({ page }) => {
   await openDevices(page, "devices=paired");
   await page.getByRole("button", { name: "Remove: Phone" }).click();
@@ -169,6 +175,15 @@ test("says that the connection is lost, also while the bars are hidden", async (
   await expect(music).not.toContainText("The connection with Desk computer was lost");
 });
 
+test("forgets a lost connection when the person has read about it", async ({ page }) => {
+  await openBook(page, "devices=paired&where=lost");
+  const music = await openMusic(page);
+  await expect(music).toContainText("The connection with");
+  await music.getByRole("button", { name: "Hide this message" }).click();
+  await expect(music).not.toContainText("The connection with");
+  await expect(music.getByRole("button", { name: "Play music" })).toBeVisible();
+});
+
 test("turns off the buttons that the other device cannot hear", async ({ page }) => {
   await openBook(page, "player=playing&devices=paired&where=broken");
   const music = await openMusic(page);
@@ -228,6 +243,16 @@ test("does not repeat the question about a place that the person declined", asyn
   await expect(question(page)).toHaveCount(0);
   await tell(3600);
   await expect(question(page)).toBeVisible();
+});
+
+test("remembers the declined place when the book opens again", async ({ page }) => {
+  await openBook(page, "devices=paired&further=2:3000");
+  await page.getByRole("button", { name: "Stay here" }).click();
+  await page.getByRole("button", { name: "Library" }).click();
+  await page.getByRole("button", { name: /Alice/ }).first().click();
+  await expect(page.locator("footer .percent")).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(question(page)).toHaveCount(0);
 });
 
 test("does not ask about a place that the person has passed", async ({ page }) => {
