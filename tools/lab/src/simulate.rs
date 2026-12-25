@@ -7,6 +7,7 @@ use readsonance_director::simulate::{Habit, Simulation, rank};
 use readsonance_director::{Config, FileId, Source, Track};
 use readsonance_music::catalog::{CatalogTrack, Link, read_catalog};
 use readsonance_music::vocabulary::{Tags, Vocals};
+use readsonance_music::{Guess, guess};
 use readsonance_scenes::cue_sheet;
 
 use crate::books::{BookEntry, Split, load};
@@ -61,6 +62,20 @@ pub fn run(
     );
     compare(&gate, &scenes, &described)?;
 
+    let named: Vec<Pair> = catalog
+        .iter()
+        .map(|track| Pair {
+            seen: names_of(track).tags,
+            truth: track.known().tags,
+        })
+        .filter(|pair| pair.seen != Tags::default())
+        .collect();
+    println!(
+        "{} tracks of the catalog with a word in the title, before any analysis",
+        named.len()
+    );
+    compare(&gate, &scenes, &named)?;
+
     let videos = catalog.iter().map(playable);
     let files = (0..).zip(&open).map(|(number, track)| Track {
         id: format!("open{number:08}")
@@ -109,6 +124,12 @@ pub fn run(
         };
         let report = both.run(Habit::Steady, Duration::from_hours(HOURS));
         println!("  catalog and files, Steady: {report}");
+        let only_names = Simulation {
+            tracks: catalog.iter().map(playable_by_name).collect(),
+            ..both
+        };
+        let report = only_names.run(Habit::Steady, Duration::from_hours(HOURS));
+        println!("  only the words of the titles, Steady: {report}");
     }
     Ok(())
 }
@@ -144,6 +165,21 @@ fn playable(track: &CatalogTrack) -> Track {
         is_loop: false,
         length: None,
         peak: None,
+    }
+}
+
+/// What the app guesses about a track before it hears it, when its album is a soundtrack.
+fn names_of(track: &CatalogTrack) -> Guess {
+    let album = track.work.as_ref().map(|work| format!("{work} Soundtrack"));
+    guess(track.title.as_str(), album.as_deref())
+}
+
+fn playable_by_name(track: &CatalogTrack) -> Track {
+    let words = names_of(track);
+    Track {
+        tags: words.tags,
+        vocals: words.vocals,
+        ..playable(track)
     }
 }
 

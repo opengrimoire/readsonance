@@ -15,6 +15,8 @@ const DATABASE: &str = "library.db";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 /// One write and a few reads at the same time. Each connection has its own cache in memory.
 const CONNECTIONS: u32 = 3;
+/// Bytes in a page of a new database. Five analyses of a track fit in one, with little space lost.
+const PAGE_SIZE: u32 = 8192;
 
 /// The library of this device.
 #[derive(Clone)]
@@ -47,6 +49,7 @@ impl Library {
         let options = SqliteConnectOptions::new()
             .filename(folder.join(DATABASE))
             .create_if_missing(true)
+            .page_size(PAGE_SIZE)
             .journal_mode(SqliteJournalMode::Wal)
             .synchronous(SqliteSynchronous::Normal)
             .busy_timeout(BUSY_TIMEOUT);
