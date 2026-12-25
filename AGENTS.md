@@ -25,11 +25,11 @@ The music matching is the product. The reader around it must be good, but it is 
 **Decided:**
 
 - It works on desktop and mobile, with sync between them.
-- It is free, local and open source. The project has no money, so it must be efficient and use little space.
+- It is free, local and open source. The project has no money, so it must be fast and use little memory and disk space.
 - The match considers the type of music, its instruments and its peaks, together with the reading position and pace.
 - Characters can have their own theme, which adds personality and helps to recognize who is present. It must never feel repetitive.
 - Understanding text and understanding music are both automatic. Users, including composers, can contribute to the music data.
-- YouTube comes first, because it has many official soundtracks. Local files are supported. Spotify is a later source, because its API is restrictive.
+- Everything works with local music files too, not only with YouTube. YouTube is the first online source, because it has many official soundtracks. Spotify is a later source, because its API is restrictive.
 - It opens as many bought e-books as possible. It respects the limits of DRM.
 - It converts PDF files intelligently to a reflowable e-reader format.
 - Physical e-readers stay in mind in every design, even before there is one to test with.
@@ -53,7 +53,11 @@ The music matching is the product. The reader around it must be good, but it is 
 - Scenes and tracks are described with one small, versioned vocabulary: mood, energy, tension, setting, function and instruments. Matching compares those tags, so the data stays small, editable and independent of any model.
 - Music data is a set of small static files with tags and links, never audio. The first delivery is over HTTPS, and contributions are pull requests. BitTorrent makes sense only if the project later shares freely licensed audio.
 
-**Open:** the license of the music data, and the sync transport.
+- Every book format, PDF included, becomes an EPUB when it is imported. The reader, the positions and the analysis know only EPUB.
+- Sync is small and goes directly between the paired devices of one person on the local network, without a server. It carries positions, choices, themes and analysis. Books travel only by choice, and music never does.
+- A track has its own ID and can have many sources. MusicBrainz IDs and file paths are never required to identify it.
+
+**Open:** the license of the music data.
 
 ## Rules for music sources
 
@@ -69,6 +73,9 @@ These come from the [YouTube developer policies](https://developers.google.com/y
 
 ## Engineering rules
 
+- Coding agents write the code, so aim high. Do not choose a weaker solution only because the better one is a lot of work. The real limits are quality, memory, maintenance and the maintainer's time.
+- Own what makes the product different, such as matching, playback decisions and themes. Reuse mature libraries for the rest, such as page layout, decoding and encryption.
+- The personal books and music of the maintainer are private. Their files, titles and analysis never go into commits, pull requests, CI or requests to other services.
 - Web code is plain Svelte 5 with runes, TypeScript and `pnpm`. Do not use SvelteKit. Rust uses edition 2024.
 - Do not build implicit state machines. A process with states has one state type and one owner of its transitions. This matters most for playback.
 - Treat books, metadata, music data and web content as hostile. Validate them at the boundary, with limits on size and count.
