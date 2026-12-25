@@ -443,8 +443,8 @@ impl Conductor {
     }
 
     /// The next time that something can change by itself.
-    pub fn wake(&self, now: Duration) -> Option<Duration> {
-        self.director.wake(now)
+    pub fn wake(&self) -> Option<Duration> {
+        self.director.wake()
     }
 
     /// When each track was last heard.

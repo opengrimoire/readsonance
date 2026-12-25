@@ -99,7 +99,7 @@ impl Room {
         let end = self.now + time;
         loop {
             let news = self.news.keys().next().copied();
-            let wake = self.reading.conductor.wake(self.now);
+            let wake = self.reading.conductor.wake();
             let next = news.into_iter().chain(wake).chain([end]).min().unwrap();
             if self.sounding.is_empty() {
                 self.silence += next - self.now;

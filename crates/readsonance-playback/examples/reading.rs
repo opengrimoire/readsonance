@@ -62,7 +62,7 @@ impl Room {
     }
 
     fn obey(&mut self, orders: Vec<(SourceKind, Order)>) {
-        self.wake = self.reading.conductor.wake(self.now());
+        self.wake = self.reading.conductor.wake();
         let view = self.reading.conductor.view(self.now());
         for (_, order) in orders {
             if let (Order::Play(start), Some(track)) = (&order, &view.track) {

@@ -299,6 +299,8 @@ pub struct Director {
     failures: BTreeMap<SourceKind, u32>,
     plays: u64,
     commands: Vec<Command>,
+    /// The last time that the director looked at everything.
+    reviewed: Duration,
 }
 
 impl Director {
@@ -321,6 +323,7 @@ impl Director {
             failures: BTreeMap::new(),
             plays: 0,
             commands: Vec::new(),
+            reviewed: Duration::ZERO,
         }
     }
 
@@ -416,8 +419,11 @@ impl Director {
         std::mem::take(&mut self.commands)
     }
 
-    /// The next time that something can change without an event.
-    pub fn wake(&self, now: Duration) -> Option<Duration> {
+    /// The next time that something can change without an event. It can be in the past, when the
+    /// caller comes late: then it calls [`Director::tick`] at once.
+    pub fn wake(&self) -> Option<Duration> {
+        // The present would hide a moment that passed after the last review.
+        let now = self.reviewed;
         let settles = self.reading.settles();
         let next_scene = self
             .reading
@@ -994,6 +1000,7 @@ impl Director {
 
     /// Compares the state with this moment, after every event and at every wake.
     fn review(&mut self, now: Duration) {
+        self.reviewed = now;
         if let State::Playing(play) | State::Planned(play) = &self.state
             && play.sound == Sound::Starting
             && now.saturating_sub(play.since) >= self.config.start_limit

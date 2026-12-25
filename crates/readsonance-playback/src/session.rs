@@ -308,7 +308,7 @@ struct Task<Youtube> {
 impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
     async fn run(mut self, mut messages: UnboundedReceiver<Message>) {
         loop {
-            let wake = self.conductor.wake(self.clock.now());
+            let wake = self.conductor.wake();
             let wake = wake.map(|time| self.clock.at(time));
             let refresh = self.refresh.due();
             let unsaved = self.unsaved;

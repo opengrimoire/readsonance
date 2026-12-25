@@ -205,7 +205,7 @@ impl Simulation {
                 )
             });
             let next_move = moves.peek().map(|(time, _)| *time);
-            let wake = director.wake(now);
+            let wake = director.wake();
             let Some(next) = [sounds, ends, next_move, wake].into_iter().flatten().min() else {
                 break;
             };

@@ -131,7 +131,7 @@ impl Test {
     fn wait(&mut self, time: u64) -> &mut Self {
         let end = self.now + seconds(time);
         self.commands.clear();
-        while let Some(wake) = self.director.wake(self.now).filter(|wake| *wake <= end) {
+        while let Some(wake) = self.director.wake().filter(|wake| *wake <= end) {
             assert!(wake > self.now);
             self.now = wake;
             self.commands.extend(self.director.tick(wake));
@@ -186,6 +186,19 @@ impl Test {
             })
             .collect()
     }
+}
+
+#[test]
+fn a_moment_that_passes_before_the_wake_is_asked_is_not_lost() {
+    let mut test = Test::before_reading(&[REST], vec![track("rest", 1, REST)]);
+    test.show(0);
+    let settles = test.now + seconds(4);
+    // The machine was busy, and the page counts already when the player asks.
+    test.now = settles + seconds(1);
+    assert_eq!(test.director.wake(), Some(settles));
+    let commands = test.director.tick(test.now);
+    assert!(matches!(commands[..], [Command::Play { .. }]));
+    assert_eq!(test.director.wake(), Some(test.now + seconds(20)));
 }
 
 #[test]
@@ -669,7 +682,7 @@ fn no_order_of_events_breaks_the_rules() {
                 assert_eq!(chosen, Some(&play.track), "{context}");
                 assert!(!play.reasons.is_empty(), "{context}");
             }
-            if let Some(wake) = test.director.wake(test.now) {
+            if let Some(wake) = test.director.wake() {
                 assert!(wake > test.now, "{context}");
             }
             let started: Vec<_> = test

@@ -139,7 +139,7 @@ impl Test {
     fn wait(&mut self, time: u64) -> &mut Self {
         let end = self.now + seconds(time);
         self.orders.clear();
-        while let Some(wake) = self.conductor.wake(self.now).filter(|wake| *wake <= end) {
+        while let Some(wake) = self.conductor.wake().filter(|wake| *wake <= end) {
             assert!(wake > self.now);
             self.now = wake;
             self.orders.extend(self.conductor.tick(wake));
