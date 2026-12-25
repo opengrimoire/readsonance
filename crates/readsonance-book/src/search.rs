@@ -198,7 +198,7 @@ mod tests {
             is_boilerplate: false,
         };
         let places = Query::new("here").find(&paragraph);
-        let shown = vec!["abcdefg"; 7].join(" ");
+        let shown = ["abcdefg"; 7].join(" ");
         assert_eq!(places[0].before, format!("{shown} "));
         assert_eq!(places[0].after, format!(" {shown}"));
     }

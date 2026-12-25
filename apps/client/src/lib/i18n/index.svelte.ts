@@ -43,3 +43,13 @@ export function t(key: TextKey, values: Readonly<Record<string, string | number>
     return value === undefined ? whole : String(value);
   });
 }
+
+/**
+ * Writes the size of a file in the current language.
+ *
+ * @param bytes - The size in bytes.
+ */
+export function formatSize(bytes: number): string {
+  const format = { style: "unit", unit: "megabyte", maximumFractionDigits: 0 } as const;
+  return new Intl.NumberFormat(current.language, format).format(bytes / 1_000_000);
+}

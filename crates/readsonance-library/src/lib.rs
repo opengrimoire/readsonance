@@ -7,6 +7,7 @@
 //! The folder holds a database, a copy of each book and its cover. A book is known by the hash of
 //! the file that the person added, so two devices that add the same file have the same book.
 
+mod analysis;
 mod books;
 mod changes;
 mod clock;

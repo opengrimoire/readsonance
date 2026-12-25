@@ -1,6 +1,7 @@
 //! The shell of the app. It passes commands and events between the interface and the crates,
 //! which hold the logic.
 
+mod analysis;
 mod books;
 mod error;
 mod reading;
@@ -30,16 +31,17 @@ pub fn run() -> Result<(), tauri::Error> {
         .setup(|tauri| {
             let folder = tauri.path().app_data_dir()?.join(LIBRARY);
             let file = std::env::args_os().nth(1).map(PathBuf::from);
-            let app = tauri::async_runtime::block_on(async {
+            let (library, opened_with) = tauri::async_runtime::block_on(async {
                 std::fs::create_dir_all(&folder)?;
                 let library = Library::open(&folder, Limits::default(), SystemTime).await?;
                 let opened_with = match file {
                     Some(file) => Some(books::add_file(&library, &file).await),
                     None => None,
                 };
-                Ok::<_, Box<dyn std::error::Error>>(App::new(library, opened_with))
+                Ok::<_, Box<dyn std::error::Error>>((library, opened_with))
             })?;
-            tauri.manage(app);
+            let analysis = analysis::start(tauri.handle(), library.clone())?;
+            tauri.manage(App::new(library, analysis, opened_with));
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -65,6 +67,9 @@ pub fn run() -> Result<(), tauri::Error> {
             books::remove_book,
             books::book_cover,
             books::opened_with,
+            analysis::analysis_status,
+            analysis::resume_analysis,
+            analysis::stop_analysis,
             reading::open_book,
             reading::close_book,
             reading::read_text,

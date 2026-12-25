@@ -8,6 +8,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
+use crate::analysis::or_log;
 use crate::books::book_id;
 use crate::error::{AppError, ErrorCode};
 use crate::state::{App, OpenArchive};
@@ -55,6 +56,7 @@ pub async fn open_book(app: State<'_, App>, id: String) -> Result<OpenedBook, Ap
             path,
         })
         .collect();
+    or_log(app.analysis.open(book.clone(), place));
     app.set_open(Some(OpenArchive { book, archive }))?;
     Ok(OpenedBook {
         sections: contents.sections,
@@ -67,6 +69,7 @@ pub async fn open_book(app: State<'_, App>, id: String) -> Result<OpenedBook, Ap
 /// Closes the open book.
 #[tauri::command(async)]
 pub fn close_book(app: State<'_, App>) -> Result<(), AppError> {
+    or_log(app.analysis.close());
     app.set_open(None)
 }
 
@@ -90,7 +93,10 @@ pub fn read_file(app: State<'_, App>, id: String, path: String) -> Result<Respon
 /// Stores where the person is.
 #[tauri::command]
 pub async fn save_place(app: State<'_, App>, id: String, place: Locator) -> Result<(), AppError> {
-    Ok(app.library.save_position(&book_id(id)?, &place).await?)
+    let book = book_id(id)?;
+    app.library.save_position(&book, &place).await?;
+    or_log(app.analysis.moved(book, place));
+    Ok(())
 }
 
 /// Finds a place in the whole book, when the text of its section changed.

@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { Locator } from "../reader/locator.ts";
 import type {
   AddedFile,
+  AnalysisStatus,
   Backend,
   BookEntry,
   Found,
@@ -65,6 +66,14 @@ export const tauriBackend: Backend = {
   resolvePlace: (id, place) => call<Locator | null>("resolve_place", { id, place }),
   search: (id, query) => call<Found[]>("search_book", { id, query }),
   openLink: (address) => call<undefined>("open_link", { address }),
+
+  analysisStatus: () => call<AnalysisStatus>("analysis_status"),
+  resumeAnalysis: () => call<undefined>("resume_analysis"),
+  stopAnalysis: () => call<undefined>("stop_analysis"),
+  onAnalysisChanged: (listener): Promise<Unsubscribe> =>
+    listen<AnalysisStatus>("analysis-changed", (event) => {
+      listener(event.payload);
+    }),
 
   readSetting: (name: SettingName) => call<unknown>("read_setting", { name }),
   saveSetting: (name, value) => call<undefined>("save_setting", { name, value }),

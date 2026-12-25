@@ -1,6 +1,14 @@
 import type { Locator } from "../reader/locator.ts";
 import { progressAt } from "../reader/progress.ts";
-import type { AddedFile, Backend, BookEntry, Chapter, Found, SettingName } from "./types.ts";
+import type {
+  AddedFile,
+  AnalysisStatus,
+  Backend,
+  BookEntry,
+  Chapter,
+  Found,
+  SettingName,
+} from "./types.ts";
 
 /** What Rust reads in a fixture. See `fixtures/README.md`. */
 export interface ExpectedBook {
@@ -46,12 +54,23 @@ function filesOf(id: string): Map<string, string> {
   );
 }
 
+/** The states of the analysis that `?analysis=` can choose. */
+const ANALYSIS: Readonly<Record<string, AnalysisStatus>> = {
+  ask: { state: "needs-model", bytes: 135_390_915, declined: false },
+  declined: { state: "needs-model", bytes: 135_390_915, declined: true },
+  downloading: { state: "downloading", done: 52_000_000, total: 135_390_915 },
+  reading: { state: "reading", done: 0.37 },
+  failed: { state: "failed", problem: "download", detail: "" },
+};
+
 /** The state of the fake library. An address such as `?books=alice,quiroga&place=alice:1:200` sets it. */
 class FixtureBackend implements Backend {
   readonly #books: string[];
   readonly #opened: string | null;
   readonly #places = new Map<string, Locator>();
   readonly #settings = new Map<SettingName, unknown>();
+  #analysis: AnalysisStatus;
+  #onAnalysis: ((status: AnalysisStatus) => void) | null = null;
   /** What the reader asked for. The tests read it. */
   readonly links: string[] = [];
 
@@ -70,6 +89,7 @@ class FixtureBackend implements Backend {
       }),
     );
     this.#settings.set("reading", style);
+    this.#analysis = ANALYSIS[options.get("analysis") ?? ""] ?? { state: "complete" };
   }
 
   /** The last place that the reader saved. */
@@ -157,6 +177,30 @@ class FixtureBackend implements Backend {
     this.links.push(address);
     return Promise.resolve();
   };
+
+  analysisStatus = (): Promise<AnalysisStatus> => Promise.resolve(this.#analysis);
+
+  resumeAnalysis = (): Promise<void> => this.#changeAnalysis({ state: "reading", done: 0 });
+
+  stopAnalysis = (): Promise<void> =>
+    this.#changeAnalysis(
+      this.#analysis.state === "needs-model"
+        ? { ...this.#analysis, declined: true }
+        : { state: "stopped" },
+    );
+
+  onAnalysisChanged: Backend["onAnalysisChanged"] = (listener) => {
+    this.#onAnalysis = listener;
+    return Promise.resolve(() => {
+      this.#onAnalysis = null;
+    });
+  };
+
+  #changeAnalysis(status: AnalysisStatus): Promise<void> {
+    this.#analysis = status;
+    this.#onAnalysis?.(status);
+    return Promise.resolve();
+  }
 
   readSetting = (name: SettingName): Promise<unknown> =>
     Promise.resolve(this.#settings.get(name) ?? null);

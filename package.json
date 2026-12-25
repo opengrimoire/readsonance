@@ -19,6 +19,8 @@
     "check:audit": "pnpm audit --audit-level low && cargo deny --all-features check advisories && pnpm run lab:py:audit",
     "lab:py": "uv run --locked --directory tools/lab/python",
     "lab:py:audit": "uv audit --locked --directory tools/lab/python",
+    "fetch:runtime": "node scripts/fetch-runtime.ts",
+    "build:app": "pnpm run fetch:runtime && pnpm --filter @readsonance/client tauri build --config src-tauri/tauri.bundle.conf.json",
     "shots": "pnpm --filter @readsonance/client run shots",
     "shots:app": "node scripts/shots-app.ts",
     "build:web": "pnpm --filter @readsonance/client run build",

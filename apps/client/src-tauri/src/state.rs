@@ -2,6 +2,7 @@
 
 use std::sync::{Mutex, MutexGuard};
 
+use readsonance_analysis::Analysis;
 use readsonance_library::{BookId, Library};
 
 use crate::books::AddedFile;
@@ -20,6 +21,8 @@ pub struct OpenArchive {
 pub struct App {
     /// The library of this device.
     pub library: Library,
+    /// The analysis of the open book.
+    pub analysis: Analysis,
     /// The file that the system asked the app to open.
     pub opened_with: Option<AddedFile>,
     open: Mutex<Option<OpenArchive>>,
@@ -27,9 +30,10 @@ pub struct App {
 
 impl App {
     /// Creates the state at the start of the app.
-    pub fn new(library: Library, opened_with: Option<AddedFile>) -> Self {
+    pub fn new(library: Library, analysis: Analysis, opened_with: Option<AddedFile>) -> Self {
         Self {
             library,
+            analysis,
             opened_with,
             open: Mutex::new(None),
         }

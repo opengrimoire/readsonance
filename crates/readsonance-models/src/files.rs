@@ -59,13 +59,25 @@ impl ModelFile {
     /// The file is missing or has other content.
     pub fn verify(&self, folder: &Path) -> Result<PathBuf, ModelError> {
         let path = self.in_folder(folder);
+        self.verify_at(&path)?;
+        Ok(path)
+    }
+
+    /// Checks the size and the hash of the file at any place, such as an unfinished download.
+    ///
+    /// # Errors
+    ///
+    /// The file is missing or has other content.
+    pub fn verify_at(&self, path: &Path) -> Result<(), ModelError> {
         let io = |source| ModelError::Io {
-            path: path.clone(),
+            path: path.to_owned(),
             source,
         };
-        let mut file = File::open(&path).map_err(io)?;
+        let mut file = File::open(path).map_err(io)?;
         if file.metadata().map_err(io)?.len() != self.bytes {
-            return Err(ModelError::Hash { path });
+            return Err(ModelError::Hash {
+                path: path.to_owned(),
+            });
         }
         let mut hash = Sha256::new();
         let mut buffer = vec![0; 1 << 20];
@@ -82,9 +94,11 @@ impl ModelFile {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         if digest == self.sha256 {
-            Ok(path)
+            Ok(())
         } else {
-            Err(ModelError::Hash { path })
+            Err(ModelError::Hash {
+                path: path.to_owned(),
+            })
         }
     }
 }

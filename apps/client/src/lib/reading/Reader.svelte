@@ -2,11 +2,13 @@
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import CaseSensitive from "@lucide/svelte/icons/a-large-small";
   import List from "@lucide/svelte/icons/table-of-contents";
+  import MusicIcon from "@lucide/svelte/icons/music";
   import SearchIcon from "@lucide/svelte/icons/search";
   import Undo from "@lucide/svelte/icons/undo-2";
   import X from "@lucide/svelte/icons/x";
   import { untrack } from "svelte";
 
+  import { AnalysisView } from "../analysis.svelte.ts";
   import type { Backend, BookEntry, Found, OpenedBook } from "../backend/types.ts";
   import { t } from "../i18n/index.svelte.ts";
   import type { Notices } from "../notices.svelte.ts";
@@ -21,6 +23,8 @@
   import IconButton from "../ui/IconButton.svelte";
   import Appearance from "./Appearance.svelte";
   import Contents from "./Contents.svelte";
+  import ModelCard from "./ModelCard.svelte";
+  import Music from "./Music.svelte";
   import Search from "./Search.svelte";
 
   interface Props {
@@ -33,7 +37,14 @@
 
   const { backend, preferences, notices, book, onclose }: Props = $props();
 
-  type Panel = "contents" | "search" | "appearance";
+  type Panel = keyof typeof PANELS;
+
+  const PANELS = {
+    contents: "reader.contents",
+    search: "reader.search",
+    music: "music.title",
+    appearance: "reader.appearance",
+  } as const;
 
   /** How many places the person can go back to. */
   const HISTORY_LIMIT = 50;
@@ -55,6 +66,11 @@
   function explain(reason: unknown): void {
     notices.explain(reason, book.title ?? "");
   }
+
+  // The backend is the same one while the app runs.
+  // svelte-ignore state_referenced_locally
+  const analysis = new AnalysisView(backend, explain);
+  $effect(() => analysis.follow());
 
   function moved(next: Place): void {
     const before = place;
@@ -204,6 +220,14 @@
       }}
     />
     <IconButton
+      icon={MusicIcon}
+      label={t("music.title")}
+      pressed={panel === "music"}
+      onclick={() => {
+        show(panel === "music" ? null : "music");
+      }}
+    />
+    <IconButton
       icon={CaseSensitive}
       label={t("reader.appearance")}
       pressed={panel === "appearance"}
@@ -231,9 +255,9 @@
   </footer>
 
   {#if panel}
-    <aside aria-label={t(`reader.${panel}`)}>
+    <aside aria-label={t(PANELS[panel])}>
       <header>
-        <h2>{t(`reader.${panel}`)}</h2>
+        <h2>{t(PANELS[panel])}</h2>
         <IconButton
           icon={X}
           label={t("action.close")}
@@ -259,11 +283,15 @@
             }}
             onfail={explain}
           />
+        {:else if panel === "music"}
+          <Music status={analysis.status} onresume={analysis.resume} onstop={analysis.stop} />
         {:else}
           <Appearance style={preferences.style} onchange={changeStyle} />
         {/if}
       </div>
     </aside>
+  {:else if controls && analysis.status.state === "needs-model" && !analysis.status.declined}
+    <ModelCard bytes={analysis.status.bytes} onaccept={analysis.resume} ondecline={analysis.stop} />
   {/if}
 </div>
 

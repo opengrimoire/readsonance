@@ -36,6 +36,25 @@ impl Impression {
     pub fn from_vector(vector: &[f32]) -> Self {
         Self(heads().apply(vector))
     }
+
+    /// The impression in the form that [`Impression::from_bytes`] reads.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.0
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect()
+    }
+
+    /// Reads a stored impression of this version of the method. The result is `None` when the bytes
+    /// are not one.
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let (values, rest) = bytes.as_chunks();
+        let values: Vec<f32> = values.iter().copied().map(f32::from_le_bytes).collect();
+        let is_valid = rest.is_empty()
+            && values.len() == heads().names().len()
+            && values.iter().all(|value| value.is_finite());
+        is_valid.then_some(Self(values))
+    }
 }
 
 /// The heads of this version.
@@ -257,6 +276,17 @@ mod tests {
         for scene in &sheet.scenes {
             assert!(scene.tags.colors.contains_key(&Color::Medieval));
         }
+    }
+
+    #[test]
+    fn only_a_complete_impression_is_read_again() {
+        let bytes = calm().to_bytes();
+        assert_eq!(Impression::from_bytes(&bytes), Some(calm()));
+        assert_eq!(Impression::from_bytes(&bytes[4..]), None);
+        assert_eq!(Impression::from_bytes(&bytes[1..]), None);
+        let mut broken = bytes;
+        broken[..4].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert_eq!(Impression::from_bytes(&broken), None);
     }
 
     #[test]

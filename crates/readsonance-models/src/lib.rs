@@ -9,12 +9,14 @@ pub mod files;
 mod heads;
 mod runtime;
 mod spectrogram;
+mod system;
 mod text;
 
 pub use audio::{AudioEncoder, SAMPLE_RATE, WINDOW_SAMPLES};
 pub use error::ModelError;
 pub use heads::Heads;
 pub use runtime::load_runtime;
+pub use system::{give_way, release_memory};
 pub use text::{TextEncoder, TextKind};
 
 /// The cosine of the angle between two vectors of length 1.

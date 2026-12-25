@@ -225,3 +225,36 @@ async fn keeps_the_choices_of_the_device() {
     assert_eq!(library.preference::<u32>("size").await.unwrap(), Some(20));
     assert_eq!(library.preference::<Vec<u32>>("size").await.unwrap(), None);
 }
+
+#[tokio::test]
+async fn keeps_an_analysis_until_its_method_changes() {
+    let folder = Folder::new();
+    let file = folder.0.join("book.epub");
+    write_book(&file, "Book", PNG);
+    let library = open(&folder, ManualTime::default()).await;
+    let book = library.add(&file).await.unwrap().book;
+
+    let old = [(0, vec![9])];
+    library.save_impressions(&book, 1, &old).await.unwrap();
+    let new = [(2, vec![1, 2]), (0, vec![3])];
+    library.save_impressions(&book, 2, &new).await.unwrap();
+    assert!(library.impressions(&book, 1).await.unwrap().is_empty());
+    assert_eq!(
+        library.impressions(&book, 2).await.unwrap(),
+        [(0, vec![3]), (2, vec![1, 2])]
+    );
+
+    let sheet = || library.cue_sheet::<Vec<u32>>(&book, 2);
+    assert_eq!(sheet().await.unwrap(), None);
+    library
+        .save_cue_sheet(&book, 2, &vec![4_u32, 5])
+        .await
+        .unwrap();
+    assert_eq!(sheet().await.unwrap(), Some(vec![4, 5]));
+    assert!(library.impressions(&book, 2).await.unwrap().is_empty());
+    let other: Option<Vec<u32>> = library.cue_sheet(&book, 3).await.unwrap();
+    assert_eq!(other, None);
+
+    library.remove(&book).await.unwrap();
+    assert_eq!(sheet().await.unwrap(), None);
+}

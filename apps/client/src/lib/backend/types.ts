@@ -88,6 +88,25 @@ export interface Found {
   readonly after: string;
 }
 
+/** What the analysis of the open book does now. */
+export type AnalysisStatus =
+  | { readonly state: "idle" | "stopped" | "complete" }
+  | {
+      readonly state: "needs-model";
+      /** Size of the download. */
+      readonly bytes: number;
+      /** The person already said no, so the app does not ask again. */
+      readonly declined: boolean;
+    }
+  | { readonly state: "downloading"; readonly done: number; readonly total: number }
+  /** `done` is the part of the words that is read, from 0 to 1. */
+  | { readonly state: "reading"; readonly done: number }
+  | {
+      readonly state: "failed";
+      readonly problem: "download" | "disk" | "model" | "book";
+      readonly detail: string;
+    };
+
 /** The groups of choices that the backend keeps. */
 export type SettingName = "reading" | "interface";
 
@@ -113,6 +132,14 @@ export interface Backend {
   resolvePlace(id: string, place: Locator): Promise<Locator | null>;
   search(id: string, query: string): Promise<readonly Found[]>;
   openLink(address: string): Promise<void>;
+
+  analysisStatus(): Promise<AnalysisStatus>;
+  /** Continues the analysis of the open book. It downloads the model when it is missing. */
+  resumeAnalysis(): Promise<void>;
+  /** Stops the analysis or the download until the person continues it. */
+  stopAnalysis(): Promise<void>;
+  /** Tells each change of the analysis. */
+  onAnalysisChanged(listener: (status: AnalysisStatus) => void): Promise<Unsubscribe>;
 
   /** Reads choices. The caller checks them, because an older version can have written them. */
   readSetting(name: SettingName): Promise<unknown>;

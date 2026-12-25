@@ -255,6 +255,7 @@ impl Library {
             .bind(book.as_str())
             .execute(writer.connection())
             .await?;
+        crate::analysis::remove(book, writer.connection()).await?;
         sqlx::query("DELETE FROM fields WHERE kind = ? AND substr(record, 1, 64) = ?")
             .bind(Kind::Position.as_str())
             .bind(book.as_str())

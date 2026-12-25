@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import axe from "axe-core";
 
-import type { Catalog } from "../src/lib/i18n/catalog.ts";
+import type { Catalog, TextKey } from "../src/lib/i18n/catalog.ts";
 import { en } from "../src/lib/i18n/en.ts";
 import { es } from "../src/lib/i18n/es.ts";
 import type { THEMES } from "../src/lib/reader/style.ts";
@@ -36,9 +36,9 @@ const HEIGHT = 800;
 
 const READING = { open: "alice", place: "alice:1:2000" };
 
-function openPanel(panel: "contents" | "search" | "appearance") {
+function openPanel(panel: TextKey) {
   return async (page: Page, texts: Catalog): Promise<void> => {
-    await page.getByRole("button", { name: texts[`reader.${panel}`], exact: true }).click();
+    await page.getByRole("button", { name: texts[panel], exact: true }).click();
   };
 }
 
@@ -62,18 +62,29 @@ const SCREENS: readonly Screen[] = [
     prepare: (page) => page.keyboard.press("PageDown"),
   },
   { name: "reader-scroll", options: { ...READING, flow: "scroll" } },
-  { name: "reader-contents", options: READING, prepare: openPanel("contents") },
+  { name: "reader-contents", options: READING, prepare: openPanel("reader.contents") },
   {
     name: "reader-search",
     options: READING,
     async prepare(page, texts) {
-      await openPanel("search")(page, texts);
+      await openPanel("reader.search")(page, texts);
       await page.getByRole("searchbox").fill("asi");
       await page.getByRole("searchbox").press("Enter");
       await expect(page.locator("aside li").first()).toBeVisible();
     },
   },
-  { name: "reader-appearance", options: READING, prepare: openPanel("appearance") },
+  { name: "reader-appearance", options: READING, prepare: openPanel("reader.appearance") },
+  { name: "reader-model", options: { ...READING, analysis: "ask" } },
+  {
+    name: "reader-music-download",
+    options: { ...READING, analysis: "downloading" },
+    prepare: openPanel("music.title"),
+  },
+  {
+    name: "reader-music-failed",
+    options: { ...READING, analysis: "failed" },
+    prepare: openPanel("music.title"),
+  },
 ];
 
 /** The rules of accessibility that the screen breaks. */

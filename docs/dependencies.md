@@ -23,6 +23,9 @@ Each dependency has a reason. Check the license, the maintenance and the advisor
 | `sqlx` | MIT or Apache 2.0 | The local database. Only SQLite is on, which is built from its C source, so keep it updated. |
 | `tokio` | MIT | Runs the database and the background work. |
 | `url` | MIT or Apache 2.0 | Checks the address of a link before the app opens it. |
+| `reqwest` | MIT or Apache 2.0 | Downloads the models over HTTPS, and only after the person agrees. It sends no user agent. |
+| `libc` | MIT or Apache 2.0 | Two calls. One gives the memory of a model back to the system on Linux. The other lets the interface go before the analysis on Linux and Android. It was already in the app through other packages. |
+| `rustls` | MIT or Apache 2.0 | The encryption of `reqwest`, with `ring`, which builds on every platform without more tools. `ring` has no post-quantum key exchange. That is enough for public files with a known hash. |
 | `unicode-normalization` | MIT or Apache 2.0 | Search finds a word with or without its accents. |
 | `svelte` | MIT | The interface. |
 | `@lucide/svelte` | ISC | The icons. Only the ones in use are in the app. |
@@ -34,7 +37,7 @@ The app downloads each model on first use and checks its size and hash, which ar
 
 | File | License | Reason |
 | --- | --- | --- |
-| ONNX Runtime 1.32.0, official release | MIT | Runs the models. |
+| ONNX Runtime 1.32.0, official release | MIT | Runs the models. `pnpm run fetch:runtime` gets it, checks its hash and puts it in the package of the app. |
 | `intfloat/multilingual-e5-small`, converted by `Xenova/multilingual-e5-small`, 118 MB and 17 MB for its tokenizer | MIT | Reads scenes in many languages. |
 | Audio part of `laion/larger_clap_music_and_speech`, converted by `Xenova/larger_clap_music_and_speech`, 78 MB | Apache 2.0 | Hears what a track is like. |
 
