@@ -49,6 +49,8 @@ export interface SceneDetails {
     readonly artist: string | null;
     readonly album: string | null;
   } | null;
+  /** The character whose theme plays in it. */
+  readonly theme: string | null;
   readonly reasons: readonly Reason[];
 }
 

@@ -29,10 +29,18 @@ function wordOf(aspect: Aspect): string | null {
  * Says in one sentence why a track plays.
  *
  * @param reasons - The reasons, the most important one first.
+ * @param theme - The character whose theme the track belongs to, when the person knows them.
  */
-export function explainReasons(reasons: readonly Reason[]): string {
+export function explainReasons(reasons: readonly Reason[], theme: string | null): string {
   for (const reason of reasons) {
     switch (reason.why) {
+      case "theme": {
+        const version = t(`characters.version.${reason.what}`);
+        return theme === null
+          ? t("reason.themeUnnamed", { version })
+          : t("reason.theme", { name: theme, version });
+      }
+      case "listen":
       case "scene-lock":
       case "book-lock":
       case "loop":
@@ -58,7 +66,7 @@ export function explainReasons(reasons: readonly Reason[]): string {
  *
  * @param player - What the player says.
  */
-export function explainPlayer({ status, book }: Player): string {
+export function explainPlayer({ status, book, theme }: Player): string {
   switch (status.state) {
     case "off":
       return "";
@@ -69,11 +77,13 @@ export function explainPlayer({ status, book }: Player): string {
     case "unavailable":
       return t(`player.trouble.${status.trouble}`);
     case "paused":
-      return explainReasons(status.reasons);
+      return explainReasons(status.reasons, theme);
     case "playing":
     case "planned":
       if (status.sound !== "sounding") return t(`player.sound.${status.sound}`);
-      return status.state === "planned" ? t("player.planned") : explainReasons(status.reasons);
+      return status.state === "planned"
+        ? t("player.planned")
+        : explainReasons(status.reasons, theme);
   }
 }
 

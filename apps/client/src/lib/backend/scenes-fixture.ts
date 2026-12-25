@@ -152,6 +152,7 @@ export class FixtureScenes {
       tags: tagsOf(scene),
       lock: keptOf(scene.lock),
       track: FIXTURE_TRACKS.find((track) => track.id === id) ?? null,
+      theme: null,
       reasons: id === null ? [] : reasons,
     };
   }

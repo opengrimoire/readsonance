@@ -3,6 +3,7 @@
 
 mod analysis;
 mod books;
+mod characters;
 mod error;
 mod music;
 mod reading;
@@ -108,6 +109,8 @@ pub fn run() -> Result<(), tauri::Error> {
             reading::resolve_place,
             reading::search_book,
             reading::open_link,
+            characters::book_characters,
+            characters::character_tracks,
             scenes::book_scenes,
             scenes::scene_details,
             scenes::scene_tracks,

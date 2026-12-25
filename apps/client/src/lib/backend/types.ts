@@ -1,5 +1,6 @@
 import type { Locator } from "../reader/locator.ts";
 import type { BookChoice, Control, Player } from "./player.ts";
+import type { BookCharacter, CharacterTrack } from "./characters.ts";
 import type { BookScenes, SceneDetails, SceneTrack } from "./scenes.ts";
 import type { Correction, TagsSummary, Vocals } from "./tags.ts";
 
@@ -306,6 +307,16 @@ export interface Backend {
    * @param query - Words of their names, or nothing for the first tracks.
    */
   sceneTracks(id: string, place: Locator, query: string): Promise<readonly SceneTrack[]>;
+  /** The characters whom the person has met, or `null` before the player knows the book. */
+  bookCharacters(id: string): Promise<readonly BookCharacter[] | null>;
+  /**
+   * The tracks that the person can choose for the theme of a character, the best first.
+   *
+   * @param id - The book.
+   * @param place - The place of the character.
+   * @param query - Words of their names, or nothing for the first tracks.
+   */
+  characterTracks(id: string, place: Locator, query: string): Promise<readonly CharacterTrack[]>;
 
   /** What the setup of YouTube shows, or `null` where it cannot work, such as on a phone. */
   youtubeOverview(): Promise<YoutubeOverview | null>;

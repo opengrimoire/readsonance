@@ -8,6 +8,11 @@ export function isBefore(one: Locator, other: Locator): boolean {
   );
 }
 
+/** Says whether two places are the same one. */
+export function isSamePlace(one: Locator, other: Locator): boolean {
+  return one.section === other.section && one.offset === other.offset;
+}
+
 /**
  * Finds the chapter of a place.
  *

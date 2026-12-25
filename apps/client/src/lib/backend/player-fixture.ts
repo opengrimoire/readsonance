@@ -1,4 +1,5 @@
 import type { Locator } from "../reader/locator.ts";
+import { FixtureCharacters } from "./characters-fixture.ts";
 import { FIXTURE_TRACKS } from "./music-fixtures.ts";
 import type {
   BookChoice,
@@ -35,6 +36,7 @@ const STATES: Readonly<Record<string, PlayerStatus>> = {
   playing: { state: "playing", ...FIRST },
   planned: { state: "planned", ...FIRST },
   paused: { state: "paused", ...FIRST },
+  theme: { state: "playing", ...FIRST, reasons: [{ why: "theme", what: "tense" }, ...FITS] },
   youtube: online("sounding"),
   ad: online("holding"),
   blocked: online("blocked"),
@@ -49,6 +51,10 @@ const STATES: Readonly<Record<string, PlayerStatus>> = {
 export class FixturePlayer {
   /** The scenes of the open book. */
   scenes: FixtureScenes | null = null;
+  /** The characters of the open book. */
+  characters: FixtureCharacters | null = null;
+  /** Where the person reads. */
+  place: Locator | null = null;
   #player: Player;
   readonly #listeners = new Set<(player: Player) => void>();
   readonly #isBlocked: (track: string) => boolean;
@@ -62,6 +68,7 @@ export class FixturePlayer {
     this.#player = {
       status: STATES[state ?? ""] ?? { state: "off" },
       track: null,
+      theme: state === "theme" ? "Alice" : null,
       volume: 0.7,
       available: ["files"],
       wanted: ["files", "youtube"],
@@ -103,6 +110,8 @@ export class FixturePlayer {
    */
   open(id: string, sections: FixtureSections, place: Locator): void {
     this.scenes = new FixtureScenes(sections, place);
+    this.characters = new FixtureCharacters();
+    this.place = place;
     const scene = this.scenes.now;
     this.tell({ book: { id, revision: 1, style: null, lyrics: false, lock: null, scene } });
   }
@@ -110,6 +119,7 @@ export class FixturePlayer {
   /** Closes the book. */
   close(): void {
     this.scenes = null;
+    this.characters = null;
     this.tell({ book: null });
   }
 
@@ -121,7 +131,9 @@ export class FixturePlayer {
    */
   move(id: string, place: Locator): void {
     const { book } = this.#player;
-    if (book?.id !== id || !this.scenes?.move(place)) return;
+    if (book?.id !== id) return;
+    this.place = place;
+    if (!this.scenes?.move(place)) return;
     this.tell({ book: { ...book, scene: this.scenes.now } });
   }
 
@@ -142,6 +154,18 @@ export class FixturePlayer {
         break;
       case "skip":
         this.next();
+        break;
+      case "listen":
+        this.tell({
+          status: {
+            state: "playing",
+            ...FIRST,
+            play: "track" in status ? status.play + 1 : 1,
+            track: control.value,
+            reasons: [{ why: "listen" }],
+          },
+          theme: null,
+        });
         break;
       case "volume":
         this.tell({ volume: control.value });
@@ -191,6 +215,11 @@ export class FixturePlayer {
       case "scene-tags":
         this.scenes?.choose(choice);
         this.tell({ book: { ...book, scene: this.scenes?.now ?? null } });
+        break;
+      case "theme":
+      case "join":
+      case "separate":
+        this.characters?.choose(choice);
         break;
     }
     this.#changeRevision();

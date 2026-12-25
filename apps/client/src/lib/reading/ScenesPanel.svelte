@@ -15,7 +15,8 @@
   import Button from "../ui/Button.svelte";
   import IconButton from "../ui/IconButton.svelte";
   import SceneLine from "./SceneLine.svelte";
-  import SceneTracks from "./SceneTracks.svelte";
+  import TrackSearch from "./TrackSearch.svelte";
+  import type { FoundTrack } from "./TrackSearch.svelte";
 
   interface Props {
     backend: Backend;
@@ -68,6 +69,15 @@
 
   function isReached(number: number): boolean {
     return (plan?.scenes[number]?.start ?? null) !== null;
+  }
+
+  async function search(start: Locator, query: string): Promise<readonly FoundTrack[]> {
+    const tracks = await backend.sceneTracks(book, start, query);
+    return tracks.map(({ id, title, artist, album, fits }) => ({
+      id,
+      title,
+      about: [artist, album, fits ? null : t("scenes.unfit")],
+    }));
   }
 
   /** Keeps a track, or lets the app choose. The pressed button goes away, so the focus moves. */
@@ -130,7 +140,7 @@
           <p class="title">{scene.track.title}</p>
           {#if names.length > 0}<p class="soft">{names.join(" · ")}</p>{/if}
         </div>
-        <p class="why">{explainReasons(scene.reasons)}</p>
+        <p class="why">{explainReasons(scene.reasons, scene.theme)}</p>
       {:else}
         <p class="why">{t("scenes.noMusic")}</p>
       {/if}
@@ -161,11 +171,7 @@
         {/if}
       </div>
       {#if changing === key}
-        <SceneTracks
-          search={(query) => backend.sceneTracks(book, scene.start, query)}
-          onchoose={keep}
-          {onfail}
-        />
+        <TrackSearch search={(query) => search(scene.start, query)} onchoose={keep} {onfail} />
       {/if}
     </section>
 

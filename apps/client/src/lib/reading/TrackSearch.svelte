@@ -1,20 +1,33 @@
+<script lang="ts" module>
+  /** A track in the list. */
+  export interface FoundTrack {
+    readonly id: string;
+    readonly title: string;
+    /** What else the person must know about it. */
+    readonly about: readonly (string | null)[];
+  }
+</script>
+
 <script lang="ts">
-  import type { SceneTrack } from "../backend/scenes.ts";
+  import Check from "@lucide/svelte/icons/check";
+
   import { t } from "../i18n/index.svelte.ts";
 
   interface Props {
-    search: (query: string) => Promise<readonly SceneTrack[]>;
+    search: (query: string) => Promise<readonly FoundTrack[]>;
+    /** The tracks that are chosen, when the person can choose many. */
+    chosen?: readonly string[];
     onchoose: (track: string) => void;
     onfail: (reason: unknown) => void;
   }
 
-  const { search, onchoose, onfail }: Props = $props();
+  const { search, chosen, onchoose, onfail }: Props = $props();
 
   /** Time without typing before a search starts, in milliseconds. */
   const PAUSE = 250;
 
   let query = $state("");
-  let tracks = $state.raw<readonly SceneTrack[] | null>(null);
+  let tracks = $state.raw<readonly FoundTrack[] | null>(null);
 
   $effect(() => {
     const text = query.trim();
@@ -51,16 +64,19 @@
   {:else if tracks}
     <ul>
       {#each tracks as track (track.id)}
-        {const about = $derived([track.artist, track.album, track.fits ? null : t("scenes.unfit")])}
         <li>
           <button
             type="button"
+            aria-pressed={chosen?.includes(track.id)}
             onclick={() => {
               onchoose(track.id);
             }}
           >
-            {track.title}
-            <small>{about.filter((part) => part !== null).join(" · ")}</small>
+            <span>
+              {track.title}
+              <small>{track.about.filter((part) => part !== null).join(" · ")}</small>
+            </span>
+            {#if chosen?.includes(track.id)}<Check size={16} />{/if}
           </button>
         </li>
       {/each}
@@ -100,7 +116,10 @@
   }
 
   button {
-    display: block;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     width: 100%;
     padding: 7px 8px;
     border: 0;
@@ -109,6 +128,10 @@
     font-size: 14px;
     text-align: left;
     overflow-wrap: anywhere;
+  }
+
+  button > :global(svg) {
+    flex: none;
   }
 
   button:hover {

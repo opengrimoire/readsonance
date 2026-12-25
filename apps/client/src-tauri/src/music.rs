@@ -259,6 +259,8 @@ pub enum Control {
     Volume(f32),
     /// Chooses the players.
     Sources(BTreeSet<SourceKind>),
+    /// Plays this track now.
+    Listen(TrackId),
 }
 
 impl From<Control> for Input {
@@ -270,6 +272,7 @@ impl From<Control> for Input {
             Control::Skip => Self::Skip,
             Control::Volume(volume) => Self::Volume(volume),
             Control::Sources(wanted) => Self::Wanted(wanted),
+            Control::Listen(track) => Self::Listen(track),
         }
     }
 }

@@ -3576,6 +3576,7 @@ dependencies = [
  "readsonance-library",
  "readsonance-music",
  "readsonance-playback",
+ "readsonance-scenes",
  "serde",
  "serde_json",
  "tauri",

@@ -33,13 +33,25 @@
     place: Locator | null;
     /** Shows the scenes of the book. */
     onscenes: () => void;
+    /** Shows the characters of the book. */
+    oncharacters: () => void;
     /** Opens the page with the music of the person. */
     onmusic: () => void;
     onfail: (reason: unknown) => void;
   }
 
-  const { backend, player, youtube, analysis, music, place, onscenes, onmusic, onfail }: Props =
-    $props();
+  const {
+    backend,
+    player,
+    youtube,
+    analysis,
+    music,
+    place,
+    onscenes,
+    oncharacters,
+    onmusic,
+    onfail,
+  }: Props = $props();
 
   const SOURCES: readonly SourceKind[] = ["files", "youtube"];
 
@@ -329,6 +341,7 @@
 
   <div class="more">
     <Button onclick={onscenes}>{t("scenes.title")}</Button>
+    <Button onclick={oncharacters}>{t("characters.title")}</Button>
     <Button onclick={onmusic}>{t("player.yourMusic")}</Button>
   </div>
 </div>

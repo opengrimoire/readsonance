@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 
 import type { Locator } from "../reader/locator.ts";
 import type { Player } from "./player.ts";
+import type { BookCharacter, CharacterTrack } from "./characters.ts";
 import type { BookScenes, SceneDetails, SceneTrack } from "./scenes.ts";
 import type { TagsSummary } from "./tags.ts";
 import type {
@@ -119,6 +120,9 @@ export const tauriBackend: Backend = {
   bookScenes: (id) => call<BookScenes | null>("book_scenes", { id }),
   sceneDetails: (id, place) => call<SceneDetails | null>("scene_details", { id, place }),
   sceneTracks: (id, place, query) => call<SceneTrack[]>("scene_tracks", { id, place, query }),
+  bookCharacters: (id) => call<BookCharacter[] | null>("book_characters", { id }),
+  characterTracks: (id, place, query) =>
+    call<CharacterTrack[]>("character_tracks", { id, place, query }),
 
   youtubeOverview: () => call<YoutubeOverview | null>("youtube_overview"),
   chooseBrowser: (kind) => call<undefined>("choose_browser", { kind }),

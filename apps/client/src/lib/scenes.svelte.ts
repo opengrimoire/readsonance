@@ -4,24 +4,17 @@ import type { SceneCorrection } from "./backend/tags.ts";
 import type { Backend } from "./backend/types.ts";
 import type { Locator } from "./reader/locator.ts";
 import { isBefore } from "./reader/progress.ts";
+import { Reloader } from "./reloader.ts";
 
 /** The scenes of the open book, and the one that the person looks at. */
 export class ScenesView {
   readonly #backend: Backend;
   readonly #book: string;
-  readonly #fail: (reason: unknown) => void;
+  readonly #reloader: Reloader;
   #plan = $state.raw<BookScenes | null>(null);
   #shown = $state.raw<SceneDetails | null>(null);
   /** The start of the scene that the person chose, or `null` to follow the reading. */
   #chosen = $state.raw<Locator | null>(null);
-  #isLoading = false;
-  /** Something changed after the start of the last load. */
-  #isStale = false;
-  /** It changes with each action of the person, so an answer from before it is not shown. */
-  #actions = 0;
-  /** The choices that the backend still stores. */
-  #saving = 0;
-  #isClosed = false;
 
   /**
    * @param backend - Where the scenes are.
@@ -31,7 +24,7 @@ export class ScenesView {
   constructor(backend: Backend, book: string, fail: (reason: unknown) => void) {
     this.#backend = backend;
     this.#book = book;
-    this.#fail = fail;
+    this.#reloader = new Reloader((isCurrent) => this.#load(isCurrent), fail);
   }
 
   /** Every scene, or `null` before the first answer. */
@@ -49,15 +42,14 @@ export class ScenesView {
     return this.#plan && indexOf(this.#plan, this.#chosen);
   }
 
-  /** Reads the scenes again. While an answer is on its way, only one more read waits. */
+  /** Reads the scenes again. */
   refresh(): void {
-    this.#isStale = true;
-    if (!this.#isLoading) this.#load().catch(this.#fail);
+    this.#reloader.refresh();
   }
 
   /** Drops the answers that are still on their way. */
   close(): void {
-    this.#isClosed = true;
+    this.#reloader.close();
   }
 
   /**
@@ -69,8 +61,7 @@ export class ScenesView {
     const start = this.#plan?.scenes[index]?.start;
     if (!start) return;
     this.#chosen = index === this.#plan?.here ? null : start;
-    this.#actions += 1;
-    this.refresh();
+    this.#reloader.restart();
   };
 
   /**
@@ -96,34 +87,10 @@ export class ScenesView {
   };
 
   #save(choice: SceneChoice): void {
-    this.#actions += 1;
-    this.#saving += 1;
-    this.#backend
-      .chooseForBook(this.#book, choice)
-      .catch(this.#fail)
-      .finally(() => {
-        this.#saving -= 1;
-        this.refresh();
-      });
+    this.#reloader.save(() => this.#backend.chooseForBook(this.#book, choice));
   }
 
-  async #load(): Promise<void> {
-    this.#isLoading = true;
-    try {
-      while (this.#isStale && !this.#isClosed) {
-        this.#isStale = false;
-        await this.#loadOnce();
-      }
-    } finally {
-      this.#isLoading = false;
-    }
-  }
-
-  async #loadOnce(): Promise<void> {
-    const actions = this.#actions;
-    // The last choice reads everything again when it is stored.
-    const isCurrent = (): boolean =>
-      !this.#isClosed && this.#saving === 0 && actions === this.#actions;
+  async #load(isCurrent: () => boolean): Promise<void> {
     const plan = await this.#backend.bookScenes(this.#book);
     if (!isCurrent()) return;
     const index = plan && indexOf(plan, this.#chosen);

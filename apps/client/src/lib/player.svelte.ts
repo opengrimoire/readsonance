@@ -4,6 +4,7 @@ import type { Backend } from "./backend/types.ts";
 const SILENT: Player = {
   status: { state: "off" },
   track: null,
+  theme: null,
   volume: 0,
   available: [],
   wanted: [],

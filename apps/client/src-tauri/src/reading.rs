@@ -1,7 +1,7 @@
 //! Commands of an open book.
 
 use readsonance_book::{Archive, BookError, Chapter, Found, Locator};
-use readsonance_library::{BookChoice, Library, SectionEntry};
+use readsonance_library::{BookChoice, BookTheme, Library, SectionEntry};
 use readsonance_playback::Input;
 use serde::Serialize;
 use tauri::ipc::Response;
@@ -11,6 +11,7 @@ use url::Url;
 
 use crate::analysis::or_log;
 use crate::books::book_id;
+use crate::characters::find_characters;
 use crate::error::{AppError, ErrorCode};
 use crate::state::{App, OpenArchive};
 
@@ -18,6 +19,8 @@ use crate::state::{App, OpenArchive};
 const MAX_RESULTS: usize = 200;
 /// A person does not type more than this in the search.
 pub const MAX_QUERY_BYTES: usize = 400;
+/// A theme is a small family of tracks. A list that is longer than this is a mistake.
+const MAX_THEME_TRACKS: usize = 50;
 
 /// A file inside a book.
 #[derive(Debug, Serialize)]
@@ -39,6 +42,7 @@ pub struct OpenedBook {
 /// Opens a book, and closes the one before. The session is a number that only grows.
 #[tauri::command]
 pub async fn open_book(
+    handle: AppHandle,
     app: State<'_, App>,
     id: String,
     session: u64,
@@ -75,8 +79,9 @@ pub async fn open_book(
     };
     app.finish(session, open, || {
         app.music.session.send(opened);
-        or_log(app.analysis.open(book, place));
+        or_log(app.analysis.open(book.clone(), place));
     })?;
+    find_characters(handle, book);
     Ok(OpenedBook {
         sections: contents.sections,
         chapters: contents.chapters,
@@ -142,11 +147,21 @@ pub async fn choose_for_book(
     choice: BookChoice,
 ) -> Result<(), AppError> {
     let book = book_id(id)?;
+    if has_long_theme(&choice) {
+        return Err(AppError::new(ErrorCode::Request, "the theme is too long"));
+    }
     let _turn = app.choices.lock().await;
     app.library.choose_for_book(&book, &choice).await?;
     let choices = app.library.book_choices(&book).await?;
     app.music.session.send(Input::Choices { book, choices });
     Ok(())
+}
+
+fn has_long_theme(choice: &BookChoice) -> bool {
+    matches!(
+        choice,
+        BookChoice::Theme { theme: BookTheme::Tracks(tracks), .. } if tracks.len() > MAX_THEME_TRACKS
+    )
 }
 
 /// Finds a place in the whole book, when the text of its section changed.

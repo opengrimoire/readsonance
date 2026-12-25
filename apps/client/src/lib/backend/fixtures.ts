@@ -365,6 +365,14 @@ class FixtureBackend implements Backend {
   sceneTracks: Backend["sceneTracks"] = (_id, place, query) =>
     Promise.resolve(this.music.scenes?.tracks(place, query) ?? []);
 
+  bookCharacters: Backend["bookCharacters"] = () => {
+    const { characters, place } = this.music;
+    return Promise.resolve(place && (characters?.all(place) ?? null));
+  };
+
+  characterTracks: Backend["characterTracks"] = (_id, place, query) =>
+    Promise.resolve(this.music.characters?.tracks(place, query) ?? []);
+
   correctTracks: Backend["correctTracks"] = (tracks, corrections) => {
     for (const id of tracks) this.#said.set(id, [...(this.#said.get(id) ?? []), ...corrections]);
     this.#tellTracks();

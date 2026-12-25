@@ -146,6 +146,27 @@ const SCREENS: readonly Screen[] = [
     },
   },
   {
+    name: "reader-characters",
+    options: { ...READING, place: "alice:2:3000", player: "theme" },
+    async prepare(page, texts) {
+      await openPanel("music.title")(page, texts);
+      await openPanel("characters.title")(page, texts);
+      await page.getByRole("region", { name: "Alice", exact: true }).locator("button.row").click();
+      await expect(page.getByRole("listitem").first()).toBeVisible();
+    },
+  },
+  {
+    name: "reader-characters-change",
+    options: { ...READING, place: "alice:2:3000" },
+    async prepare(page, texts) {
+      await openPanel("music.title")(page, texts);
+      await openPanel("characters.title")(page, texts);
+      await page.getByRole("region", { name: "Alice", exact: true }).locator("button.row").click();
+      await openPanel("characters.choose")(page, texts);
+      await expect(page.getByRole("button", { pressed: true })).not.toHaveCount(0);
+    },
+  },
+  {
     name: "music",
     options: {},
     async prepare(page, texts) {

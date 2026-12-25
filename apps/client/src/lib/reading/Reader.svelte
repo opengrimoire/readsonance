@@ -26,6 +26,7 @@
   import IconButton from "../ui/IconButton.svelte";
   import { YoutubeView } from "../youtube.svelte.ts";
   import Appearance from "./Appearance.svelte";
+  import CharactersPanel from "./CharactersPanel.svelte";
   import Contents from "./Contents.svelte";
   import ModelCard from "./ModelCard.svelte";
   import MusicLine from "./MusicLine.svelte";
@@ -52,6 +53,7 @@
     search: "reader.search",
     music: "music.title",
     scenes: "scenes.title",
+    characters: "characters.title",
     appearance: "reader.appearance",
   } as const;
 
@@ -306,7 +308,7 @@
   {#if panel}
     <aside aria-label={t(PANELS[panel])}>
       <header>
-        {#if panel === "scenes"}
+        {#if panel === "scenes" || panel === "characters"}
           <IconButton
             icon={ArrowLeft}
             label={t("action.back")}
@@ -352,6 +354,9 @@
             onscenes={() => {
               show("scenes");
             }}
+            oncharacters={() => {
+              show("characters");
+            }}
             {onmusic}
             onfail={explain}
           />
@@ -365,6 +370,15 @@
             onopen={(target) => {
               view?.goTo(target).catch(explain);
             }}
+            onfail={explain}
+          />
+        {:else if panel === "characters"}
+          <CharactersPanel
+            {backend}
+            book={book.id}
+            {player}
+            {music}
+            place={place?.start ?? null}
             onfail={explain}
           />
         {:else}

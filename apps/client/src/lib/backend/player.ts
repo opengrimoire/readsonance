@@ -19,10 +19,14 @@ export type Aspect =
   | { readonly kind: "setting"; readonly tag: Setting }
   | { readonly kind: "color"; readonly tag: Color };
 
+/** One side of the theme of a character. */
+export type ThemeVersion = "calm" | "lively" | "tense" | "sad";
+
 /** Why a track plays. */
 export type Reason =
   | {
       readonly why:
+        | "listen"
         | "scene-lock"
         | "book-lock"
         | "loop"
@@ -31,6 +35,7 @@ export type Reason =
         | "to-its-end"
         | "only-this-fits";
     }
+  | { readonly why: "theme"; readonly what: ThemeVersion }
   | { readonly why: "fits"; readonly what: Aspect };
 
 /** What the player does with a track. `holding` is an ad or a slow network. */
@@ -94,6 +99,8 @@ export interface Player {
     readonly artist: string | null;
     readonly album: string | null;
   } | null;
+  /** The character whose theme plays, or `null` when no theme plays or the name is still ahead. */
+  readonly theme: string | null;
   /** From 0 to 1. */
   readonly volume: number;
   /** The players that work now. */
@@ -108,7 +115,11 @@ export type Control =
   | { readonly action: "pause" | "resume" | "skip" }
   | { readonly action: "music"; readonly value: boolean }
   | { readonly action: "volume"; readonly value: number }
+  | { readonly action: "listen"; readonly value: string }
   | { readonly action: "sources"; readonly value: readonly SourceKind[] };
+
+/** The theme that the person wants for a character. */
+export type BookTheme = "automatic" | "off" | { readonly tracks: readonly string[] };
 
 /** What the person wants to hear in a book. A lock of `null` keeps no track. */
 export type BookChoice =
@@ -134,7 +145,19 @@ export type BookChoice =
         readonly place: Locator;
         readonly correction: SceneCorrection;
       };
-    };
+    }
+  | {
+      readonly field: "theme";
+      readonly value: { readonly place: Locator; readonly theme: BookTheme };
+    }
+  | {
+      readonly field: "join";
+      readonly value: { readonly one: Locator; readonly other: Locator };
+    }
+  | { readonly field: "separate"; readonly value: { readonly place: Locator } };
 
 /** A choice about one scene. */
 export type SceneChoice = Extract<BookChoice, { field: "scene-lock" | "scene-tags" }>;
+
+/** A choice about the characters. */
+export type CharacterChoice = Extract<BookChoice, { field: "theme" | "join" | "separate" }>;
