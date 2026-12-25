@@ -186,6 +186,18 @@ pub enum Vocals {
     Speech,
 }
 
+/// Where music comes from, as a person says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Style {
+    /// Series and films of anime.
+    Anime,
+    /// Videogames.
+    Game,
+    /// Music that was made to be in the background.
+    Ambient,
+}
+
 /// A number is not a valid level.
 #[derive(Debug, Error, PartialEq)]
 #[error("{value} is not between {min} and {max}")]

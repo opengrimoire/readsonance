@@ -2,9 +2,14 @@
 
 mod analysis;
 pub mod catalog;
+pub mod folder;
+mod labels;
 pub mod sound;
 mod tag;
 pub mod vocabulary;
+mod words;
 
-pub use analysis::{AnalysisError, TrackAnalysis, TrackTags, WINDOWS, analyze, describe, method};
+pub use analysis::{METHOD, SoundVector, TrackAnalysis, TrackTags, WINDOWS, describe};
+pub use labels::Labels;
 pub use tag::Tag;
+pub use words::{Guess, guess};

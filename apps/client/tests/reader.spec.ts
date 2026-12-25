@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import alice from "../../../fixtures/locators/alice.json" with { type: "json" };
 import type {} from "./harness.ts";
 
 /** Opens the page with one view and no interface around it. */
@@ -53,8 +54,9 @@ test("reads a book from its start to its end without a gap", async ({ page }) =>
     }
     return moves;
   });
-  expect(places.length).toBeGreaterThan(15);
-  expect(places.at(-1)?.start.section).toBe(2);
+  const last = places.at(-1);
+  expect(last?.start.section).toBe(2);
+  expect(last?.end).toBe(alice.sections[2]?.length);
   for (const [index, place] of places.entries()) {
     const before = places[index - 1];
     if (!before) continue;

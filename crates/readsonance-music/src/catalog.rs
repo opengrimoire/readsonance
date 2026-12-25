@@ -4,7 +4,6 @@
 //! checked and has limits.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -24,7 +23,7 @@ const MOST_LINKS: usize = 16;
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 #[error("this is not a valid {kind}")]
 pub struct FormError {
-    kind: &'static str,
+    pub(crate) kind: &'static str,
 }
 
 macro_rules! checked_text {
@@ -42,11 +41,11 @@ macro_rules! checked_text {
         }
 
         impl TryFrom<String> for $name {
-            type Error = FormError;
+            type Error = $crate::catalog::FormError;
 
             fn try_from(text: String) -> Result<Self, Self::Error> {
                 let check: fn(&str) -> bool = $check;
-                if check(&text) { Ok(Self(text)) } else { Err(FormError { kind: $kind }) }
+                if check(&text) { Ok(Self(text)) } else { Err($crate::catalog::FormError { kind: $kind }) }
             }
         }
 
@@ -56,13 +55,15 @@ macro_rules! checked_text {
             }
         }
 
-        impl fmt::Display for $name {
-            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        impl std::fmt::Display for $name {
+            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 formatter.write_str(&self.0)
             }
         }
     };
 }
+
+pub(crate) use checked_text;
 
 checked_text! {
     /// The ID of a track in Readsonance: 12 lowercase letters or digits. It never changes and says
@@ -109,6 +110,26 @@ checked_text! {
         !text.trim().is_empty()
             && text.chars().count() <= LONGEST_NAME
             && !text.chars().any(char::is_control)
+    }
+}
+
+impl Name {
+    /// Makes a name from any text, without line breaks and other marks, and cut at the limit.
+    pub fn cleaned(text: &str) -> Option<Self> {
+        let mut clean = String::new();
+        let words = text
+            .split(|character: char| character.is_whitespace() || character.is_control())
+            .filter(|word| !word.is_empty());
+        for word in words {
+            if !clean.is_empty() {
+                clean.push(' ');
+            }
+            clean.push_str(word);
+        }
+        if let Some((end, _)) = clean.char_indices().nth(LONGEST_NAME) {
+            clean.truncate(end);
+        }
+        Self::try_from(clean).ok()
     }
 }
 
@@ -343,6 +364,15 @@ mod tests {
         assert_eq!(known.tags.mood, Some(Mood::clamped(-0.5)));
         assert_eq!(known.tags.main_function(), Some(Function::Rest));
         assert_eq!(known.vocals, Some(Vocals::None));
+    }
+
+    #[test]
+    fn a_name_from_a_file_becomes_valid() {
+        let cleaned = |text: &str| Name::cleaned(text).map(String::from);
+        assert_eq!(cleaned(" A \n\u{0}title "), Some("A title".to_owned()));
+        assert_eq!(cleaned("\u{0} "), None);
+        let long = cleaned(&"é".repeat(LONGEST_NAME + 1)).unwrap();
+        assert_eq!(long.chars().count(), LONGEST_NAME);
     }
 
     #[test]

@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use readsonance_book::Locator;
 use readsonance_music::catalog::{Name, TrackId, VideoId};
-use readsonance_music::vocabulary::{Tags, Vocals};
+use readsonance_music::vocabulary::{Style, Tags, Vocals};
 use serde::{Deserialize, Serialize};
 
 /// The number of a music file on this device.
@@ -39,18 +39,6 @@ impl Source {
             Self::Youtube(_) => SourceKind::Youtube,
         }
     }
-}
-
-/// Where the music comes from, as a person says it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Style {
-    /// Series and films of anime.
-    Anime,
-    /// Videogames.
-    Game,
-    /// Music that was made to be in the background.
-    Ambient,
 }
 
 /// A track that the director can choose.

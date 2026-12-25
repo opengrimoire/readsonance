@@ -1,22 +1,26 @@
 use std::collections::BTreeSet;
-use std::path::Path;
 use std::sync::OnceLock;
 
-use readsonance_models::{AudioEncoder, Heads, ModelError, normalize};
+use readsonance_models::{Heads, normalize};
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
 use crate::Tag;
-use crate::sound::{Signal, SoundError, listen};
+use crate::sound::Signal;
 use crate::vocabulary::{Instrument, TagList, Tags, Vocals};
 
 const HEADS: &str = include_str!("../data/track-heads-v1.json");
 const WEIGHTS: &[u8] = include_bytes!("../data/track-heads-v1.bin");
 
+/// Version of the way to hear a track: the model, the windows and the measures. An analysis of
+/// another version must be made again. The heads have their own version, which needs no new
+/// analysis, because the tags are never stored.
+pub const METHOD: u32 = 1;
 /// Parts of a track that the model hears. More parts were not better in the lab.
 pub const WINDOWS: usize = 3;
 /// A function with less weight is left out.
 const LEAST_FUNCTION: f32 = 0.1;
+/// The measures that the heads take after the vector: brightness and mode.
+const MEASURES: usize = 2;
 /// An instrument with less weight is left out. About 7 of 10 above it are right.
 const LEAST_INSTRUMENT: f32 = 0.4;
 
@@ -54,29 +58,60 @@ pub struct TrackTags {
     pub vocals: Vocals,
 }
 
-/// A track that the app has heard.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// What the app keeps of a track that it heard. It is enough to describe the track again with newer
+/// heads.
+#[derive(Clone, Debug, PartialEq)]
 pub struct TrackAnalysis {
-    /// Version of the method.
-    pub method: u32,
     /// Length in seconds.
     pub seconds: f64,
     /// Loudness, peaks and other measures of the whole track.
     pub signal: Signal,
-    /// What the track is like.
-    pub heard: TrackTags,
+    /// The direction of the vectors of its windows.
+    pub vector: SoundVector,
 }
 
-/// A track cannot be analyzed.
-#[derive(Debug, Error)]
-pub enum AnalysisError {
-    /// The file has no sound that the app can decode.
-    #[error(transparent)]
-    Sound(#[from] SoundError),
-    /// The audio model failed.
-    #[error(transparent)]
-    Model(#[from] ModelError),
+impl TrackAnalysis {
+    /// Describes the track.
+    pub fn describe(&self) -> TrackTags {
+        describe_vector(self.vector.0.clone(), &self.signal)
+    }
+}
+
+/// The sum of the vectors that the model gave for the windows of a track, with length 1.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SoundVector(Vec<f32>);
+
+impl SoundVector {
+    /// Joins the vectors of the windows. A track needs at least one.
+    pub fn from_windows(windows: &[Vec<f32>]) -> Option<Self> {
+        let mut sum = vec![0.0; windows.first()?.len()];
+        for window in windows {
+            for (sum, value) in sum.iter_mut().zip(window) {
+                *sum += value;
+            }
+        }
+        normalize(&mut sum);
+        (sum.len() == vector_length()).then_some(Self(sum))
+    }
+
+    /// The vector in the form that [`SoundVector::from_bytes`] reads. Two bytes for each number are
+    /// enough, because every number is between -1 and 1.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.0
+            .iter()
+            .flat_map(|value| ((value * f32::from(i16::MAX)).round() as i16).to_le_bytes())
+            .collect()
+    }
+
+    /// Reads a stored vector. The result is `None` when the bytes are not one.
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let (values, rest) = bytes.as_chunks();
+        let values: Vec<f32> = values
+            .iter()
+            .map(|value| f32::from(i16::from_le_bytes(*value)) / f32::from(i16::MAX))
+            .collect();
+        (rest.is_empty() && values.len() == vector_length()).then_some(Self(values))
+    }
 }
 
 fn heads() -> &'static Heads<Finding> {
@@ -87,48 +122,26 @@ fn heads() -> &'static Heads<Finding> {
     })
 }
 
-/// Version of the method. An analysis of another version must be made again.
-pub fn method() -> u32 {
-    heads().version()
-}
-
-/// Hears a file and describes it. This takes a few seconds.
-///
-/// # Errors
-///
-/// The file cannot be decoded, or the model fails.
-pub fn analyze(path: &Path, encoder: &mut AudioEncoder) -> Result<TrackAnalysis, AnalysisError> {
-    let listening = listen(path, WINDOWS)?;
-    let vectors: Vec<Vec<f32>> = listening
-        .windows
-        .iter()
-        .map(|window| encoder.encode(window))
-        .collect::<Result<_, _>>()?;
-    Ok(TrackAnalysis {
-        method: method(),
-        seconds: listening.seconds,
-        heard: describe(&vectors, &listening.signal),
-        signal: listening.signal,
-    })
+/// The numbers in a vector of the model. The heads also take two measures.
+fn vector_length() -> usize {
+    heads().inputs() - MEASURES
 }
 
 /// Describes a track from the vectors of its windows, which the caller may have kept.
 pub fn describe(windows: &[Vec<f32>], signal: &Signal) -> TrackTags {
+    let vector = SoundVector::from_windows(windows).map_or_else(Vec::new, |vector| vector.0);
+    describe_vector(vector, signal)
+}
+
+fn describe_vector(mut input: Vec<f32>, signal: &Signal) -> TrackTags {
     let mut track = TrackTags {
         tags: Tags::default(),
         instruments: BTreeSet::new(),
         vocals: Vocals::None,
     };
-    let Some(first) = windows.first() else {
+    if input.is_empty() {
         return track;
-    };
-    let mut input = vec![0.0; first.len()];
-    for window in windows {
-        for (sum, value) in input.iter_mut().zip(window) {
-            *sum += value;
-        }
     }
-    normalize(&mut input);
     input.extend([signal.brightness, signal.mode]);
     let (mut voice, mut speech) = (false, false);
     for (finding, value) in heads().names().zip(heads().apply(&input)) {
@@ -166,6 +179,23 @@ mod tests {
             );
         }
         assert!(names.iter().any(|name| matches!(name, Finding::Voice)));
+    }
+
+    #[test]
+    fn a_stored_vector_gives_the_same_description() {
+        let window: Vec<f32> = (0..vector_length())
+            .map(|index| (index as f32 * 0.7).sin())
+            .collect();
+        let vector = SoundVector::from_windows(&[window.clone(), window]).unwrap();
+        let bytes = vector.to_bytes();
+        let stored = SoundVector::from_bytes(&bytes).unwrap();
+        for (one, other) in vector.0.iter().zip(&stored.0) {
+            assert!((one - other).abs() < 1e-4);
+        }
+        assert_eq!(SoundVector::from_bytes(&bytes[2..]), None);
+        assert_eq!(SoundVector::from_bytes(&bytes[1..]), None);
+        assert_eq!(SoundVector::from_windows(&[]), None);
+        assert_eq!(SoundVector::from_windows(&[vec![1.0]]), None);
     }
 
     #[test]

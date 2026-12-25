@@ -12,10 +12,10 @@ use std::time::Duration;
 use readsonance_book::Locator;
 use readsonance_director::{
     Change, Choices, Command, Config, Director, Event, FileId, NowPlaying, PlayId, Reason, Signal,
-    Silence, Sound, Source, SourceKind, Status, Style, Track, Trouble,
+    Silence, Sound, Source, SourceKind, Status, Track, Trouble,
 };
 use readsonance_music::catalog::TrackId;
-use readsonance_music::vocabulary::{Tags, Vocals};
+use readsonance_music::vocabulary::{Style, Tags, Vocals};
 use readsonance_scenes::{CueSheet, Peak, Scene};
 
 const BATTLE: &str =

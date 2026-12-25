@@ -66,6 +66,13 @@ impl<T: Copy> Heads<T> {
         self.version
     }
 
+    /// The numbers that each vector must have.
+    pub fn inputs(&self) -> usize {
+        self.heads
+            .first()
+            .map_or(0, |(_, _, weights)| weights.len())
+    }
+
     /// What each number of [`Heads::apply`] means.
     pub fn names(&self) -> impl ExactSizeIterator<Item = T> {
         self.heads.iter().map(|(name, _, _)| *name)
@@ -98,6 +105,7 @@ mod tests {
     fn each_head_is_a_product_and_a_constant() {
         let heads = Heads::read(INDEX, &bytes(&[1.0, 2.0, 0.0, -1.0]), first_letter).unwrap();
         assert_eq!(heads.version(), 3);
+        assert_eq!(heads.inputs(), 2);
         assert_eq!(heads.names().collect::<Vec<_>>(), ['a', 'b']);
         assert_eq!(heads.apply(&[1.0, 1.0]), [4.0, -1.0]);
     }

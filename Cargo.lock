@@ -3493,9 +3493,11 @@ dependencies = [
  "rustfft",
  "serde",
  "serde_json",
+ "sha2",
  "symphonia",
  "symphonia-adapter-libopus",
  "thiserror 2.0.24",
+ "unicode-normalization",
 ]
 
 [[package]]
