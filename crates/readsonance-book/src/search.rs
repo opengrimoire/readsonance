@@ -95,7 +95,32 @@ fn simplify(character: char) -> impl Iterator<Item = char> {
         .flat_map(char::to_lowercase)
 }
 
+/// The part of the text around a result that holds only whole words. A word that is longer than the
+/// limit is cut.
+fn around(characters: &[char], first: usize, end: usize) -> (usize, usize) {
+    let from = first.saturating_sub(AROUND);
+    let to = (end + AROUND).min(characters.len());
+    let is_cut = |at: usize| {
+        at > 0
+            && at < characters.len()
+            && !characters[at - 1].is_whitespace()
+            && !characters[at].is_whitespace()
+    };
+    let is_space = |c: &char| c.is_whitespace();
+    let space_before = characters[from..first].iter().position(is_space);
+    let space_after = characters[end..to].iter().rposition(is_space);
+    (
+        space_before
+            .filter(|_| is_cut(from))
+            .map_or(from, |space| from + space + 1),
+        space_after
+            .filter(|_| is_cut(to))
+            .map_or(to, |space| end + space),
+    )
+}
+
 fn place(start: u32, characters: &[char], first: usize, end: usize) -> Place {
+    let (from, to) = around(characters, first, end);
     let count = |part: &[char]| {
         u32::try_from(part.iter().filter(|c| is_counted(**c)).count()).unwrap_or(u32::MAX)
     };
@@ -103,9 +128,9 @@ fn place(start: u32, characters: &[char], first: usize, end: usize) -> Place {
     Place {
         start: start.saturating_add(count(&characters[..first])),
         length: count(&characters[first..end]),
-        before: text(&characters[first.saturating_sub(AROUND)..first]),
+        before: text(&characters[from..first]),
         text: text(&characters[first..end]),
-        after: text(&characters[end..(end + AROUND).min(characters.len())]),
+        after: text(&characters[end..to]),
     }
 }
 
@@ -160,5 +185,21 @@ mod tests {
             (places[0].before.as_str(), places[0].after.as_str()),
             ("one ", " three")
         );
+    }
+
+    #[test]
+    fn a_result_shows_only_whole_words() {
+        let words = vec!["abcdefg"; 20].join(" ");
+        let paragraph = Paragraph {
+            kind: ParagraphKind::Text,
+            start: 0,
+            end: 0,
+            text: format!("{words} here {words}"),
+            is_boilerplate: false,
+        };
+        let places = Query::new("here").find(&paragraph);
+        let shown = vec!["abcdefg"; 7].join(" ");
+        assert_eq!(places[0].before, format!("{shown} "));
+        assert_eq!(places[0].after, format!(" {shown}"));
     }
 }

@@ -137,7 +137,10 @@ export function pageStyles(style: ReadingStyle, colors: PageColors): string {
       font-family: ${family ?? FAMILIES.serif};
       -webkit-text-size-adjust: none; text-size-adjust: none;
     }
-    body { font-size: 1rem; line-height: ${style.lineHeight / 100}; }
+    body {
+      font-size: 1rem; line-height: ${style.lineHeight / 100};
+      color: inherit !important; background-color: transparent !important;
+    }
     ${recolored}
     ${family ? `body, body *:not(pre, pre *, code, kbd, samp, math, math *) { font-family: ${family} !important; }` : ""}
     p, li, blockquote, dd {

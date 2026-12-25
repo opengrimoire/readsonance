@@ -14,6 +14,11 @@ const PART = /^(blob:|#|data:image\/)/i;
 const REMOTE_ADDRESS = /url\(\s*(["']?)(?!blob:|data:|#)[^)]*\)/gi;
 const REMOTE_IMPORT = /@import\s+(["'])(?!blob:)[^"']*\1[^;]*;?/gi;
 
+/** A size of the text in a fixed unit, which would ignore the size that the person chose. */
+const FIXED_SIZE = /(font-size\s*:\s*)(\d*\.?\d+)(px|pt)\b/gi;
+/** What a page calls a normal size, in each fixed unit. */
+const NORMAL_SIZE: Readonly<Record<string, number>> = { px: 16, pt: 12 };
+
 function isMarkup(type: string): type is DOMParserSupportedType {
   return ["application/xhtml+xml", "text/html", "image/svg+xml"].includes(type);
 }
@@ -25,8 +30,16 @@ function isBadAttribute(element: Element, name: string, value: string): boolean 
   return !(["a", "area"].includes(element.localName) ? LINK : PART).test(value);
 }
 
+function scaledSize(size: string, start: string, value: string, unit: string): string {
+  const normal = NORMAL_SIZE[unit.toLowerCase()];
+  return normal ? `${start}${String(Number(value) / normal)}rem` : size;
+}
+
 function cleanStyle(text: string): string {
-  return text.replace(REMOTE_IMPORT, "").replace(REMOTE_ADDRESS, "none");
+  return text
+    .replace(REMOTE_IMPORT, "")
+    .replace(REMOTE_ADDRESS, "none")
+    .replace(FIXED_SIZE, scaledSize);
 }
 
 function cleanMarkup(page: Document): void {
@@ -64,6 +77,8 @@ export interface CleanFile {
  *
  * The content policy of the app already blocks all of it. This is a second wall, for a web view
  * with a mistake. The text does not change, so the positions stay the same.
+ *
+ * It also turns the fixed sizes of the text into relative ones, so that the person can change them.
  *
  * @param text - A page or a style.
  * @param type - Its media type. Other types return without changes.

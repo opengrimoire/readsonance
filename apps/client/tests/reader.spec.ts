@@ -77,3 +77,19 @@ test("marks a search result", async ({ page }) => {
   expect(marked?.text).toBe(marked?.expected);
   expect(marked?.text).toBeTruthy();
 });
+
+test("the size of the text also changes a size that the book fixes", async ({ page }) => {
+  await openHarness(page, "rules", { size: 100 });
+  const sizes = await page.evaluate(async () => {
+    const { harness } = window;
+    const measured: string[] = [];
+    for (const size of [100, 200]) {
+      await harness.open("rules", { size });
+      await harness.view.goTo(harness.placeOf("One line"));
+      const fixed = harness.page.querySelector("p[style]");
+      if (fixed) measured.push(getComputedStyle(fixed).fontSize);
+    }
+    return measured;
+  });
+  expect(sizes).toEqual(["24px", "48px"]);
+});

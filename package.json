@@ -20,6 +20,7 @@
     "lab:py": "uv run --locked --directory tools/lab/python",
     "lab:py:audit": "uv audit --locked --directory tools/lab/python",
     "shots": "pnpm --filter @readsonance/client run shots",
+    "shots:app": "node scripts/shots-app.ts",
     "build:web": "pnpm --filter @readsonance/client run build",
     "test:web": "vitest run",
     "test:reader": "pnpm --filter @readsonance/client run test:reader",

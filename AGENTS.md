@@ -113,6 +113,7 @@ The YouTube rules come from its [terms of service](https://www.youtube.com/stati
 | `pnpm run format` | Formats Rust, TypeScript and Python. |
 | `pnpm run validate` | Runs every check: format, lint, types, commit messages, licenses, audits and tests. Run it before each push. |
 | `pnpm run test:rust`, `test:web`, `test:reader`, `test:py` | Runs one group of tests. `test:reader` opens the sample books in Chromium. |
+| `pnpm run shots`, `shots:app [BOOK]` | Saves pictures in `apps/client/dist-shots`: each screen with sample books, or the real app on a virtual display. `shots:app` needs a debug build, `xvfb` and `ffmpeg`. |
 | `pnpm run build:web` | Builds the interface. The Rust code of the app needs it before it compiles. |
 | `pnpm --filter @readsonance/client tauri dev` | Runs the app. |
 

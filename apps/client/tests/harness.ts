@@ -81,6 +81,15 @@ export class Harness {
     );
   }
 
+  /** The place of the paragraph that starts with a text. */
+  placeOf(start: string): Locator {
+    for (const [section, { paragraphs }] of (FIXTURES.get(this.#id)?.sections ?? []).entries()) {
+      const found = paragraphs.find((paragraph) => paragraph.start.startsWith(start));
+      if (found) return { section, offset: found.offset, context: found.context };
+    }
+    throw new Error(`No paragraph starts with ${start}`);
+  }
+
   /** Waits until the layout has nothing more to do. */
   async settle(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 60));
