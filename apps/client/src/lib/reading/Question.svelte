@@ -1,24 +1,26 @@
 <script lang="ts">
-  import { formatSize, t } from "../i18n/index.svelte.ts";
   import Button from "../ui/Button.svelte";
 
   interface Props {
-    /** Size of the download. */
-    bytes: number;
-    onaccept: () => void;
-    ondecline: () => void;
+    title: string;
+    text: string;
+    /** The name of the button that changes nothing. */
+    no: string;
+    yes: string;
+    onno: () => void;
+    onyes: () => void;
   }
 
-  const { bytes, onaccept, ondecline }: Props = $props();
+  const { title, text, no, yes, onno, onyes }: Props = $props();
   const id = $props.id();
 </script>
 
 <section aria-labelledby="{id}-title">
-  <h2 id="{id}-title">{t("analysis.ask")}</h2>
-  <p>{t("analysis.book.ask", { size: formatSize(bytes) })}</p>
+  <h2 id="{id}-title">{title}</h2>
+  <p>{text}</p>
   <div>
-    <Button onclick={ondecline}>{t("analysis.notNow")}</Button>
-    <Button kind="main" onclick={onaccept}>{t("analysis.download")}</Button>
+    <Button onclick={onno}>{no}</Button>
+    <Button kind="main" onclick={onyes}>{yes}</Button>
   </div>
 </section>
 
@@ -39,6 +41,7 @@
   h2 {
     margin: 0 0 6px;
     font-size: 16px;
+    overflow-wrap: anywhere;
   }
 
   p {

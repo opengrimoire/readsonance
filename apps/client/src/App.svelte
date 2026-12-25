@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Backend, BookEntry } from "./lib/backend/types.ts";
   import { t } from "./lib/i18n/index.svelte.ts";
+  import Devices from "./lib/devices/Devices.svelte";
+  import { DevicesView } from "./lib/devices.svelte.ts";
   import Library from "./lib/library/Library.svelte";
   import MusicLibrary from "./lib/music/MusicLibrary.svelte";
   import { Notices } from "./lib/notices.svelte.ts";
@@ -17,8 +19,8 @@
 
   /** The book that is open, or `null` for the library. */
   let reading = $state.raw<BookEntry | null>(null);
-  /** The page with the music goes in front of the book, and back returns to the book. */
-  let showsMusic = $state(false);
+  /** The page in front of the book or the library. Back returns to what is behind. */
+  let front = $state<"music" | "devices" | null>(null);
 
   /** Opens the file that the person chose in the system. */
   async function openGiven(): Promise<void> {
@@ -29,12 +31,16 @@
     const book = books.find(({ id }) => id === file.book);
     if (!book) return;
     reading = book;
-    showsMusic = false;
+    front = null;
   }
 
   function explain(reason: unknown): void {
     notices.explain(reason);
   }
+
+  // svelte-ignore state_referenced_locally
+  const devices = new DevicesView(backend, explain);
+  $effect(() => devices.follow());
 
   $effect(() => {
     preferences.load().then(openGiven).catch(explain);
@@ -43,7 +49,7 @@
   $effect(() => {
     const changes = [
       backend.onVideoAdded(() => {
-        if (!showsMusic) notices.add(t("videos.fromBrowser"));
+        if (front !== "music") notices.add(t("videos.fromBrowser"));
       }),
       backend.onBookOpened(() => {
         openGiven().catch(explain);
@@ -59,12 +65,21 @@
   });
 </script>
 
-{#if showsMusic}
+{#if front === "music"}
   <MusicLibrary
     {backend}
     {notices}
     onclose={() => {
-      showsMusic = false;
+      front = null;
+    }}
+  />
+{:else if front === "devices"}
+  <Devices
+    {backend}
+    {devices}
+    {notices}
+    onclose={() => {
+      front = null;
     }}
   />
 {:else if reading}
@@ -72,25 +87,30 @@
     <Reader
       {backend}
       {preferences}
+      {devices}
       {notices}
       book={reading}
       onclose={() => {
         reading = null;
       }}
       onmusic={() => {
-        showsMusic = true;
+        front = "music";
       }}
     />
   {/key}
 {:else}
   <Library
     {backend}
+    {devices}
     {notices}
     onopen={(book) => {
       reading = book;
     }}
     onmusic={() => {
-      showsMusic = true;
+      front = "music";
+    }}
+    ondevices={() => {
+      front = "devices";
     }}
   />
 {/if}

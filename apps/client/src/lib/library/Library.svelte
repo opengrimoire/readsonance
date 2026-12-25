@@ -1,28 +1,36 @@
 <script lang="ts">
   import MusicIcon from "@lucide/svelte/icons/music";
+  import DevicesIcon from "@lucide/svelte/icons/monitor-smartphone";
   import Plus from "@lucide/svelte/icons/plus";
   import Trash from "@lucide/svelte/icons/trash-2";
 
+  import type { BookElsewhere } from "../backend/devices.ts";
   import type { AddedFile, Backend, BookEntry } from "../backend/types.ts";
+  import type { DevicesView } from "../devices.svelte.ts";
   import { t } from "../i18n/index.svelte.ts";
   import type { Notices } from "../notices.svelte.ts";
   import Button from "../ui/Button.svelte";
   import Confirm from "../ui/Confirm.svelte";
   import IconButton from "../ui/IconButton.svelte";
+  import BooksElsewhere from "./BooksElsewhere.svelte";
   import Cover from "./Cover.svelte";
 
   interface Props {
     backend: Backend;
+    devices: DevicesView;
     notices: Notices;
     onopen: (book: BookEntry) => void;
     /** Shows the music. */
     onmusic: () => void;
+    /** Shows the other devices of the person. */
+    ondevices: () => void;
   }
 
-  const { backend, notices, onopen, onmusic }: Props = $props();
+  const { backend, devices, notices, onopen, onmusic, ondevices }: Props = $props();
 
   /** The books, or `null` until the backend answers. */
   let books = $state.raw<readonly BookEntry[] | null>(null);
+  let elsewhere = $state.raw<readonly BookElsewhere[]>([]);
   let toRemove = $state.raw<BookEntry | null>(null);
   let filesOver = $state(false);
 
@@ -31,7 +39,7 @@
   }
 
   async function refresh(): Promise<void> {
-    books = await backend.listBooks();
+    [books, elsewhere] = await Promise.all([backend.listBooks(), backend.booksElsewhere()]);
   }
 
   async function added(files: readonly AddedFile[]): Promise<void> {
@@ -66,6 +74,9 @@
       backend.onBooksAdded((files) => {
         added(files).catch(explain);
       }),
+      backend.onBooksChanged(() => {
+        refresh().catch(explain);
+      }),
       backend.onFilesOver((over) => {
         filesOver = over;
       }),
@@ -84,13 +95,14 @@
   <header>
     <h1>{t("library.title")}</h1>
     <IconButton icon={MusicIcon} label={t("music.title")} onclick={onmusic} />
+    <IconButton icon={DevicesIcon} label={t("devices.title")} onclick={ondevices} />
     {#if books?.length !== 0}
       <Button
         onclick={() => {
           choose().catch(explain);
         }}
       >
-        <Plus size={18} />{t("library.add")}
+        <Plus size={18} /><span class="word">{t("library.add")}</span>
       </Button>
     {/if}
   </header>
@@ -141,6 +153,15 @@
       {/each}
     </ul>
   {/if}
+
+  {#if elsewhere.length > 0}
+    <BooksElsewhere
+      {backend}
+      books={elsewhere}
+      downloads={devices.state?.downloads ?? {}}
+      onfail={explain}
+    />
+  {/if}
 </main>
 
 {#if filesOver}
@@ -150,7 +171,9 @@
 {#if toRemove}
   <Confirm
     title={t("library.removeTitle", { title: titleOf(toRemove) })}
-    text={t("library.removeText")}
+    text={devices.hasOthers
+      ? `${t("library.removeText")} ${t("library.removeEverywhere")}`
+      : t("library.removeText")}
     action={t("action.remove")}
     onclose={() => {
       toRemove = null;
@@ -184,6 +207,17 @@
     margin: 0;
     font-size: 24px;
     letter-spacing: -0.01em;
+  }
+
+  /* A phone has room for the icon only. The word stays the name of the button. */
+  @media (max-width: 440px) {
+    .word {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
   }
 
   .empty {

@@ -45,6 +45,47 @@ function openPanel(panel: TextKey) {
 const SCREENS: readonly Screen[] = [
   { name: "library", options: { books: "alice,quiroga,rules" } },
   { name: "library-empty", options: { books: "" } },
+  { name: "library-elsewhere", options: { devices: "paired" } },
+  { name: "devices", options: { devices: "paired" }, prepare: openPanel("devices.title") },
+  { name: "devices-none", options: {}, prepare: openPanel("devices.title") },
+  {
+    name: "devices-troubled",
+    options: { devices: "troubled" },
+    prepare: openPanel("devices.title"),
+  },
+  {
+    name: "devices-inviting",
+    options: { devices: "inviting" },
+    prepare: openPanel("devices.title"),
+  },
+  {
+    name: "reader-continue",
+    options: { ...READING, devices: "paired", further: "2:3000", player: "playing" },
+  },
+  {
+    name: "reader-elsewhere",
+    options: { ...READING, devices: "paired", where: "there", player: "playing" },
+    prepare: openPanel("music.title"),
+  },
+  {
+    name: "reader-elsewhere-broken",
+    options: { ...READING, devices: "paired", where: "broken", player: "playing" },
+    prepare: openPanel("music.title"),
+  },
+  {
+    name: "reader-elsewhere-busy",
+    options: { ...READING, devices: "paired", where: "busy" },
+    prepare: openPanel("music.title"),
+  },
+  {
+    name: "reader-elsewhere-line",
+    options: { ...READING, devices: "paired", where: "lost" },
+  },
+  {
+    name: "reader-serving",
+    options: { ...READING, devices: "paired", where: "serving", player: "playing" },
+    prepare: openPanel("music.title"),
+  },
   {
     name: "library-remove",
     options: {},

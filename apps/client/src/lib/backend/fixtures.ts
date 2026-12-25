@@ -131,6 +131,8 @@ class FixtureBackend implements Backend {
   elsewhere: PlaceElsewhere | null = null;
   /** What the reader asked for. The tests read it. */
   readonly links: string[] = [];
+  /** Where the person asked the music to play. The tests read it. */
+  readonly asked: { readonly device: string; readonly replaces: boolean }[] = [];
 
   constructor(options: URLSearchParams) {
     this.#books = (options.get("books") ?? "alice,quiroga").split(",").filter(Boolean);
@@ -371,7 +373,8 @@ class FixtureBackend implements Backend {
   onStageChanged: Backend["onStageChanged"] = (listener) =>
     Promise.resolve(this.music.listen(listener));
 
-  playOn: Backend["playOn"] = (device) => {
+  playOn: Backend["playOn"] = (device, replaces) => {
+    this.asked.push({ device, replaces });
     this.music.playAt({ state: "there", device, is_connected: true });
     return Promise.resolve();
   };

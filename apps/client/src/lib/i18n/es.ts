@@ -23,6 +23,7 @@ export const es: Catalog = {
   "library.removeTitle": "¿Eliminar «{title}»?",
   "library.removeText":
     "Se borran la copia del libro en la app, su análisis y tu posición. Tu archivo original se queda donde está.",
+  "library.removeEverywhere": "También se borra de tus otros dispositivos.",
   "library.alreadyThere": "{name} ya está en la biblioteca.",
 
   "reader.contents": "Índice",
@@ -305,6 +306,72 @@ export const es: Catalog = {
   "style.lineHeight": "Interlineado",
   "style.lineLength": "Largo de línea",
   "style.justify": "Justificar el texto",
+
+  "devices.title": "Dispositivos",
+  "devices.unknown": "otro dispositivo",
+  "devices.working": "Sincronizando",
+  "devices.never": "Aún sin sincronizar",
+  "devices.justNow": "Sincronizado hace un momento",
+  "devices.synced": "Sincronizado {when}",
+  "devices.look": "Sincronizar ahora",
+  "devices.name": "Nombre de este dispositivo",
+  "devices.deaf":
+    "Este dispositivo no puede escuchar en la red. Aún llega a los demás, pero ellos no llegan a él.",
+  "devices.removeTitle": "¿Eliminar «{name}»?",
+  "devices.removeText":
+    "Los dos dispositivos dejan de compartir tus posiciones, elecciones y etiquetas de música. Lo que cada uno tiene se queda ahí.",
+  "devices.pair": "Vincular un dispositivo",
+  "devices.showCode": "Mostrar un código",
+  "devices.hideCode": "Ocultar el código",
+  "devices.picture": "Código para la cámara del otro dispositivo",
+  "devices.enterThere":
+    "Escribe este código en Dispositivos, en el otro. Funciona hasta las {time}.",
+  "devices.firewall":
+    "El firewall de esta computadora puede bloquear al otro dispositivo. Este comando lo deja pasar:",
+  "devices.notFound": "El otro dispositivo no encuentra a este",
+  "devices.useAddress": "Si el otro dispositivo pide una dirección, escribe esta:",
+  "devices.code": "Código del otro dispositivo",
+  "devices.address": "Su dirección",
+  "devices.pairAction": "Vincular",
+  "devices.searching": "Buscando el dispositivo",
+  "devices.trouble.away": "No está en esta red ahora, o un firewall lo bloquea.",
+  "devices.trouble.unpaired":
+    "Ya no confía en este dispositivo. Elimínalo aquí y vincúlalo otra vez.",
+  "devices.trouble.code": "El código es incorrecto o ya no funciona.",
+  "devices.trouble.not-found":
+    "Ningún dispositivo de esta red muestra ese código. Prueba con su dirección.",
+  "devices.trouble.not-a-code": "Eso no es un código. Tiene 16 letras y números.",
+  "devices.trouble.time": "Los relojes de los dos dispositivos no coinciden. Corrige la hora.",
+  "devices.trouble.version": "Tiene otra versión de la app. Actualiza las dos.",
+  "devices.trouble.no-book": "El otro dispositivo ya no tiene este libro.",
+  "devices.trouble.too-many": "No caben más dispositivos. Elimina uno primero.",
+  "devices.trouble.failed": "El intercambio falló.",
+
+  "elsewhere.title": "En tus otros dispositivos",
+  "elsewhere.fetch": "Traer aquí",
+  "elsewhere.waiting": "Buscándolo",
+  "elsewhere.progress": "{done} de {total}",
+
+  "continue.title": "¿Seguir donde estabas en {name}?",
+  "continue.text": "{chapter}, {percent} %",
+  "continue.yes": "Ir ahí",
+  "continue.no": "Quedarme aquí",
+
+  "playOn.title": "Reproducir en",
+  "playOn.thisDevice": "Este dispositivo",
+  "playOn.joining": "Conectando con {name}",
+  "playOn.broken":
+    "Se perdió la conexión con {name}. Si no vuelve, la música de ahí se detiene después de esta pista.",
+  "playOn.serving": "Este dispositivo reproduce para {name}",
+  "playOn.busy": "{name} ya reproduce para otro dispositivo",
+  "playOn.taken": "{name} ahora reproduce para algo más",
+  "playOn.lost": "Se perdió la conexión con {name}, así que la música se detiene",
+  "playOn.failed": "La música no puede sonar en {name}.",
+  "playOn.take": "Reproducir ahí de todos modos",
+  "playOn.retry": "Reintentar",
+  "playOn.here": "Reproducir aquí",
+  "playOn.ownBook": "Usarlo para este libro",
+  "playOn.youtube": "Abrir YouTube en {name}",
 
   "error.not-a-book": "{name} no es un EPUB que la app pueda leer.",
   "error.protected": "{name} tiene DRM. La app solo abre archivos sin él.",

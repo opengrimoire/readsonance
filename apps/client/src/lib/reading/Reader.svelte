@@ -9,9 +9,12 @@
   import { untrack } from "svelte";
 
   import { AnalysisView } from "../analysis.svelte.ts";
+  import type { PlaceElsewhere } from "../backend/devices.ts";
   import type { Backend, BookEntry, Found, OpenedBook } from "../backend/types.ts";
-  import { t } from "../i18n/index.svelte.ts";
+  import type { DevicesView } from "../devices.svelte.ts";
+  import { formatSize, t } from "../i18n/index.svelte.ts";
   import { Latest } from "../latest.ts";
+  import { explainPlace } from "../music/place.ts";
   import type { Notices } from "../notices.svelte.ts";
   import { PlayerView } from "../player.svelte.ts";
   import type { Preferences } from "../preferences.svelte.ts";
@@ -28,15 +31,17 @@
   import Appearance from "./Appearance.svelte";
   import CharactersPanel from "./CharactersPanel.svelte";
   import Contents from "./Contents.svelte";
-  import ModelCard from "./ModelCard.svelte";
+  import { isWorthAsking } from "./further.ts";
   import MusicLine from "./MusicLine.svelte";
   import MusicPanel from "./MusicPanel.svelte";
+  import Question from "./Question.svelte";
   import ScenesPanel from "./ScenesPanel.svelte";
   import Search from "./Search.svelte";
 
   interface Props {
     backend: Backend;
     preferences: Preferences;
+    devices: DevicesView;
     notices: Notices;
     book: BookEntry;
     onclose: () => void;
@@ -44,7 +49,7 @@
     onmusic: () => void;
   }
 
-  const { backend, preferences, notices, book, onclose, onmusic }: Props = $props();
+  const { backend, preferences, devices, notices, book, onclose, onmusic }: Props = $props();
 
   type Panel = keyof typeof PANELS;
 
@@ -66,6 +71,10 @@
   let history = $state.raw<readonly Locator[]>([]);
   let panel = $state<Panel | null>(null);
   let controls = $state(true);
+  /** Where the person read last on another device. */
+  let further = $state.raw<PlaceElsewhere | null>(null);
+  /** The last place on another device that the person did not want. */
+  let declined = $state.raw<Locator | null>(null);
 
   const chapter = $derived(opened && place ? chapterAt(opened.chapters, place.start) : -1);
   const percent = $derived(
@@ -73,6 +82,12 @@
       ? Math.floor(progressAt(opened.sections, place.start.section, place.end) * 100)
       : null,
   );
+
+  /** The end of what is on the screen. */
+  const end = $derived(
+    place ? { section: place.start.section, offset: place.end, context: 0 } : null,
+  );
+  const asked = $derived(further && end && isWorthAsking(further, end, declined) ? further : null);
 
   function explain(reason: unknown): void {
     notices.explain(reason, book.title ?? "");
@@ -93,6 +108,12 @@
 
   /** The player can still have the book from before for a moment. */
   const music = $derived(player.player.book?.id === book.id ? player.player.book : null);
+
+  const problem = $derived(explainPlace(player.place, (id) => devices.nameOf(id)));
+  /** The music that stops somewhere else says so, although the bars are hidden. */
+  const showsMusic = $derived(
+    controls || (player.place.state === "here" && player.place.notice !== null),
+  );
 
   const places = new Latest<Place>(
     ({ start, end }) => backend.savePlace(book.id, start, end),
@@ -127,6 +148,7 @@
       const answer = await backend.openBook(book.id, session);
       if (!isCurrent()) return;
       opened = answer;
+      further = answer.elsewhere;
       shown = await BookView.open(container, {
         backend,
         id: book.id,
@@ -153,6 +175,32 @@
       closePages();
       backend.closeBook(session).catch(explain);
     };
+  }
+
+  /** Another device can say where the person read, while the book is open here. */
+  async function lookFurther(): Promise<void> {
+    if (end) further = await backend.placeElsewhere(book.id, end);
+  }
+
+  $effect(() => {
+    const changes = backend.onBooksChanged((books) => {
+      if (books.includes(book.id)) lookFurther().catch(explain);
+    });
+    return () => {
+      changes.then((stop) => {
+        stop();
+      }, explain);
+    };
+  });
+
+  /** Says which part of the book a place is in. */
+  function describe({ section, offset, context }: Locator): string {
+    if (!opened) return "";
+    const percent = Math.floor(progressAt(opened.sections, section, offset) * 100);
+    const title = opened.chapters[chapterAt(opened.chapters, { section, offset, context })]?.title;
+    return title
+      ? t("continue.text", { chapter: title, percent })
+      : t("reader.percent", { percent });
   }
 
   function tapped(): void {
@@ -279,13 +327,14 @@
 
   <div class={["pages", preferences.style.flow]} {@attach showPages}></div>
 
-  <footer class={{ sounding: player.player.status.state !== "off" }}>
-    {#if !controls || player.player.status.state === "off"}
+  <footer class={{ sounding: player.player.status.state !== "off" || problem !== null }}>
+    {#if !showsMusic || (player.player.status.state === "off" && !problem)}
       <span class="chapter">{opened?.chapters[chapter]?.title ?? ""}</span>
     {/if}
-    {#if controls}
+    {#if showsMusic}
       <MusicLine
         {player}
+        {problem}
         onopen={() => {
           show("music");
         }}
@@ -346,6 +395,7 @@
         {:else if panel === "music"}
           <MusicPanel
             {backend}
+            {devices}
             {player}
             {youtube}
             {analysis}
@@ -386,8 +436,28 @@
         {/if}
       </div>
     </aside>
+  {:else if controls && asked}
+    <Question
+      title={t("continue.title", { name: asked.device ?? t("devices.unknown") })}
+      text={describe(asked.place)}
+      no={t("continue.no")}
+      yes={t("continue.yes")}
+      onno={() => {
+        declined = asked.place;
+      }}
+      onyes={() => {
+        view?.goTo(asked.place).catch(explain);
+      }}
+    />
   {:else if controls && analysis.status.state === "needs-model" && !analysis.status.declined}
-    <ModelCard bytes={analysis.status.bytes} onaccept={analysis.resume} ondecline={analysis.stop} />
+    <Question
+      title={t("analysis.ask")}
+      text={t("analysis.book.ask", { size: formatSize(analysis.status.bytes) })}
+      no={t("analysis.notNow")}
+      yes={t("analysis.download")}
+      onno={analysis.stop}
+      onyes={analysis.resume}
+    />
   {/if}
 </div>
 

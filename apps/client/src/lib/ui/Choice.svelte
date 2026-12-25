@@ -37,6 +37,7 @@
 <style>
   div {
     display: flex;
+    flex-wrap: wrap;
     padding: 3px;
     border-radius: var(--radius);
     background: var(--surface-sunken);
@@ -44,7 +45,8 @@
 
   label {
     position: relative;
-    flex: 1;
+    flex: 1 1 80px;
+    min-width: 0;
   }
 
   input {
@@ -64,6 +66,7 @@
     padding: 7px 10px;
     border-radius: 6px;
     text-align: center;
+    overflow-wrap: anywhere;
   }
 
   input:checked + span {

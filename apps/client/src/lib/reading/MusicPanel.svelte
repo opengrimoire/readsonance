@@ -9,6 +9,7 @@
   import type { BookChoice, BookMusic, Kept, SourceKind } from "../backend/player.ts";
   import { STYLES } from "../backend/tags.ts";
   import type { Backend } from "../backend/types.ts";
+  import type { DevicesView } from "../devices.svelte.ts";
   import { t } from "../i18n/index.svelte.ts";
   import { nameOfKept } from "../music/kept.ts";
   import { explainPlayer, isLocked } from "../music/reasons.ts";
@@ -22,10 +23,12 @@
   import Choice from "../ui/Choice.svelte";
   import IconButton from "../ui/IconButton.svelte";
   import type { YoutubeView } from "../youtube.svelte.ts";
+  import PlayOn from "./PlayOn.svelte";
 
   interface Props {
     backend: Backend;
     player: PlayerView;
+    devices: DevicesView;
     youtube: YoutubeView;
     analysis: AnalysisView;
     /** The music of the open book, or `null` before the player knows the book. */
@@ -44,6 +47,7 @@
   const {
     backend,
     player,
+    devices,
     youtube,
     analysis,
     music,
@@ -54,6 +58,8 @@
     onfail,
   }: Props = $props();
 
+  /** The value of this device in the list of devices. */
+  const HERE = "here";
   const SOURCES: readonly SourceKind[] = ["files", "youtube"];
 
   /** A track that the person never wants to hear again, with the choices that had it. */
@@ -72,6 +78,14 @@
   const isPaused = $derived(now.status.state === "paused");
   const volume = $derived(dragged ?? now.volume);
   const usesYoutube = $derived(now.wanted.includes("youtube"));
+  /** The buttons do nothing while the other device does not hear them. */
+  const canPress = $derived(player.place.state !== "there" || player.place.is_connected);
+  /** The music that stopped has its own buttons. */
+  const hasNotice = $derived(player.place.state === "here" && player.place.notice !== null);
+  const isServing = $derived(player.place.state === "serving");
+  const chosenDevice = $derived(
+    player.place.state === "there" || player.place.state === "joining" ? player.place.device : HERE,
+  );
   const cannotPlay = $derived(
     now.status.state === "waiting" &&
       (now.status.silence === "no-tracks" || now.status.silence === "no-fit"),
@@ -106,6 +120,10 @@
 
   function keepForBook(id: string | null, box?: HTMLInputElement): void {
     choose({ field: "lock", value: id }, box);
+  }
+
+  function playOn(device: string): void {
+    (device === HERE ? backend.playHere() : backend.playOn(device, false)).catch(onfail);
   }
 
   async function block(): Promise<void> {
@@ -167,16 +185,21 @@
 {/snippet}
 
 <div class="panel">
+  <PlayOn {backend} {player} {devices} {onfail} />
+
   <section class="now">
     {#if now.status.state === "off"}
-      <Button
-        kind="main"
-        onclick={() => {
-          player.control({ action: "music", value: true });
-        }}
-      >
-        <Play size={18} />{t("player.play")}
-      </Button>
+      {#if !hasNotice}
+        <Button
+          kind="main"
+          disabled={!canPress}
+          onclick={() => {
+            player.control({ action: "music", value: true });
+          }}
+        >
+          <Play size={18} />{t("player.play")}
+        </Button>
+      {/if}
     {:else}
       {#if track && now.track}
         <div>
@@ -197,6 +220,7 @@
           <IconButton
             icon={isPaused ? Play : Pause}
             label={t(isPaused ? "player.resume" : "player.pause")}
+            disabled={!canPress}
             onclick={() => {
               player.control({ action: isPaused ? "resume" : "pause" });
             }}
@@ -204,7 +228,7 @@
           <IconButton
             icon={SkipForward}
             label={t("player.skip")}
-            disabled={isLocked(track.reasons)}
+            disabled={!canPress || isLocked(track.reasons)}
             onclick={() => {
               player.control({ action: "skip" });
             }}
@@ -227,13 +251,14 @@
           >
             {t("player.anyStyle")}
           </Button>
-        {:else if cannotPlay}
+        {:else if cannotPlay && !player.isElsewhere}
           <Button onclick={onmusic}>{t("player.addMusic")}</Button>
         {/if}
         <span class="end">
           <IconButton
             icon={Power}
             label={t("player.off")}
+            disabled={!canPress}
             onclick={() => {
               player.control({ action: "music", value: false });
             }}
@@ -247,6 +272,7 @@
             type="range"
             min="0"
             max="100"
+            disabled={!canPress}
             aria-label={t("player.volume")}
             value={Math.round(volume * 100)}
             oninput={(event) => {
@@ -261,6 +287,18 @@
       {/if}
     {/if}
   </section>
+
+  {#if devices.state && devices.hasOthers && !isServing}
+    <Choice
+      label={t("playOn.title")}
+      options={[
+        { value: HERE, label: t("playOn.thisDevice") },
+        ...devices.state.devices.map(({ id, name }) => ({ value: id, label: name })),
+      ]}
+      value={chosenDevice}
+      onchange={playOn}
+    />
+  {/if}
 
   {#if music && (track || music.lock || music.scene?.lock || blocked)}
     <section class="choices">
@@ -326,7 +364,7 @@
     </label>
   {/if}
 
-  {#if youtube.overview}
+  {#if youtube.overview || player.isElsewhere}
     <Chips
       label={t("player.sources")}
       options={SOURCES.map((value) => ({ value, label: t(`player.sources.${value}`) }))}
@@ -335,14 +373,22 @@
         player.control({ action: "sources", value });
       }}
     />
-    {#if usesYoutube && youtube.status !== "connected"}
+    {#if usesYoutube && player.isElsewhere}
+      {#if !now.available.includes("youtube")}
+        <Button disabled={!canPress} onclick={youtube.start}>
+          {t("playOn.youtube", { name: devices.nameOf(chosenDevice) })}
+        </Button>
+      {/if}
+    {:else if usesYoutube && youtube.status !== "connected"}
       <div class="setup"><YoutubeSetup {youtube} {onfail} /></div>
     {/if}
   {/if}
 
   <div class="more">
-    <Button onclick={onscenes}>{t("scenes.title")}</Button>
-    <Button onclick={oncharacters}>{t("characters.title")}</Button>
+    {#if !isServing}
+      <Button onclick={onscenes}>{t("scenes.title")}</Button>
+      <Button onclick={oncharacters}>{t("characters.title")}</Button>
+    {/if}
     <Button onclick={onmusic}>{t("player.yourMusic")}</Button>
   </div>
 </div>

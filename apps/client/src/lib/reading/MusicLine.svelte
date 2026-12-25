@@ -8,18 +8,23 @@
 
   interface Props {
     player: PlayerView;
+    /** What the person must know about where the music plays, or `null`. */
+    problem: string | null;
     /** Opens the panel with the rest. */
     onopen: () => void;
   }
 
-  const { player, onopen }: Props = $props();
+  const { player, problem, onopen }: Props = $props();
 
   const now = $derived(player.player);
   const isPaused = $derived(now.status.state === "paused");
+  const isOff = $derived(now.status.state === "off" && problem === null);
+  /** The buttons do nothing while the other device does not hear them. */
+  const canPress = $derived(player.place.state !== "there" || player.place.is_connected);
 </script>
 
-<div class={{ whole: now.status.state !== "off" }}>
-  {#if now.status.state === "off"}
+<div class={{ whole: !isOff }}>
+  {#if isOff}
     <button
       type="button"
       class="start"
@@ -30,7 +35,7 @@
       <Play size={14} />{t("player.play")}
     </button>
   {:else}
-    {#if player.track}
+    {#if player.track && canPress}
       <button
         type="button"
         class="icon"
@@ -45,7 +50,7 @@
     {/if}
     <button type="button" class="line" onclick={onopen}>
       {#if now.track}<strong>{now.track.title}</strong>{/if}
-      {explainPlayer(now)}
+      {problem ?? explainPlayer(now)}
     </button>
   {/if}
 </div>
