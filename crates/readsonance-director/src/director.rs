@@ -1,0 +1,881 @@
+//! The states of the music and everything that changes them.
+//!
+//! Only this file changes the state. The caller passes the time and what happened, and does what
+//! the commands say.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use readsonance_book::Locator;
+use readsonance_music::catalog::{Name, TrackId};
+use readsonance_scenes::CueSheet;
+use serde::Serialize;
+
+use crate::Config;
+use crate::choice::{Before, Choice, Moment, Next, Reason, Situation, choose_near_border, rank};
+use crate::reading::{Extent, Reading, Screen};
+use crate::track::{Choices, Source, SourceKind, Track};
+
+/// The number of one play of a track. A message about another play is late, so it is ignored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+pub struct PlayId(pub u64);
+
+/// Something that happened.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// The person turned the music on or off.
+    Music(bool),
+    /// A book opened. The numbers are the lengths of its sections, in counted characters.
+    Opened(Vec<u32>),
+    /// The book closed.
+    Closed,
+    /// The scenes that are known now. `complete` says that the whole book is analyzed.
+    Cues {
+        /// The scenes.
+        sheet: CueSheet,
+        /// Whether the whole book is analyzed.
+        complete: bool,
+    },
+    /// The part of the book on the screen.
+    Shown {
+        /// The first character.
+        start: Locator,
+        /// The place after the last character.
+        end: Locator,
+    },
+    /// Every track that the person has.
+    Tracks(Vec<Track>),
+    /// The players that are there now.
+    Players(BTreeSet<SourceKind>),
+    /// What the person chose for the book.
+    Choices(Choices),
+    /// The person pressed pause in the app.
+    Pause,
+    /// The person pressed play in the app.
+    Resume,
+    /// The person asked for another track.
+    Skip,
+    /// A player says something about a play.
+    Player(PlayId, Signal),
+}
+
+/// What a player says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Signal {
+    /// The track sounds.
+    Sounding,
+    /// The track waits for something, such as an ad or the network.
+    Holding,
+    /// The browser needs a click of the person before it plays sound.
+    Blocked,
+    /// The track ends, or it is time to start the next one over its end.
+    Ended,
+    /// The source does not work.
+    Failed,
+    /// The person paused in the player.
+    Paused,
+    /// The person continued in the player.
+    Resumed,
+    /// The person uses the player for something else, or closed it.
+    Taken,
+}
+
+/// How one track follows another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Change {
+    /// The track before ended, or there was none.
+    Continuation,
+    /// The scene changed, so the track before fades out first.
+    Scene,
+    /// The person asked for it, so it happens at once.
+    Person,
+}
+
+/// Something that a player must do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Command {
+    /// Play a track and stop the one before it.
+    Play {
+        /// The number of this play.
+        play: PlayId,
+        /// The track.
+        track: TrackId,
+        /// Where to play it from.
+        source: Source,
+        /// Where it starts.
+        from: Duration,
+        /// How it follows the track before it.
+        change: Change,
+    },
+    /// Pause the track.
+    Pause(PlayId),
+    /// Continue the track.
+    Resume(PlayId),
+    /// Fade out and stop.
+    Stop(PlayId),
+}
+
+/// Why there is no music, when it can start by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Silence {
+    /// No book is open, or no page counts yet.
+    Reading,
+    /// This part of the book is not analyzed yet.
+    Analysis,
+    /// No track fits the scene.
+    NoFit,
+    /// The person has no track that can play.
+    NoTracks,
+    /// Nobody has moved the book for a long time.
+    Idle,
+}
+
+/// Why there is no music until the person does something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Trouble {
+    /// The person closed the player, or uses it for something else.
+    Taken,
+    /// The player went away.
+    Lost,
+    /// Several sources in a row did not work.
+    Failing,
+}
+
+/// What a player does with the track.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Sound {
+    /// The player has not answered yet.
+    Starting,
+    /// The track sounds.
+    Sounding,
+    /// An ad plays, or the network is slow.
+    Holding,
+    /// The browser needs a click of the person.
+    Blocked,
+}
+
+/// One play of a track.
+#[derive(Clone, Debug, PartialEq)]
+struct Play {
+    id: PlayId,
+    track: TrackId,
+    soundtrack: Option<Name>,
+    source: Source,
+    reasons: Vec<Reason>,
+    sound: Sound,
+    /// When the sound state started.
+    since: Duration,
+    /// How long it sounded before that.
+    sounded: Duration,
+    /// How long the same track repeated itself before this play.
+    repeated: Duration,
+    /// The start of the scene that it was compared with.
+    scene: Option<u64>,
+    /// It ended or failed while it was paused, so there is nothing to continue.
+    is_over: bool,
+}
+
+impl Play {
+    /// How long it has sounded, without pauses and ads.
+    fn sounded(&self, now: Duration) -> Duration {
+        match self.sound {
+            Sound::Sounding => self.sounded + now.saturating_sub(self.since),
+            Sound::Starting | Sound::Holding | Sound::Blocked => self.sounded,
+        }
+    }
+
+    fn set(&mut self, sound: Sound, now: Duration) {
+        self.sounded = self.sounded(now);
+        self.sound = sound;
+        self.since = now;
+    }
+}
+
+/// The states. Each one has the data that only it needs.
+#[derive(Clone, Debug, PartialEq)]
+enum State {
+    Off,
+    Waiting(Silence),
+    Playing(Play),
+    /// The track does not fit the scene, but it has not sounded for long enough.
+    Planned(Play),
+    Paused(Play),
+    Unavailable(Trouble),
+}
+
+/// What the interface shows.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case", tag = "state")]
+pub enum Status {
+    /// The person turned the music off.
+    Off,
+    /// No music now. It starts by itself.
+    Waiting {
+        /// Why.
+        silence: Silence,
+    },
+    /// A track plays.
+    Playing(NowPlaying),
+    /// A track plays, and another one follows soon because the scene changed.
+    Planned(NowPlaying),
+    /// The person paused the track.
+    Paused(NowPlaying),
+    /// No music until the person does something.
+    Unavailable {
+        /// Why.
+        trouble: Trouble,
+    },
+}
+
+/// The track of the moment.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct NowPlaying {
+    /// The number of the play.
+    pub play: PlayId,
+    /// The track.
+    pub track: TrackId,
+    /// Where it plays from.
+    pub source: Source,
+    /// Why it plays, the most important reason first.
+    pub reasons: Vec<Reason>,
+    /// What the player does.
+    pub sound: Sound,
+}
+
+impl From<&Play> for NowPlaying {
+    fn from(play: &Play) -> Self {
+        Self {
+            play: play.id,
+            track: play.track.clone(),
+            source: play.source.clone(),
+            reasons: play.reasons.clone(),
+            sound: play.sound,
+        }
+    }
+}
+
+/// The scenes of the book, as far as they are known.
+#[derive(Clone, Debug, Default)]
+struct Cues {
+    /// Each scene with its start and its end in characters of the book.
+    scenes: Vec<(u64, u64, readsonance_scenes::Scene)>,
+    complete: bool,
+}
+
+impl Cues {
+    /// The scene at a point. In a book that is not analyzed to the end, a point outside of every
+    /// scene is unknown. In a complete one it belongs to the nearest scene before it.
+    fn at(&self, point: u64) -> Option<usize> {
+        let after = self.scenes.partition_point(|(start, ..)| *start <= point);
+        let index = after.saturating_sub(1);
+        let (start, end, _) = self.scenes.get(index)?;
+        (self.complete || (*start..*end).contains(&point)).then_some(index)
+    }
+}
+
+/// Decides what plays. It has no clock: every call says the time, which only grows. The caller
+/// starts it with a time since any fixed moment, and uses the same one for the tracks heard before.
+#[derive(Clone, Debug)]
+pub struct Director {
+    config: Config,
+    seed: u64,
+    state: State,
+    reading: Reading,
+    extent: Extent,
+    cues: Cues,
+    tracks: BTreeMap<TrackId, Track>,
+    players: BTreeSet<SourceKind>,
+    choices: Choices,
+    heard: BTreeMap<TrackId, Duration>,
+    skipped: BTreeMap<TrackId, Duration>,
+    broken: BTreeSet<Source>,
+    failures: BTreeMap<SourceKind, u32>,
+    plays: u64,
+    commands: Vec<Command>,
+}
+
+impl Director {
+    /// Starts with the music off. `heard` says when each track was last heard, also in earlier
+    /// sessions. The seed changes the order of tracks that are equally good.
+    pub fn new(config: Config, seed: u64, heard: BTreeMap<TrackId, Duration>) -> Self {
+        Self {
+            reading: Reading::new(&config),
+            config,
+            seed,
+            state: State::Off,
+            extent: Extent::default(),
+            cues: Cues::default(),
+            tracks: BTreeMap::new(),
+            players: BTreeSet::new(),
+            choices: Choices::default(),
+            heard,
+            skipped: BTreeMap::new(),
+            broken: BTreeSet::new(),
+            failures: BTreeMap::new(),
+            plays: 0,
+            commands: Vec::new(),
+        }
+    }
+
+    /// When each track was last heard, to store it for the next session.
+    pub fn heard(&self) -> &BTreeMap<TrackId, Duration> {
+        &self.heard
+    }
+
+    /// What the interface shows.
+    pub fn status(&self) -> Status {
+        match &self.state {
+            State::Off => Status::Off,
+            State::Waiting(silence) => Status::Waiting { silence: *silence },
+            State::Playing(play) => Status::Playing(play.into()),
+            State::Planned(play) => Status::Planned(play.into()),
+            State::Paused(play) => Status::Paused(play.into()),
+            State::Unavailable(trouble) => Status::Unavailable { trouble: *trouble },
+        }
+    }
+
+    /// Takes something that happened and says what the players must do.
+    pub fn handle(&mut self, now: Duration, event: Event) -> Vec<Command> {
+        self.reading.advance(now, &self.config);
+        if matches!(event, Event::Music(true) | Event::Resume | Event::Skip) {
+            self.reading.touch(now);
+        }
+        match event {
+            Event::Music(on) => self.turn(on, now),
+            Event::Opened(sections) => {
+                self.extent = Extent::new(&sections);
+                self.reading.restart();
+                self.cues = Cues::default();
+                self.forget_scene();
+            }
+            Event::Closed => {
+                self.extent = Extent::default();
+                self.reading.restart();
+                self.cues = Cues::default();
+                self.close(now);
+            }
+            Event::Cues { sheet, complete } => self.learn(sheet, complete, now),
+            Event::Shown { start, end } => {
+                let start = self.extent.at(start);
+                let end = self.extent.at(end).max(start + 1);
+                self.reading.show(Screen { start, end }, now, &self.config);
+            }
+            Event::Tracks(tracks) => {
+                self.tracks = tracks
+                    .into_iter()
+                    .map(|track| (track.id.clone(), track))
+                    .collect();
+            }
+            Event::Players(players) => self.meet(players, now),
+            Event::Choices(choices) => {
+                self.choices = choices;
+                self.obey(now);
+            }
+            Event::Pause => self.pause(now, true),
+            Event::Resume => self.resume(now, true),
+            Event::Skip => self.skip(now),
+            Event::Player(play, signal) => self.hear(play, signal, now),
+        }
+        self.review(now);
+        std::mem::take(&mut self.commands)
+    }
+
+    /// Does what the time asks for. Call it at [`Director::wake`].
+    pub fn tick(&mut self, now: Duration) -> Vec<Command> {
+        self.reading.advance(now, &self.config);
+        self.review(now);
+        std::mem::take(&mut self.commands)
+    }
+
+    /// The next time that something can change without an event.
+    pub fn wake(&self, now: Duration) -> Option<Duration> {
+        let settles = self.reading.settles();
+        let next_scene = self
+            .reading
+            .point(now)
+            .and_then(|point| {
+                let after = self
+                    .cues
+                    .scenes
+                    .partition_point(|(start, ..)| *start <= point);
+                self.cues.scenes.get(after)
+            })
+            .and_then(|(start, ..)| self.reading.arrival(*start));
+        // The music of the next scene can come a moment before it.
+        let early = next_scene.and_then(|time| time.checked_sub(self.config.early));
+        let own = match &self.state {
+            State::Off | State::Paused(_) | State::Unavailable(_) | State::Waiting(_) => None,
+            State::Playing(play) | State::Planned(play) if play.sound == Sound::Starting => {
+                Some(play.since + self.config.start_limit)
+            }
+            State::Planned(play) if play.sound == Sound::Sounding => {
+                Some(now + self.config.least_play.saturating_sub(play.sounded(now)))
+            }
+            State::Playing(_) | State::Planned(_) => None,
+        };
+        [settles, early, next_scene, own]
+            .into_iter()
+            .flatten()
+            .filter(|time| *time > now)
+            .min()
+    }
+
+    fn turn(&mut self, on: bool, now: Duration) {
+        match (&self.state, on) {
+            (State::Off, true) => self.try_again(),
+            (State::Off, false) => {}
+            (_, true) => self.resume(now, true),
+            (_, false) => {
+                self.leave(now, true);
+                self.state = State::Off;
+            }
+        }
+    }
+
+    fn learn(&mut self, sheet: CueSheet, complete: bool, now: Duration) {
+        let before = self.scene_start(now);
+        let scenes = sheet
+            .scenes
+            .into_iter()
+            .map(|scene| {
+                (
+                    self.extent.at(scene.start),
+                    self.extent.at(scene.end),
+                    scene,
+                )
+            })
+            .collect();
+        self.cues = Cues { scenes, complete };
+        // The borders move while the book is analyzed. That alone is not a new scene.
+        let after = self.scene_start(now);
+        if let State::Playing(play) | State::Paused(play) = &mut self.state
+            && play.scene == before
+        {
+            play.scene = after;
+        }
+    }
+
+    /// The next book has other scenes, so the track must be compared again.
+    fn forget_scene(&mut self) {
+        if let State::Playing(play) | State::Planned(play) | State::Paused(play) = &mut self.state {
+            play.scene = None;
+        }
+    }
+
+    /// Players came or went. A player that comes back is a new chance, because the person did it.
+    fn meet(&mut self, players: BTreeSet<SourceKind>, now: Duration) {
+        let is_new = players.difference(&self.players).next().is_some();
+        for kind in players.difference(&self.players) {
+            self.failures.remove(kind);
+            self.broken.retain(|source| source.kind() != *kind);
+        }
+        self.players = players;
+        match &self.state {
+            State::Playing(play) | State::Planned(play) | State::Paused(play)
+                if !self.players.contains(&play.source.kind()) =>
+            {
+                self.leave(now, false);
+                self.state = State::Unavailable(Trouble::Lost);
+            }
+            State::Unavailable(_) if is_new => self.state = State::Waiting(Silence::Reading),
+            _ => {}
+        }
+    }
+
+    /// Follows a new choice of the person at once, without the least time of a track.
+    fn obey(&mut self, now: Duration) {
+        if let State::Playing(play) | State::Planned(play) = &self.state
+            && self.is_refused(play, now)
+        {
+            self.follow(now, Change::Person, false);
+        }
+    }
+
+    /// Whether the person chose another track, or does not want this one.
+    fn is_refused(&self, play: &Play, now: Duration) -> bool {
+        let situation = self.situation(now, self.scene(now), None);
+        match situation.lock() {
+            Some((track, ..)) => track.id != play.track,
+            None => self
+                .tracks
+                .get(&play.track)
+                .is_some_and(|track| !situation.is_allowed(track)),
+        }
+    }
+
+    fn pause(&mut self, now: Duration, tell: bool) {
+        match std::mem::replace(&mut self.state, State::Off) {
+            State::Playing(mut play) | State::Planned(mut play) => {
+                play.sounded = play.sounded(now);
+                play.since = now;
+                if tell {
+                    self.commands.push(Command::Pause(play.id));
+                }
+                self.state = State::Paused(play);
+            }
+            other => self.state = other,
+        }
+    }
+
+    fn resume(&mut self, now: Duration, tell: bool) {
+        match std::mem::replace(&mut self.state, State::Off) {
+            State::Paused(play) if play.is_over => {
+                self.state = State::Paused(play);
+                self.follow(now, Change::Continuation, false);
+            }
+            State::Paused(play) if self.is_refused(&play, now) => {
+                self.state = State::Paused(play);
+                self.follow(now, Change::Person, false);
+            }
+            State::Paused(mut play) => {
+                play.since = now;
+                if tell {
+                    self.commands.push(Command::Resume(play.id));
+                }
+                self.state = State::Playing(play);
+            }
+            State::Unavailable(_) => self.try_again(),
+            other => self.state = other,
+        }
+    }
+
+    /// Starts again because the person asked for it, also with the sources that did not work.
+    fn try_again(&mut self) {
+        self.failures.clear();
+        self.broken.clear();
+        self.state = State::Waiting(Silence::Reading);
+    }
+
+    fn skip(&mut self, now: Duration) {
+        if let State::Playing(play) | State::Planned(play) | State::Paused(play) = &self.state {
+            self.skipped.insert(play.track.clone(), now);
+            self.follow(now, Change::Person, true);
+        }
+    }
+
+    fn hear(&mut self, id: PlayId, signal: Signal, now: Duration) {
+        let is_paused = matches!(self.state, State::Paused(_));
+        let (State::Playing(play) | State::Planned(play) | State::Paused(play)) = &mut self.state
+        else {
+            return;
+        };
+        if play.id != id {
+            return;
+        }
+        match signal {
+            Signal::Sounding | Signal::Holding | Signal::Blocked => {
+                let sound = match signal {
+                    Signal::Holding => Sound::Holding,
+                    Signal::Blocked => Sound::Blocked,
+                    _ => Sound::Sounding,
+                };
+                if is_paused {
+                    // The answer to a command that the pause overtook. The time does not count.
+                    play.sound = sound;
+                    return;
+                }
+                if play.sound != sound {
+                    play.set(sound, now);
+                }
+                if sound == Sound::Sounding {
+                    self.heard.insert(play.track.clone(), now);
+                    self.failures.remove(&play.source.kind());
+                }
+            }
+            Signal::Ended if is_paused => play.is_over = true,
+            Signal::Ended => self.follow(now, Change::Continuation, false),
+            Signal::Failed => self.fail(now),
+            Signal::Paused => self.pause(now, false),
+            Signal::Resumed => self.resume(now, false),
+            Signal::Taken => {
+                self.leave(now, false);
+                self.state = State::Unavailable(Trouble::Taken);
+            }
+        }
+    }
+
+    /// Tries another source, but not without an end.
+    fn fail(&mut self, now: Duration) {
+        let is_paused = matches!(self.state, State::Paused(_));
+        let (State::Playing(play) | State::Planned(play) | State::Paused(play)) = &mut self.state
+        else {
+            return;
+        };
+        let kind = play.source.kind();
+        self.broken.insert(play.source.clone());
+        let failures = self.failures.entry(kind).or_default();
+        *failures += 1;
+        if is_paused {
+            play.is_over = true;
+            return;
+        }
+        self.leave(now, false);
+        self.state = if self.working_players().is_empty() {
+            State::Unavailable(Trouble::Failing)
+        } else {
+            State::Waiting(Silence::NoFit)
+        };
+    }
+
+    /// The players that are there and did not fail several times in a row.
+    fn working_players(&self) -> BTreeSet<SourceKind> {
+        let failures = |kind| self.failures.get(kind).copied().unwrap_or(0);
+        self.players
+            .iter()
+            .filter(|kind| failures(kind) < self.config.most_failures)
+            .copied()
+            .collect()
+    }
+
+    /// Ends the current play. `tell` is false when the player already knows.
+    fn leave(&mut self, now: Duration, tell: bool) {
+        if let State::Playing(play) | State::Planned(play) | State::Paused(play) = &self.state {
+            if !play.sounded(now).is_zero() {
+                self.heard.insert(play.track.clone(), now);
+            }
+            if tell {
+                self.commands.push(Command::Stop(play.id));
+            }
+        }
+    }
+
+    /// The music ends with the book. After a pause, it does not start alone in the next book.
+    fn close(&mut self, now: Duration) {
+        self.leave(now, true);
+        self.state = match self.state {
+            State::Playing(_) | State::Planned(_) | State::Waiting(_) => {
+                State::Waiting(Silence::Reading)
+            }
+            State::Paused(_) | State::Off => State::Off,
+            State::Unavailable(trouble) => State::Unavailable(trouble),
+        };
+    }
+
+    /// The scene that the person reads now.
+    fn scene(&self, now: Duration) -> Option<usize> {
+        self.cues.at(self.reading.point(now)?)
+    }
+
+    fn scene_start(&self, now: Duration) -> Option<u64> {
+        self.scene(now).map(|index| self.cues.scenes[index].0)
+    }
+
+    fn situation<'a>(
+        &'a self,
+        now: Duration,
+        scene: Option<usize>,
+        before: Option<Before<'a>>,
+    ) -> Situation<'a> {
+        let scene_lock = scene.and_then(|scene| {
+            let (start, end, _) = &self.cues.scenes[scene];
+            self.choices
+                .scene_locks
+                .iter()
+                .find(|(place, _)| (*start..*end).contains(&self.extent.at(*place)))
+                .map(|(_, track)| track)
+        });
+        Situation {
+            now,
+            config: &self.config,
+            tracks: &self.tracks,
+            choices: &self.choices,
+            scene_lock,
+            players: self.working_players(),
+            broken: &self.broken,
+            heard: &self.heard,
+            skipped: &self.skipped,
+            before,
+            seed: self.seed,
+        }
+    }
+
+    /// The scene, the time to its peak, and the next scene when it starts before the track that is
+    /// chosen now can change.
+    fn moment(&self, now: Duration, index: usize) -> Option<Moment<'_>> {
+        let point = self.reading.point(now)?;
+        let (_, end, scene) = self.cues.scenes.get(index)?;
+        let left = self.reading.time_for(end.saturating_sub(point));
+        let next = self
+            .cues
+            .scenes
+            .get(index + 1)
+            .filter(|(start, ..)| self.cues.complete || start == end)
+            .filter(|_| left < self.config.least_play)
+            .map(|(.., next)| Next {
+                scene: &next.tags,
+                left,
+            });
+        let peak = scene
+            .peak
+            .and_then(|peak| self.extent.at(peak.at).checked_sub(point))
+            .map(|distance| self.reading.time_for(distance));
+        Some(Moment {
+            scene: &scene.tags,
+            next,
+            peak,
+        })
+    }
+
+    /// Chooses a track for this moment, or says why there is none.
+    fn decide(&self, now: Duration, before: Option<Before<'_>>) -> Result<Choice, Silence> {
+        if self.reading.is_idle(now, &self.config) {
+            return Err(Silence::Idle);
+        }
+        if self.reading.point(now).is_none() {
+            return Err(Silence::Reading);
+        }
+        let scene = self.scene(now).ok_or(Silence::Analysis)?;
+        let moment = self.moment(now, scene).ok_or(Silence::Analysis)?;
+        let situation = self.situation(now, Some(scene), before);
+        choose_near_border(&situation, &moment).ok_or_else(|| {
+            let can_play =
+                |track: &Track| situation.is_allowed(track) && situation.source(track).is_some();
+            if self.tracks.values().any(can_play) {
+                Silence::NoFit
+            } else {
+                Silence::NoTracks
+            }
+        })
+    }
+
+    /// Goes from the current play to the best track for this moment, or to silence.
+    fn follow(&mut self, now: Duration, change: Change, skipped: bool) {
+        let (State::Playing(play) | State::Planned(play) | State::Paused(play)) = &self.state
+        else {
+            return;
+        };
+        let play = play.clone();
+        let sounded = play.repeated + play.sounded(now);
+        self.leave(now, false);
+        let choice = self.decide(
+            now,
+            Some(Before {
+                track: &play.track,
+                soundtrack: play.soundtrack.as_ref(),
+                sounded,
+                skipped,
+            }),
+        );
+        match choice {
+            Ok(choice) => {
+                let repeated = if choice.track == play.track {
+                    sounded
+                } else {
+                    Duration::ZERO
+                };
+                self.start(now, choice, change, repeated);
+            }
+            Err(silence) => {
+                if change != Change::Continuation {
+                    self.commands.push(Command::Stop(play.id));
+                }
+                self.state = State::Waiting(silence);
+            }
+        }
+    }
+
+    fn start(&mut self, now: Duration, choice: Choice, change: Change, repeated: Duration) {
+        self.plays += 1;
+        let play = Play {
+            id: PlayId(self.plays),
+            soundtrack: self
+                .tracks
+                .get(&choice.track)
+                .and_then(|track| track.soundtrack.clone()),
+            scene: self.scene_start(now),
+            track: choice.track,
+            source: choice.source,
+            reasons: choice.reasons,
+            sound: Sound::Starting,
+            since: now,
+            sounded: Duration::ZERO,
+            repeated,
+            is_over: false,
+        };
+        self.commands.push(Command::Play {
+            play: play.id,
+            track: play.track.clone(),
+            source: play.source.clone(),
+            from: choice.from,
+            change,
+        });
+        self.state = State::Playing(play);
+    }
+
+    /// Compares the state with this moment, after every event and at every wake.
+    fn review(&mut self, now: Duration) {
+        if let State::Playing(play) | State::Planned(play) = &self.state
+            && play.sound == Sound::Starting
+            && now.saturating_sub(play.since) >= self.config.start_limit
+        {
+            self.commands.push(Command::Stop(play.id));
+            self.fail(now);
+        }
+        match &self.state {
+            State::Off | State::Paused(_) | State::Unavailable(_) => {}
+            State::Waiting(_) => match self.decide(now, None) {
+                Ok(choice) => self.start(now, choice, Change::Continuation, Duration::ZERO),
+                Err(silence) => self.state = State::Waiting(silence),
+            },
+            State::Playing(play) | State::Planned(play) => {
+                let play = play.clone();
+                self.compare(now, play);
+            }
+        }
+    }
+
+    /// Changes the track only when the scene changed and the track does not fit the new one.
+    fn compare(&mut self, now: Duration, mut play: Play) {
+        let Some(index) = self.scene(now) else {
+            return;
+        };
+        let (start, _, scene) = &self.cues.scenes[index];
+        let is_planned = matches!(self.state, State::Planned(_));
+        if !is_planned && play.scene == Some(*start) {
+            return;
+        }
+        let situation = self.situation(now, Some(index), None);
+        let moment = Moment {
+            scene: &scene.tags,
+            next: None,
+            peak: None,
+        };
+        let rank = self
+            .tracks
+            .get(&play.track)
+            .map(|track| rank(&moment, &track.tags, &self.config).0);
+        let stays = match situation.lock() {
+            Some((track, ..)) => track.id == play.track,
+            None => rank.is_none_or(|rank| rank >= self.config.least_rank),
+        };
+        if stays {
+            play.scene = Some(*start);
+            self.state = State::Playing(play);
+            return;
+        }
+        if play.sound != Sound::Sounding || play.sounded(now) < self.config.least_play {
+            self.state = State::Planned(play);
+            return;
+        }
+        let clashes = rank.is_some_and(|rank| rank < self.config.clash_rank);
+        match self.decide(now, None) {
+            Ok(choice) => {
+                self.leave(now, false);
+                self.start(now, choice, Change::Scene, Duration::ZERO);
+            }
+            Err(Silence::Idle) => self.state = State::Planned(play),
+            Err(silence) if clashes => {
+                self.leave(now, true);
+                self.state = State::Waiting(silence);
+            }
+            Err(_) => {
+                play.scene = Some(*start);
+                self.state = State::Playing(play);
+            }
+        }
+    }
+}

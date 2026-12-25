@@ -1,0 +1,664 @@
+//! The rules of the director, seen from outside: events go in and commands come out.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test stops at the first surprise"
+)]
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use readsonance_book::Locator;
+use readsonance_director::{
+    Change, Choices, Command, Config, Director, Event, FileId, NowPlaying, PlayId, Reason, Signal,
+    Silence, Sound, Source, SourceKind, Status, Style, Track, Trouble,
+};
+use readsonance_music::catalog::TrackId;
+use readsonance_music::vocabulary::{Tags, Vocals};
+use readsonance_scenes::{CueSheet, Peak, Scene};
+
+const BATTLE: &str =
+    r#"{"mood":-0.5,"energy":0.9,"tension":0.9,"functions":{"combat":1,"danger":0.5}}"#;
+const REST: &str = r#"{"mood":0.7,"energy":0.1,"tension":0.05,"functions":{"rest":1}}"#;
+const TRAVEL: &str = r#"{"mood":0.4,"energy":0.5,"tension":0.2,"functions":{"travel":1}}"#;
+/// Fits a scene of rest and a scene of travel.
+const WALK: &str =
+    r#"{"mood":0.5,"energy":0.3,"tension":0.1,"functions":{"rest":0.7,"travel":0.7}}"#;
+
+const SCENE: u32 = 10_000;
+const PAGE: u32 = 1000;
+
+fn tags(text: &str) -> Tags {
+    serde_json::from_str(text).unwrap()
+}
+
+fn seconds(count: u64) -> Duration {
+    Duration::from_secs(count)
+}
+
+fn place(offset: u32) -> Locator {
+    Locator {
+        section: 0,
+        offset,
+        context: 0,
+    }
+}
+
+fn id(name: &str) -> TrackId {
+    format!("{name:0<12}").try_into().unwrap()
+}
+
+fn track(name: &str, number: i64, text: &str) -> Track {
+    Track {
+        id: id(name),
+        sources: [Source::File(FileId(number))].into(),
+        tags: tags(text),
+        vocals: None,
+        style: None,
+        soundtrack: None,
+        is_loop: false,
+        length: Some(seconds(200)),
+        peak: None,
+    }
+}
+
+fn video(name: &str, video: &str, text: &str) -> Track {
+    Track {
+        sources: [Source::Youtube(format!("{video:0<11}").try_into().unwrap())].into(),
+        ..track(name, 0, text)
+    }
+}
+
+/// One scene of 10,000 characters for each text.
+fn sheet(scenes: &[&str]) -> CueSheet {
+    let scenes = (0..)
+        .zip(scenes)
+        .map(|(number, text)| Scene {
+            start: place(number * SCENE),
+            end: place((number + 1) * SCENE),
+            words: 1800,
+            peak: None,
+            tags: tags(text),
+        })
+        .collect();
+    CueSheet { method: 1, scenes }
+}
+
+struct Test {
+    director: Director,
+    now: Duration,
+    commands: Vec<Command>,
+}
+
+impl Test {
+    /// The music is on and the first page counts.
+    fn new(scenes: &[&str], tracks: Vec<Track>) -> Self {
+        let mut test = Self::before_reading(scenes, tracks);
+        test.show(0).wait(4);
+        test
+    }
+
+    fn before_reading(scenes: &[&str], tracks: Vec<Track>) -> Self {
+        let mut test = Self {
+            director: Director::new(Config::default(), 1, BTreeMap::new()),
+            now: seconds(100_000),
+            commands: Vec::new(),
+        };
+        let length = u32::try_from(scenes.len()).unwrap() * SCENE;
+        test.does(Event::Tracks(tracks));
+        test.does(Event::Players(
+            [SourceKind::Files, SourceKind::Youtube].into(),
+        ));
+        test.does(Event::Opened(vec![length]));
+        test.does(Event::Cues {
+            sheet: sheet(scenes),
+            complete: true,
+        });
+        test.does(Event::Music(true));
+        test
+    }
+
+    fn does(&mut self, event: Event) -> &mut Self {
+        self.commands = self.director.handle(self.now, event);
+        self
+    }
+
+    /// Lets time pass, with every wake that the director asks for, and keeps the commands.
+    fn wait(&mut self, time: u64) -> &mut Self {
+        let end = self.now + seconds(time);
+        self.commands.clear();
+        while let Some(wake) = self.director.wake(self.now).filter(|wake| *wake <= end) {
+            assert!(wake > self.now);
+            self.now = wake;
+            self.commands.extend(self.director.tick(wake));
+        }
+        self.now = end;
+        self
+    }
+
+    /// Shows a page until it counts, also after a jump.
+    fn read(&mut self, start: u32) -> &mut Self {
+        self.show(start);
+        self.wait(31)
+    }
+
+    fn show(&mut self, start: u32) -> &mut Self {
+        self.does(Event::Shown {
+            start: place(start),
+            end: place(start + PAGE),
+        })
+    }
+
+    fn signal(&mut self, signal: Signal) -> &mut Self {
+        let play = self.playing().play;
+        self.does(Event::Player(play, signal))
+    }
+
+    fn playing(&self) -> NowPlaying {
+        match self.director.status() {
+            Status::Playing(play) | Status::Planned(play) | Status::Paused(play) => play,
+            status => panic!("nothing plays: {status:?}"),
+        }
+    }
+
+    fn silence(&self) -> Silence {
+        match self.director.status() {
+            Status::Waiting { silence } => silence,
+            status => panic!("not waiting: {status:?}"),
+        }
+    }
+
+    fn is_playing(&self, name: &str) -> bool {
+        self.playing().track == id(name)
+    }
+
+    /// The plays of the last step.
+    fn plays(&self) -> Vec<(&TrackId, Change)> {
+        self.commands
+            .iter()
+            .filter_map(|command| match command {
+                Command::Play { track, change, .. } => Some((track, *change)),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn a_track_that_fits_starts_when_the_page_counts() {
+    let mut test = Test::before_reading(
+        &[BATTLE],
+        vec![track("rest", 1, REST), track("battle", 2, BATTLE)],
+    );
+    assert_eq!(test.silence(), Silence::Reading);
+    test.show(0).wait(3);
+    assert!(test.commands.is_empty());
+    test.wait(1);
+    assert_eq!(test.plays(), [(&id("battle"), Change::Continuation)]);
+    assert!(matches!(test.playing().reasons[0], Reason::Fits(_)));
+}
+
+#[test]
+fn a_wrong_track_does_not_play_even_when_there_is_no_other() {
+    let test = Test::new(&[BATTLE], vec![track("rest", 1, REST)]);
+    assert_eq!(test.silence(), Silence::NoFit);
+    assert_eq!(Test::new(&[BATTLE], vec![]).silence(), Silence::NoTracks);
+}
+
+#[test]
+fn a_new_scene_changes_a_track_that_does_not_fit_after_ninety_seconds() {
+    let tracks = vec![track("battle", 1, BATTLE), track("rest", 2, REST)];
+    let mut test = Test::new(&[BATTLE, REST], tracks);
+    test.signal(Signal::Sounding).wait(20);
+    test.read(SCENE);
+    assert!(matches!(test.director.status(), Status::Planned(_)));
+    assert!(test.commands.is_empty());
+    test.wait(38);
+    assert!(test.is_playing("battle"));
+    test.wait(1);
+    assert_eq!(test.plays(), [(&id("rest"), Change::Scene)]);
+}
+
+#[test]
+fn a_track_that_still_fits_goes_on_in_the_next_scene() {
+    let tracks = vec![track("walk", 1, WALK), track("travel", 2, TRAVEL)];
+    let mut test = Test::new(&[REST, TRAVEL], tracks);
+    test.signal(Signal::Sounding).wait(150).read(SCENE).wait(60);
+    assert!(test.is_playing("walk"));
+    assert!(matches!(test.director.status(), Status::Playing(_)));
+}
+
+#[test]
+fn a_look_at_another_place_does_not_change_the_music() {
+    let tracks = vec![track("battle", 1, BATTLE), track("rest", 2, REST)];
+    let mut test = Test::new(&[BATTLE, REST, REST], tracks);
+    test.signal(Signal::Sounding).wait(100);
+    test.show(2 * SCENE + 5000).wait(20);
+    test.show(0).wait(60);
+    assert!(matches!(test.director.status(), Status::Playing(_)));
+    assert!(test.is_playing("battle"));
+}
+
+#[test]
+fn a_clash_ends_in_silence_and_a_weak_track_plays_to_its_end() {
+    let mut test = Test::new(&[BATTLE, REST], vec![track("battle", 1, BATTLE)]);
+    test.signal(Signal::Sounding).wait(100).read(SCENE);
+    assert!(matches!(test.commands[..], [Command::Stop(_)]));
+    assert_eq!(test.silence(), Silence::NoFit);
+
+    let weak = r#"{"mood":0.3,"energy":0.6,"tension":0.5}"#;
+    let mut test = Test::new(&[weak, REST], vec![track("weak", 1, weak)]);
+    test.signal(Signal::Sounding).wait(100).read(SCENE).wait(60);
+    assert!(test.is_playing("weak"));
+    test.signal(Signal::Ended);
+    assert_eq!(test.silence(), Silence::NoFit);
+}
+
+#[test]
+fn a_track_rests_unless_nothing_else_fits() {
+    let tracks = vec![track("one", 1, BATTLE), track("two", 2, BATTLE)];
+    let mut test = Test::new(&[BATTLE], tracks);
+    let mut heard = vec![test.playing().track];
+    for page in 1..4 {
+        test.show(page * 100);
+        test.signal(Signal::Sounding)
+            .wait(200)
+            .signal(Signal::Ended);
+        heard.push(test.playing().track);
+    }
+    assert_ne!(heard[0], heard[1]);
+    assert_eq!(heard[0], heard[2]);
+    assert_eq!(heard[1], heard[3]);
+    assert_eq!(test.playing().reasons[0], Reason::OnlyThisFits);
+}
+
+#[test]
+fn a_loop_repeats_itself_but_not_for_ever() {
+    let mut endless = track("endless", 1, BATTLE);
+    endless.is_loop = true;
+    let mut test = Test::new(&[BATTLE], vec![endless.clone()]);
+    test.does(Event::Tracks(vec![endless, track("other", 2, BATTLE)]));
+    let mut repeats = 0;
+    while test.is_playing("endless") {
+        test.signal(Signal::Sounding)
+            .wait(200)
+            .signal(Signal::Ended);
+        test.show(repeats);
+        repeats += 1;
+    }
+    // Three times 200 seconds are ten minutes.
+    assert_eq!(repeats, 3);
+}
+
+#[test]
+fn a_skip_changes_the_track_at_once_and_is_remembered() {
+    let tracks = vec![track("one", 1, BATTLE), track("two", 2, BATTLE)];
+    let mut test = Test::new(&[BATTLE], tracks);
+    let first = test.playing().track;
+    test.signal(Signal::Sounding).wait(5).does(Event::Skip);
+    assert_eq!(test.plays().len(), 1);
+    assert_eq!(test.plays()[0].1, Change::Person);
+    assert_ne!(test.playing().track, first);
+    test.does(Event::Skip);
+    assert_eq!(test.silence(), Silence::NoFit);
+}
+
+#[test]
+fn a_lock_wins_against_every_rule_except_a_block() {
+    let tracks = vec![track("battle", 1, BATTLE), track("rest", 2, REST)];
+    let mut test = Test::new(&[BATTLE, BATTLE], tracks);
+    let scene_lock = Choices {
+        scene_locks: vec![(place(500), id("rest"))],
+        ..Choices::default()
+    };
+    test.does(Event::Choices(scene_lock));
+    assert_eq!(test.plays(), [(&id("rest"), Change::Person)]);
+    assert_eq!(test.playing().reasons, [Reason::SceneLock]);
+    test.signal(Signal::Sounding).wait(100).read(SCENE);
+    assert!(test.is_playing("battle"));
+
+    let mut book_lock = Choices {
+        book_lock: Some(id("rest")),
+        ..Choices::default()
+    };
+    test.does(Event::Choices(book_lock.clone()));
+    assert_eq!(test.playing().reasons, [Reason::BookLock]);
+    book_lock.blocked = [id("rest")].into();
+    test.does(Event::Choices(book_lock));
+    assert!(test.is_playing("battle"));
+}
+
+#[test]
+fn speech_never_plays_and_songs_only_with_permission() {
+    let with = |name, number, vocals| Track {
+        vocals: Some(vocals),
+        ..track(name, number, BATTLE)
+    };
+    let tracks = vec![
+        with("speech", 1, Vocals::Speech),
+        with("song", 2, Vocals::Lyrics),
+    ];
+    let mut test = Test::new(&[BATTLE], tracks);
+    assert_eq!(test.silence(), Silence::NoTracks);
+    test.does(Event::Choices(Choices {
+        lyrics: true,
+        ..Choices::default()
+    }));
+    assert!(test.is_playing("song"));
+}
+
+#[test]
+fn a_style_leaves_out_the_other_styles() {
+    let with = |name, number, style| Track {
+        style: Some(style),
+        ..track(name, number, BATTLE)
+    };
+    let tracks = vec![with("anime", 1, Style::Anime), with("game", 2, Style::Game)];
+    let mut test = Test::new(&[BATTLE], tracks);
+    for (style, name) in [(Style::Game, "game"), (Style::Anime, "anime")] {
+        test.does(Event::Choices(Choices {
+            style: Some(style),
+            ..Choices::default()
+        }));
+        assert!(test.is_playing(name));
+    }
+}
+
+#[test]
+fn a_peak_arrives_with_the_peak_of_the_scene() {
+    let mut peaked = track("peaked", 1, BATTLE);
+    peaked.length = Some(seconds(300));
+    peaked.peak = Some(seconds(150));
+    let mut test = Test::before_reading(&[BATTLE], vec![peaked]);
+    let mut cues = sheet(&[BATTLE]);
+    cues.scenes[0].peak = Some(Peak {
+        at: place(1800),
+        words_before: 300,
+    });
+    test.does(Event::Cues {
+        sheet: cues,
+        complete: true,
+    });
+    test.show(0).wait(4);
+    let [Command::Play { from, .. }] = &test.commands[..] else {
+        panic!("{:?}", test.commands);
+    };
+    // The peak of the scene is 1,800 characters away at 18 per second, less the 4 that passed.
+    assert_eq!(from.as_secs(), 150 - 96);
+    assert!(test.playing().reasons.contains(&Reason::PeakInTime));
+}
+
+#[test]
+fn a_pause_keeps_the_track_until_the_person_continues() {
+    let tracks = vec![track("one", 1, BATTLE), track("two", 2, BATTLE)];
+    let mut test = Test::new(&[BATTLE, REST], tracks);
+    let play = test.playing().play;
+    test.signal(Signal::Sounding).does(Event::Pause);
+    assert_eq!(test.commands, [Command::Pause(play)]);
+    test.read(SCENE).wait(4000);
+    assert!(test.commands.is_empty());
+    test.show(0).does(Event::Resume);
+    assert_eq!(test.commands, [Command::Resume(play)]);
+
+    // The track ends just when the person pauses.
+    test.signal(Signal::Paused).signal(Signal::Ended);
+    assert!(test.commands.is_empty());
+    test.read(PAGE).does(Event::Resume);
+    assert_eq!(test.plays().len(), 1);
+}
+
+#[test]
+fn a_blocked_track_does_not_continue_after_a_pause() {
+    let tracks = vec![track("one", 1, BATTLE), track("two", 2, BATTLE)];
+    let mut test = Test::new(&[BATTLE], tracks);
+    let first = test.playing().track;
+    test.signal(Signal::Sounding).does(Event::Pause);
+    test.does(Event::Choices(Choices {
+        blocked: [first.clone()].into(),
+        ..Choices::default()
+    }));
+    assert!(test.commands.is_empty());
+    test.does(Event::Resume);
+    assert_eq!(test.plays().len(), 1);
+    assert_ne!(test.playing().track, first);
+}
+
+#[test]
+fn sources_that_fail_are_left_alone() {
+    let tracks: Vec<Track> = (0..5)
+        .map(|number| video(&format!("video{number}"), &format!("v{number}"), BATTLE))
+        .collect();
+    let mut test = Test::new(&[BATTLE], tracks.clone());
+    test.signal(Signal::Failed).signal(Signal::Failed);
+    assert_eq!(test.plays().len(), 1);
+    // The files still work, but no file fits.
+    test.signal(Signal::Failed);
+    assert_eq!(test.silence(), Silence::NoTracks);
+
+    let mut test = Test::new(&[BATTLE], tracks);
+    test.does(Event::Players([SourceKind::Youtube].into()));
+    for _ in 0..3 {
+        test.signal(Signal::Failed);
+    }
+    let failing = Status::Unavailable {
+        trouble: Trouble::Failing,
+    };
+    assert_eq!(test.director.status(), failing);
+    test.does(Event::Resume);
+    assert_eq!(test.plays().len(), 1);
+}
+
+#[test]
+fn a_player_that_does_not_answer_counts_as_a_failure() {
+    let tracks = vec![track("one", 1, BATTLE), track("two", 2, BATTLE)];
+    let mut test = Test::before_reading(&[BATTLE], tracks);
+    test.show(0).wait(4);
+    let first = test.playing();
+    test.wait(20);
+    assert_eq!(test.commands[0], Command::Stop(first.play));
+    assert_ne!(test.playing().track, first.track);
+}
+
+#[test]
+fn a_taken_or_closed_player_waits_for_the_person() {
+    let mut test = Test::new(
+        &[BATTLE],
+        vec![video("video", "v", BATTLE), track("rest", 1, REST)],
+    );
+    test.signal(Signal::Sounding).signal(Signal::Taken);
+    test.read(PAGE).wait(600);
+    assert!(test.commands.is_empty());
+    let trouble = Trouble::Taken;
+    assert_eq!(test.director.status(), Status::Unavailable { trouble });
+    test.does(Event::Resume).signal(Signal::Sounding);
+    test.does(Event::Players([SourceKind::Files].into()));
+    let trouble = Trouble::Lost;
+    assert_eq!(test.director.status(), Status::Unavailable { trouble });
+    test.does(Event::Players(
+        [SourceKind::Files, SourceKind::Youtube].into(),
+    ));
+    assert!(test.is_playing("video"));
+}
+
+#[test]
+fn an_unknown_place_waits_for_the_analysis_and_keeps_the_track() {
+    let tracks = vec![track("battle", 1, BATTLE), track("rest", 2, REST)];
+    let mut test = Test::before_reading(&[BATTLE, REST], tracks);
+    let part = |scenes: &[&str]| Event::Cues {
+        sheet: sheet(scenes),
+        complete: false,
+    };
+    test.does(part(&[])).read(0);
+    assert_eq!(test.silence(), Silence::Analysis);
+    test.does(part(&[BATTLE]));
+    assert!(test.is_playing("battle"));
+    test.signal(Signal::Sounding).wait(100).read(SCENE);
+    assert!(test.commands.is_empty());
+    test.does(part(&[BATTLE, REST]));
+    assert_eq!(test.plays(), [(&id("rest"), Change::Scene)]);
+}
+
+#[test]
+fn a_late_message_about_another_play_does_nothing() {
+    let tracks = vec![track("one", 1, BATTLE), track("two", 2, BATTLE)];
+    let mut test = Test::new(&[BATTLE], tracks);
+    let old = test.playing().play;
+    test.signal(Signal::Ended);
+    let before = test.director.status();
+    for signal in [Signal::Ended, Signal::Failed, Signal::Paused, Signal::Taken] {
+        test.does(Event::Player(old, signal));
+        assert!(test.commands.is_empty());
+        assert_eq!(test.director.status(), before);
+    }
+}
+
+#[test]
+fn the_music_ends_with_the_book() {
+    let mut test = Test::new(&[BATTLE], vec![track("one", 1, BATTLE)]);
+    test.signal(Signal::Sounding).does(Event::Closed);
+    assert!(matches!(test.commands[..], [Command::Stop(_)]));
+    assert_eq!(test.silence(), Silence::Reading);
+}
+
+/// A small generator of repeatable numbers.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, end: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % end
+    }
+
+    fn event(&mut self, plays: u64) -> Event {
+        // Most messages are about the last plays, and some about older ones.
+        let play = PlayId(plays.saturating_sub(self.below(3)));
+        let offset = u32::try_from(self.below(u64::from(4 * SCENE))).unwrap();
+        match self.below(24) {
+            0 => Event::Music(self.below(4) > 0),
+            1 => Event::Pause,
+            2 | 3 => Event::Resume,
+            4 => Event::Skip,
+            5 => Event::Choices(self.choices()),
+            6 => Event::Players(match self.below(4) {
+                0 => BTreeSet::new(),
+                1 => [SourceKind::Files].into(),
+                _ => [SourceKind::Files, SourceKind::Youtube].into(),
+            }),
+            7 => Event::Cues {
+                sheet: sheet(&[BATTLE, REST, TRAVEL, BATTLE][..self.below(5) as usize]),
+                complete: self.below(2) == 0,
+            },
+            8 if self.below(4) == 0 => Event::Closed,
+            9 if self.below(4) == 0 => Event::Opened(vec![4 * SCENE]),
+            10..=14 => Event::Player(
+                play,
+                [
+                    Signal::Holding,
+                    Signal::Blocked,
+                    Signal::Failed,
+                    Signal::Paused,
+                    Signal::Resumed,
+                    Signal::Taken,
+                ][self.below(6) as usize],
+            ),
+            15 | 16 => Event::Player(play, Signal::Ended),
+            17..=19 => Event::Player(play, Signal::Sounding),
+            _ => Event::Shown {
+                start: place(offset),
+                end: place(offset + PAGE),
+            },
+        }
+    }
+
+    fn choices(&mut self) -> Choices {
+        let mut name = || id(&format!("t{}", self.below(12)));
+        Choices {
+            blocked: [name(), name()].into(),
+            book_lock: (name() == id("t1")).then(|| id("t2")),
+            scene_locks: vec![(place(SCENE + 5), name())],
+            ..Choices::default()
+        }
+    }
+}
+
+#[test]
+fn no_order_of_events_breaks_the_rules() {
+    let tracks: Vec<Track> = (0..12)
+        .map(|number: i64| {
+            let text = [BATTLE, REST, WALK][usize::try_from(number % 3).unwrap()];
+            let name = format!("t{number}");
+            if number % 2 == 0 {
+                video(&name, &format!("v{number}"), text)
+            } else {
+                track(&name, number, text)
+            }
+        })
+        .collect();
+    let mut plays = 0;
+    for seed in 1..400 {
+        let mut random = Random(seed * 0x9E37_79B9);
+        let mut test = Test::before_reading(&[BATTLE, REST, TRAVEL, BATTLE], tracks.clone());
+        let mut last = 0;
+        let mut choices = Choices::default();
+        for _ in 0..250 {
+            let before = test.director.status();
+            let event = if random.below(3) == 0 {
+                test.now += Duration::from_millis(random.below(90_000));
+                test.commands = test.director.tick(test.now);
+                None
+            } else {
+                let event = random.event(last);
+                if let Event::Choices(new) = &event {
+                    choices = new.clone();
+                }
+                test.does(event.clone());
+                Some(event)
+            };
+            let status = test.director.status();
+            let context = format!("seed {seed}: {before:?}, {event:?} -> {status:?}");
+            if let Some(wake) = test.director.wake(test.now) {
+                assert!(wake > test.now, "{context}");
+            }
+            let started: Vec<_> = test
+                .commands
+                .iter()
+                .filter_map(|command| match command {
+                    Command::Play { play, track, .. } => Some((*play, track)),
+                    _ => None,
+                })
+                .collect();
+            assert!(started.len() <= 1, "{context}");
+            for (play, track) in started {
+                plays += 1;
+                assert_eq!(play.0, last + 1, "{context}");
+                last = play.0;
+                assert!(!choices.blocked.contains(track), "{context}");
+                let (Status::Playing(playing) | Status::Planned(playing)) = &status else {
+                    panic!("{context}");
+                };
+                assert_eq!((playing.play, &playing.track), (play, track), "{context}");
+                assert_eq!(playing.sound, Sound::Starting, "{context}");
+                assert!(!playing.reasons.is_empty(), "{context}");
+                let asked = matches!(
+                    event,
+                    Some(
+                        Event::Resume
+                            | Event::Skip
+                            | Event::Music(true)
+                            | Event::Players(_)
+                            | Event::Player(_, Signal::Resumed)
+                    )
+                );
+                let needs_the_person = matches!(
+                    before,
+                    Status::Off | Status::Paused(_) | Status::Unavailable { .. }
+                );
+                assert!(asked || !needs_the_person, "{context}");
+            }
+        }
+    }
+    assert!(plays > 1000, "the test tries little: {plays}");
+}

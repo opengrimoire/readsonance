@@ -28,12 +28,12 @@ const CHAPTERS: &str = "one mood per chapter";
 const RANDOM: &str = "random";
 /// Results of the gates, next to the definitions. A gate with a line here cannot be opened again.
 const RESULTS: &str = "gate-results.jsonl";
-const BOOKS: &str = "books.json";
+pub const BOOKS: &str = "books.json";
 
 /// The definitions in `gate.json`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Gate {
+pub struct Gate {
     version: u32,
     #[serde(rename = "about")]
     _about: String,
@@ -185,7 +185,7 @@ pub fn run(split: Split, paths: &Paths<'_>) -> Result<(), LabError> {
     };
     let (scenes, tracks) = (
         read_scenes(split, paths.data, paths.books, paths.passages)?,
-        read_tracks(tracks_of, paths)?,
+        read_tracks(tracks_of, paths.data, paths.heard)?,
     );
     let (outcome, rows) = judge(split, commit, &gate, &scenes, &tracks)?;
     // The gate counts as opened before anything shows what it found.
@@ -248,7 +248,8 @@ pub struct SceneCase {
     pub source: String,
     /// First passage of the chapter, and the one after its last.
     passages: (usize, usize),
-    label: Tags,
+    /// What people or models that read it say.
+    pub label: Tags,
     /// What the method says about the scene.
     pub scene: Tags,
     chapter: Tags,
@@ -256,10 +257,16 @@ pub struct SceneCase {
     pub book: Tags,
 }
 
-struct TrackCase {
-    id: String,
-    reference: Tags,
-    heard: Tags,
+/// A track with an open license.
+pub struct TrackCase {
+    /// Its own ID.
+    pub id: String,
+    /// Tags from the words of the artist.
+    pub reference: Tags,
+    /// What the analysis says about its sound.
+    pub heard: Tags,
+    /// Length in seconds.
+    pub seconds: f64,
 }
 
 /// Reads the labeled scenes of a split and describes them with the method.
@@ -317,12 +324,17 @@ pub fn read_scenes(
     Ok(cases)
 }
 
-fn read_tracks(split: TrackSplit, paths: &Paths<'_>) -> Result<Vec<TrackCase>, LabError> {
-    let heard: BTreeMap<String, Heard> = read_lines::<Heard>(paths.heard)?
+/// Reads the tracks of a split and describes them with the method.
+pub fn read_tracks(
+    split: TrackSplit,
+    data: &Path,
+    heard: &Path,
+) -> Result<Vec<TrackCase>, LabError> {
+    let heard: BTreeMap<String, Heard> = read_lines::<Heard>(heard)?
         .into_iter()
         .map(|heard| (heard.id.clone(), heard))
         .collect();
-    read_lines::<Track>(&paths.data.join("tracks.jsonl"))?
+    read_lines::<Track>(&data.join("tracks.jsonl"))?
         .into_iter()
         .filter(|track| track.split == split)
         .map(|track| {
@@ -332,6 +344,7 @@ fn read_tracks(split: TrackSplit, paths: &Paths<'_>) -> Result<Vec<TrackCase>, L
             Ok(TrackCase {
                 id: track.id,
                 heard: describe(&heard.windows, &heard.signal).tags,
+                seconds: heard.seconds,
                 reference: track.reference,
             })
         })
@@ -351,7 +364,7 @@ fn distance(one: Option<f32>, two: Option<f32>) -> Result<f32, LabError> {
 }
 
 /// Whether a track fits a scene, and whether it clashes with it, by the definitions.
-fn verdict(gate: &Gate, label: &Tags, reference: &Tags) -> Result<(bool, bool), LabError> {
+pub fn verdict(gate: &Gate, label: &Tags, reference: &Tags) -> Result<(bool, bool), LabError> {
     let mood = distance(label.mood.map(f32::from), reference.mood.map(f32::from))?;
     let energy = distance(label.energy.map(f32::from), reference.energy.map(f32::from))?;
     let tension = distance(

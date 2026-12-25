@@ -3436,7 +3436,9 @@ dependencies = [
 name = "readsonance-director"
 version = "0.1.0"
 dependencies = [
+ "readsonance-book",
  "readsonance-music",
+ "readsonance-scenes",
  "serde",
  "serde_json",
 ]

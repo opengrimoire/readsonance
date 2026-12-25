@@ -59,6 +59,8 @@ pub enum Aspect {
 pub struct Fit {
     /// From -1 (the opposite) to 1 (the same). 0 when nothing can be compared.
     pub score: f32,
+    /// The weight of the parts that both have. A score from few parts says little.
+    pub compared: f32,
     /// What agrees, the most important first.
     pub reasons: Vec<Aspect>,
 }
@@ -123,12 +125,14 @@ pub fn fit(scene: &Tags, track: &Tags, weights: &Weights) -> Fit {
     if total <= 0.0 {
         return Fit {
             score: 0.0,
+            compared: 0.0,
             reasons: Vec::new(),
         };
     }
     let sum: f32 = parts.iter().map(|part| part.agreement * part.weight).sum();
     Fit {
         score: sum / total,
+        compared: total,
         reasons: reasons(parts),
     }
 }
@@ -207,6 +211,13 @@ mod tests {
         assert_eq!(score(&battle(), &only_mood), 1.0);
         let nothing = fit(&battle(), &Tags::default(), &Weights::default());
         assert_eq!((nothing.score, nothing.reasons), (0.0, Vec::new()));
+    }
+
+    #[test]
+    fn a_score_says_how_much_it_compared() {
+        let compared = |track: &Tags| fit(&battle(), track, &Weights::default()).compared;
+        assert_eq!(compared(&tags(r#"{"mood":-0.5}"#)), 0.5);
+        assert_eq!(compared(&battle()), 2.0);
     }
 
     #[test]

@@ -8,8 +8,14 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Simulated readers, for the lab.
+simulate = []
+
 [dependencies]
+readsonance-book.workspace = true
 readsonance-music.workspace = true
+readsonance-scenes.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

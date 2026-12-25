@@ -9,6 +9,7 @@ mod matching;
 mod pairs;
 mod random;
 mod scenes;
+mod simulate;
 mod spans;
 mod tracks;
 
@@ -40,6 +41,8 @@ usage: lab COMMAND
       A test opens once, only with everything committed, and its result goes to DATA_DIR.
   pairs DATA_DIR BOOKS_DIR PASSAGES_JSONL HEARD_JSONL COUNT PAIRS_JSONL
       Chooses two tracks per scene, one for the scene and one for the whole book, to compare them.
+  simulate DATA_DIR BOOKS_DIR PASSAGES_JSONL HEARD_JSONL CATALOG_DIR
+      Reads the development books with the director for some hours.
   labels SPANS_JSONL FIRST_JSONL SECOND_JSONL LABELS_JSONL
       Joins two independent labels per scene and prints their agreement.";
 
@@ -87,6 +90,9 @@ fn run(arguments: &[&str]) -> Result<(), LabError> {
         }
         ("pairs", [data, books, passages, heard, _, output]) => {
             pairs::run(data, books, passages, heard, values[4].parse()?, output)
+        }
+        ("simulate", [data, books, passages, heard, catalog]) => {
+            simulate::run(data, books, passages, heard, catalog)
         }
         ("match", [_, data, books, passages, heard, choices, runtime, models]) => matching::run(
             serde_json::from_value(values[0].into())?,

@@ -1,0 +1,316 @@
+//! Chooses one track for a scene. The order is in [`choose`].
+
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use readsonance_music::catalog::{Name, TrackId};
+use readsonance_music::vocabulary::{Tags, Vocals};
+use serde::{Deserialize, Serialize};
+
+use crate::track::{Choices, Source, SourceKind, Track};
+use crate::{Aspect, Config, fit};
+
+/// Why a track plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", tag = "why", content = "what")]
+pub enum Reason {
+    /// The person chose it for this scene.
+    SceneLock,
+    /// The person chose it for the book.
+    BookLock,
+    /// It was made to repeat, and it still fits.
+    Loop,
+    /// It shares this with the scene.
+    Fits(Aspect),
+    /// It is from the soundtrack that was playing.
+    SameSoundtrack,
+    /// Its peak arrives with the peak of the scene.
+    PeakInTime,
+    /// It was heard a short time ago, and no other track fits.
+    OnlyThisFits,
+}
+
+/// What a track must fit.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Moment<'a> {
+    /// The scene that the person reads.
+    pub scene: &'a Tags,
+    /// The next scene, when it starts before a track can change.
+    pub next: Option<Next<'a>>,
+    /// Time until the peak of the scene.
+    pub peak: Option<Duration>,
+}
+
+/// A scene that starts soon.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Next<'a> {
+    pub scene: &'a Tags,
+    /// Time until it starts.
+    pub left: Duration,
+}
+
+/// The track that just ended.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Before<'a> {
+    pub track: &'a TrackId,
+    pub soundtrack: Option<&'a Name>,
+    /// How long it has repeated itself.
+    pub sounded: Duration,
+    /// Whether the person asked for another one.
+    pub skipped: bool,
+}
+
+/// Everything that a choice depends on.
+pub(crate) struct Situation<'a> {
+    pub now: Duration,
+    pub config: &'a Config,
+    pub tracks: &'a BTreeMap<TrackId, Track>,
+    pub choices: &'a Choices,
+    pub scene_lock: Option<&'a TrackId>,
+    /// The players that are there.
+    pub players: BTreeSet<SourceKind>,
+    /// Sources that did not work.
+    pub broken: &'a BTreeSet<Source>,
+    /// When each track was last heard.
+    pub heard: &'a BTreeMap<TrackId, Duration>,
+    /// When the person skipped a track.
+    pub skipped: &'a BTreeMap<TrackId, Duration>,
+    pub before: Option<Before<'a>>,
+    /// Changes the order of tracks that are equally good.
+    pub seed: u64,
+}
+
+/// A track, where to play it from, and why.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Choice {
+    pub track: TrackId,
+    pub source: Source,
+    pub from: Duration,
+    pub reasons: Vec<Reason>,
+}
+
+/// A track that fits, before one is chosen.
+struct Candidate<'a> {
+    track: &'a Track,
+    source: &'a Source,
+    rank: f32,
+    from: Duration,
+    reasons: Vec<Reason>,
+}
+
+impl Candidate<'_> {
+    fn into_choice(self, first: Option<Reason>) -> Choice {
+        Choice {
+            track: self.track.id.clone(),
+            source: self.source.clone(),
+            from: self.from,
+            reasons: first.into_iter().chain(self.reasons).collect(),
+        }
+    }
+}
+
+impl Situation<'_> {
+    /// Where a track can play now. A file comes before a video.
+    pub fn source<'t>(&self, track: &'t Track) -> Option<&'t Source> {
+        track
+            .sources
+            .iter()
+            .find(|source| self.players.contains(&source.kind()) && !self.broken.contains(source))
+    }
+
+    /// Whether the person and the kind of track allow it.
+    pub fn is_allowed(&self, track: &Track) -> bool {
+        let voices = match track.vocals {
+            Some(Vocals::Speech) => false,
+            Some(Vocals::Lyrics) => self.choices.lyrics,
+            Some(Vocals::None | Vocals::Wordless) | None => true,
+        };
+        let style = match (self.choices.style, track.style) {
+            (Some(wanted), Some(style)) => wanted == style,
+            (None, _) | (_, None) => true,
+        };
+        voices && style && !self.choices.blocked.contains(&track.id)
+    }
+
+    /// The track that the person locked here, if it can play.
+    pub fn lock(&self) -> Option<(&Track, &Source, Reason)> {
+        let locks = [
+            (self.scene_lock, Reason::SceneLock),
+            (self.choices.book_lock.as_ref(), Reason::BookLock),
+        ];
+        locks.into_iter().find_map(|(lock, reason)| {
+            let track = self.tracks.get(lock?)?;
+            let blocked = self.choices.blocked.contains(&track.id);
+            Some((track, self.source(track).filter(|_| !blocked)?, reason))
+        })
+    }
+
+    fn is_within_rest(&self, times: &BTreeMap<TrackId, Duration>, track: &TrackId) -> bool {
+        times
+            .get(track)
+            .is_some_and(|time| self.now.saturating_sub(*time) < self.config.rest)
+    }
+
+    /// Every track that fits and can play.
+    fn candidates(&self, moment: &Moment<'_>) -> Vec<Candidate<'_>> {
+        self.tracks
+            .values()
+            .filter(|track| self.is_allowed(track) && !self.is_within_rest(self.skipped, &track.id))
+            .filter_map(|track| {
+                let source = self.source(track)?;
+                let (rank, aspects) = rank(moment, &track.tags, self.config);
+                (rank >= self.config.least_rank).then(|| Candidate {
+                    track,
+                    source,
+                    rank,
+                    from: Duration::ZERO,
+                    reasons: aspects.into_iter().map(Reason::Fits).collect(),
+                })
+            })
+            .collect()
+    }
+
+    /// Adds what makes a good track better: its soundtrack, its source and its peak.
+    fn improve(&self, candidate: &mut Candidate<'_>, moment: &Moment<'_>) {
+        let soundtrack = self.before.and_then(|before| before.soundtrack);
+        if soundtrack.is_some() && soundtrack == candidate.track.soundtrack.as_ref() {
+            candidate.rank += self.config.same_soundtrack;
+            candidate.reasons.push(Reason::SameSoundtrack);
+        }
+        if candidate.source.kind() == SourceKind::Files {
+            candidate.rank += self.config.local_file;
+        }
+        if let Some(from) = self.start_for_peak(candidate.track, moment.peak) {
+            candidate.rank += self.config.peak_in_time;
+            candidate.from = from;
+            candidate.reasons.push(Reason::PeakInTime);
+        }
+    }
+
+    /// Where a track starts so that its peak arrives in time, if that is possible.
+    fn start_for_peak(&self, track: &Track, scene_peak: Option<Duration>) -> Option<Duration> {
+        let (scene_peak, peak, length) = (scene_peak?, track.peak?, track.length?);
+        if scene_peak.abs_diff(peak) <= self.config.peak_distance {
+            return Some(Duration::ZERO);
+        }
+        let from = peak.checked_sub(scene_peak)?;
+        let skips_much = from > length.mul_f32(self.config.most_skipped);
+        let is_long_enough = length.saturating_sub(from) >= self.config.least_play;
+        (!skips_much && is_long_enough).then_some(from)
+    }
+
+    /// Mixes the ID with the seed, so that two sessions do not start with the same track.
+    fn shuffle(&self, track: &TrackId) -> u64 {
+        let start = 0xCBF2_9CE4_8422_2325 ^ self.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        track.as_str().bytes().fold(start, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01B3)
+        })
+    }
+}
+
+/// How well a track fits a moment, from -1 to 1, and what agrees. A track with few tags gets a
+/// weaker rank, because the parts that nobody described can be wrong.
+pub(crate) fn rank(moment: &Moment<'_>, track: &Tags, config: &Config) -> (f32, Vec<Aspect>) {
+    let against = |scene: &Tags| {
+        let fit = fit(scene, track, &config.weights);
+        let trust = fit.compared / (fit.compared + config.doubt).max(f32::MIN_POSITIVE);
+        (fit.score * trust, fit.reasons)
+    };
+    let (rank, reasons) = against(moment.scene);
+    let Some(next) = moment.next else {
+        return (rank, reasons);
+    };
+    let share = 1.0 - next.left.as_secs_f32() / config.least_play.as_secs_f32();
+    let (after, after_reasons) = against(next.scene);
+    if rank.min(after) < config.clash_rank {
+        return (rank.min(after), reasons);
+    }
+    let reasons = if share > 0.5 && !after_reasons.is_empty() {
+        after_reasons
+    } else {
+        reasons
+    };
+    (rank * (1.0 - share) + after * share, reasons)
+}
+
+/// Chooses a track, also when the next scene is near and no track fits both. Then the longer part
+/// decides: the current scene, a short silence, or the next scene when it is almost there.
+pub(crate) fn choose_near_border(situation: &Situation<'_>, moment: &Moment<'_>) -> Option<Choice> {
+    let one = |scene| Moment {
+        scene,
+        next: None,
+        peak: None,
+    };
+    choose(situation, moment).or_else(|| match moment.next? {
+        next if next.left <= situation.config.early => choose(situation, &one(next.scene)),
+        next if next.left >= situation.config.least_play / 2 => {
+            choose(situation, &one(moment.scene))
+        }
+        _ => None,
+    })
+}
+
+/// Chooses a track in this order:
+///
+/// 1. The track that the person locked for the scene, or for the book.
+/// 2. The same track, when it was made to repeat, still fits and has not repeated for too long.
+/// 3. A track that fits and has rested. The best ones are equal, and the one heard longest ago wins.
+/// 4. A track that fits and was heard a short time ago, but not the one that just ended if there is
+///    another one.
+/// 5. Nothing.
+///
+/// The time to rest can give way. The least rank, a skip and a block never do.
+pub(crate) fn choose(situation: &Situation<'_>, moment: &Moment<'_>) -> Option<Choice> {
+    if let Some((track, source, reason)) = situation.lock() {
+        return Some(Choice {
+            track: track.id.clone(),
+            source: source.clone(),
+            from: Duration::ZERO,
+            reasons: vec![reason],
+        });
+    }
+    let mut candidates = situation.candidates(moment);
+    let last_heard = |candidate: &Candidate<'_>| situation.heard.get(&candidate.track.id).copied();
+    if let Some(before) = situation.before
+        && !before.skipped
+        && before.sounded < situation.config.longest_loop
+        && let Some(index) = candidates
+            .iter()
+            .position(|candidate| candidate.track.is_loop && candidate.track.id == *before.track)
+    {
+        return Some(
+            candidates
+                .swap_remove(index)
+                .into_choice(Some(Reason::Loop)),
+        );
+    }
+    let (rested, tired): (Vec<_>, Vec<_>) = candidates
+        .into_iter()
+        .partition(|candidate| !situation.is_within_rest(situation.heard, &candidate.track.id));
+    if rested.is_empty() {
+        let ended = situation.before.map(|before| before.track);
+        return tired
+            .into_iter()
+            .min_by_key(|candidate| (Some(&candidate.track.id) == ended, last_heard(candidate)))
+            .map(|candidate| candidate.into_choice(Some(Reason::OnlyThisFits)));
+    }
+    let mut rested = rested;
+    for candidate in &mut rested {
+        situation.improve(candidate, moment);
+    }
+    let best = rested
+        .iter()
+        .map(|candidate| candidate.rank)
+        .fold(f32::MIN, f32::max);
+    rested
+        .into_iter()
+        .filter(|candidate| candidate.rank >= best - situation.config.near_best)
+        .min_by_key(|candidate| {
+            (
+                last_heard(candidate),
+                Reverse(situation.shuffle(&candidate.track.id)),
+            )
+        })
+        .map(|candidate| candidate.into_choice(None))
+}
