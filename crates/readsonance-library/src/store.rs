@@ -23,6 +23,8 @@ pub struct Library {
     pub(crate) device: DeviceId,
     pub(crate) limits: Limits,
     pub(crate) time: Arc<dyn TimeSource>,
+    /// Only one command at a time changes the files of the books.
+    pub(crate) files: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Library {
@@ -60,6 +62,7 @@ impl Library {
             device: DeviceId::try_from(device).map_err(|_| LibraryError::Value("device"))?,
             limits,
             time: Arc::new(time),
+            files: Arc::default(),
         };
         library.remove_unfinished_copies()?;
         Ok(library)

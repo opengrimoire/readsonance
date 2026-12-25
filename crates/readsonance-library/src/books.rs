@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use readsonance_book::{Archive, Book, Chapter, Locator, Metadata};
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,8 @@ pub(crate) const COVERS: &str = "covers";
 /// The end of the name of a copy that is not complete.
 const UNFINISHED: &str = ".part";
 const COPY_BUFFER: usize = 1 << 18;
+/// How many copies this process made, so that each one has its own name.
+static COPIES: AtomicU64 = AtomicU64::new(0);
 
 const TITLE: &str = "title";
 const AUTHORS: &str = "authors";
@@ -86,6 +89,8 @@ impl Library {
     ///
     /// The file cannot be read or is not a book that the app can open. Then nothing is stored.
     pub async fn add(&self, source: &Path) -> Result<Added, LibraryError> {
+        // Two copies of the same book at once would replace the file of each other.
+        let _adding = self.files.lock().await;
         let library = self.clone();
         let source = source.to_owned();
         let prepared = tokio::task::spawn_blocking(move || library.prepare(&source)).await??;
@@ -247,6 +252,7 @@ impl Library {
     ///
     /// The database fails, or a file cannot be deleted.
     pub async fn remove(&self, book: &BookId) -> Result<(), LibraryError> {
+        let _removing = self.files.lock().await;
         let mut writer = self.writer().await?;
         writer
             .set(Kind::Book, book.as_str(), REMOVED, &true)
@@ -320,9 +326,9 @@ impl Library {
     /// original can change while the app reads it.
     fn prepare(&self, source: &Path) -> Result<Prepared, LibraryError> {
         let copy = self.folder.join(BOOKS).join(format!(
-            "{}-{:?}{UNFINISHED}",
+            "{}-{}{UNFINISHED}",
             std::process::id(),
-            std::thread::current().id()
+            COPIES.fetch_add(1, Ordering::Relaxed)
         ));
         let result = self.prepare_copy(source, &copy);
         if result.is_err()
@@ -408,7 +414,7 @@ fn copy_and_hash(source: &Path, copy: &Path, limit: u64) -> Result<(BookId, u64)
     if input.metadata().map_err(reading)?.len() > limit {
         return Err(LibraryError::TooLarge { limit });
     }
-    let mut output = File::create(copy).map_err(writing)?;
+    let mut output = File::create_new(copy).map_err(writing)?;
     let mut hash = Sha256::new();
     let mut buffer = vec![0; COPY_BUFFER];
     let mut bytes = 0_u64;

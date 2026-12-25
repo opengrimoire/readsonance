@@ -258,3 +258,30 @@ async fn keeps_an_analysis_until_its_method_changes() {
     library.remove(&book).await.unwrap();
     assert_eq!(sheet().await.unwrap(), None);
 }
+
+#[tokio::test]
+async fn books_that_arrive_together_do_not_mix() {
+    let folder = Folder::new();
+    let library = open(&folder, ManualTime::default()).await;
+    let mut tasks = Vec::new();
+    for number in 0..6 {
+        let path = folder.0.join(format!("{number}.epub"));
+        // Two files of each book, so the same book also arrives two times at once.
+        write_book(&path, &format!("Book {}", number / 2), PNG);
+        let library = library.clone();
+        tasks.push(tokio::spawn(async move {
+            (number / 2, library.add(&path).await.unwrap())
+        }));
+    }
+    let mut new = 0;
+    for task in tasks {
+        let (number, added) = task.await.unwrap();
+        new += usize::from(added.new);
+        let title = library.text(&added.book).unwrap().metadata.title;
+        assert_eq!(title, Some(format!("Book {number}")));
+    }
+    assert_eq!(new, 3);
+    assert_eq!(library.books().await.unwrap().len(), 3);
+    let copies = files_in(&folder.0.join("library/books"));
+    assert_eq!(copies, 3, "no copy is left without an end");
+}
