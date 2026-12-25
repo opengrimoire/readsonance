@@ -24,6 +24,7 @@ libc = "0.2.192"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["api-24", "load-dynamic", "std"] }
 quick-xml = { version = "0.43.0", features = ["escape-html"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
+rodio = { version = "0.23.0", default-features = false, features = ["playback"] }
 rustfft = "6.4.1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }

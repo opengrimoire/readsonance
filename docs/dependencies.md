@@ -17,6 +17,7 @@ Each dependency has a reason. Check the license, the maintenance and the advisor
 | `rustfft` | MIT or Apache 2.0 | Turns sound into the picture that the audio model reads. |
 | `symphonia` | MPL 2.0 | Decodes local music files in Rust. Only the formats of the app are on. |
 | `symphonia-adapter-libopus` | MIT or Apache 2.0 | Decodes Opus, which `symphonia` cannot do. It builds `libopus` (BSD), which is C code, so keep it updated. |
+| `rodio` | MIT or Apache 2.0 | Opens the sound output of the system on a computer, through `cpal` (Apache 2.0). Its decoders are off. On Linux it needs ALSA (`libasound2`), which is part of every desktop. |
 | `tauri`, `tauri-build`, `@tauri-apps/api` | MIT or Apache 2.0 | The window, the web view and the commands between them. |
 | `tauri-plugin-dialog` | MIT or Apache 2.0 | The file dialog of the system. |
 | `tauri-plugin-opener` | MIT or Apache 2.0 | Opens a link of a book in the browser, after the app checks it. |

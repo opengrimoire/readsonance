@@ -9,8 +9,12 @@ mod feed;
 mod level;
 mod output;
 mod player;
+#[cfg(not(target_os = "android"))]
+mod system;
 
 pub use engine::{Engine, Fed, Feed, Frame};
 pub use level::gain_for;
 pub use output::{Device, Lost, Output, OutputError, Tap};
 pub use player::{FilePlayer, Report, Request};
+#[cfg(not(target_os = "android"))]
+pub use system::SystemOutput;

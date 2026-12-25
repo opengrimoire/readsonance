@@ -13,5 +13,12 @@ readsonance-director.workspace = true
 readsonance-music.workspace = true
 thiserror.workspace = true
 
+# On Android, the player of the system plays the files.
+[target."cfg(not(target_os = \"android\"))".dependencies]
+rodio.workspace = true
+
+[[example]]
+name = "play"
+
 [lints]
 workspace = true
