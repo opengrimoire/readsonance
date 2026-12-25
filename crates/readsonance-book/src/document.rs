@@ -1,13 +1,7 @@
 //! A small tree for XML and HTML documents.
 
-use std::borrow::Cow;
-use std::cell::{Cell, RefCell};
+mod html;
 
-use html5ever::tendril::{StrTendril, TendrilSink};
-use html5ever::tree_builder::{
-    ElemName, ElementFlags, NodeOrText, QuirksMode, TreeBuilderOpts, TreeSink,
-};
-use html5ever::{LocalName, ParseOpts, QualName, parse_document};
 use quick_xml::NsReader;
 use quick_xml::XmlVersion;
 use quick_xml::escape::{resolve_html5_entity, resolve_xml_entity};
@@ -171,7 +165,7 @@ impl Document {
                     if parent == Self::ROOT && !document.children(parent).is_empty() {
                         return Err(XmlFailure::Invalid);
                     }
-                    let attributes = read_attributes(&reader, &start, html_entities)?;
+                    let attributes = read_attributes(&reader, &start, html_entities, limits, file)?;
                     let name = start.local_name().as_ref().to_owned();
                     let id = document.push(NodeData::Element {
                         namespace,
@@ -244,38 +238,7 @@ impl Document {
     ///
     /// Fails only when the document breaks a limit.
     pub fn parse_html(text: &str, file: &str, limits: &Limits) -> Result<Self, BookError> {
-        let sink = HtmlSink {
-            document: RefCell::new(Self::new()),
-            max_nodes: limits.nodes,
-            is_full: Cell::new(false),
-        };
-        let options = ParseOpts {
-            tree_builder: TreeBuilderOpts {
-                scripting_enabled: false,
-                ..TreeBuilderOpts::default()
-            },
-            ..ParseOpts::default()
-        };
-        let mut parser = parse_document(sink, options);
-        // Small pieces let a document that is too large stop early.
-        let mut rest = text;
-        while !rest.is_empty() {
-            let mut end = rest.len().min(HTML_PIECE_BYTES);
-            while !rest.is_char_boundary(end) {
-                end += 1;
-            }
-            let (piece, after) = rest.split_at(end);
-            parser.process(StrTendril::from_slice(piece));
-            if parser.tokenizer.sink.sink.is_full.get() {
-                return Err(limit(LimitKind::Nodes, file));
-            }
-            rest = after;
-        }
-        let document = parser.finish();
-        if document.max_depth() > limits.depth {
-            return Err(limit(LimitKind::Depth, file));
-        }
-        Ok(document)
+        html::parse(text, file, limits)
     }
 
     fn top_namespace(&self) -> Option<Namespace> {
@@ -345,17 +308,24 @@ impl Document {
         })
     }
 
-    /// All text inside a node.
-    pub fn text(&self, from: NodeId) -> String {
-        self.walk(from)
-            .filter_map(|step| match step {
-                Step::Enter(id) => match self.data(id) {
-                    NodeData::Text(text) => Some(text.as_str()),
-                    _ => None,
-                },
-                Step::Leave(_) => None,
-            })
-            .collect()
+    /// The text inside a node, up to a number of bytes.
+    pub fn text(&self, from: NodeId, max_bytes: usize) -> String {
+        let mut text = String::new();
+        for step in self.walk(from) {
+            if text.len() >= max_bytes {
+                break;
+            }
+            if let Step::Enter(id) = step
+                && let NodeData::Text(part) = self.data(id)
+            {
+                let left = max_bytes - text.len();
+                text.push_str(&part[..part.floor_char_boundary(left)]);
+                if part.len() > left {
+                    break;
+                }
+            }
+        }
+        text
     }
 
     /// Walks a part of the tree without recursion.
@@ -393,41 +363,47 @@ impl Document {
     }
 
     fn append_text(&mut self, parent: NodeId, text: &str) {
+        if !self.extend_text(parent, text) {
+            let id = self.push(NodeData::Text(text.to_owned()));
+            self.attach(parent, id);
+        }
+    }
+
+    /// Adds text to the last child when that child is text.
+    fn extend_text(&mut self, parent: NodeId, text: &str) -> bool {
         let last = self.children(parent).last().copied();
         if let Some(last) = last
             && let NodeData::Text(existing) = &mut self.nodes[last.0 as usize].data
         {
             existing.push_str(text);
-            return;
+            return true;
         }
-        let id = self.push(NodeData::Text(text.to_owned()));
-        self.attach(parent, id);
+        false
     }
 
     fn detach(&mut self, id: NodeId) {
-        if let Some(parent) = self.nodes[id.0 as usize].parent.take() {
-            self.nodes[parent.0 as usize]
-                .children
-                .retain(|child| *child != id);
+        if let Some(parent) = self.nodes[id.0 as usize].parent.take()
+            && let Some(index) = self.position(parent, id)
+        {
+            self.nodes[parent.0 as usize].children.remove(index);
         }
     }
 
-    fn insert_before(&mut self, sibling: NodeId, new: NodeId) {
-        let Some(parent) = self.nodes[sibling.0 as usize].parent else {
-            return;
-        };
+    /// Puts a node before another one and returns their parent.
+    fn insert_before(&mut self, sibling: NodeId, new: NodeId) -> Option<NodeId> {
+        let parent = self.nodes[sibling.0 as usize].parent?;
         self.detach(new);
-        let siblings = &mut self.nodes[parent.0 as usize].children;
-        let index = siblings
-            .iter()
-            .position(|child| *child == sibling)
-            .unwrap_or(siblings.len());
-        siblings.insert(index, new);
+        let index = self.position(parent, sibling)?;
+        self.nodes[parent.0 as usize].children.insert(index, new);
         self.nodes[new.0 as usize].parent = Some(parent);
+        Some(parent)
+    }
+
+    /// The place of a child. The parser works at the end of the document, so it looks there first.
+    fn position(&self, parent: NodeId, child: NodeId) -> Option<usize> {
+        self.children(parent).iter().rposition(|id| *id == child)
     }
 }
-
-const HTML_PIECE_BYTES: usize = 64 * 1024;
 
 enum XmlFailure {
     Invalid,
@@ -442,9 +418,14 @@ fn read_attributes(
     reader: &NsReader<&[u8]>,
     start: &BytesStart<'_>,
     html_entities: bool,
+    limits: &Limits,
+    file: &str,
 ) -> Result<Vec<Attribute>, XmlFailure> {
     let mut attributes = Vec::new();
     for attribute in start.attributes() {
+        if attributes.len() == limits.attributes {
+            return Err(XmlFailure::Limit(limit(LimitKind::Attributes, file)));
+        }
         let attribute = attribute.map_err(|_| XmlFailure::Invalid)?;
         if attribute.key.prefix().is_some()
             && let (ResolveResult::Unknown(_), _) =
@@ -468,176 +449,6 @@ fn read_attributes(
     Ok(attributes)
 }
 
-struct HtmlSink {
-    document: RefCell<Document>,
-    max_nodes: usize,
-    is_full: Cell<bool>,
-}
-
-/// The name of an element, copied out of the tree because the parser holds it while it changes the
-/// tree.
-#[derive(Debug)]
-struct SinkName(QualName);
-
-impl ElemName for SinkName {
-    fn ns(&self) -> &html5ever::Namespace {
-        &self.0.ns
-    }
-
-    fn local_name(&self) -> &LocalName {
-        &self.0.local
-    }
-}
-
-impl HtmlSink {
-    fn push(&self, data: NodeData) -> NodeId {
-        let mut document = self.document.borrow_mut();
-        if document.nodes.len() > self.max_nodes {
-            self.is_full.set(true);
-        }
-        document.push(data)
-    }
-}
-
-impl TreeSink for HtmlSink {
-    type Handle = NodeId;
-    type Output = Document;
-    type ElemName<'a> = SinkName;
-
-    fn finish(self) -> Document {
-        self.document.into_inner()
-    }
-
-    fn parse_error(&self, _message: Cow<'static, str>) {}
-
-    fn get_document(&self) -> NodeId {
-        Document::ROOT
-    }
-
-    fn elem_name<'a>(&'a self, target: &'a NodeId) -> SinkName {
-        let document = self.document.borrow();
-        let (uri, name) = match document.data(*target) {
-            NodeData::Element {
-                namespace, name, ..
-            } => (
-                match namespace {
-                    Namespace::Html => HTML_NAMESPACE,
-                    Namespace::Svg => SVG_NAMESPACE,
-                    Namespace::MathMl => MATHML_NAMESPACE,
-                    Namespace::Other => "",
-                },
-                name.as_str(),
-            ),
-            NodeData::Root | NodeData::Text(_) => ("", ""),
-        };
-        SinkName(QualName::new(None, uri.into(), name.into()))
-    }
-
-    fn create_element(
-        &self,
-        name: QualName,
-        attributes: Vec<html5ever::Attribute>,
-        _flags: ElementFlags,
-    ) -> NodeId {
-        self.push(NodeData::Element {
-            namespace: Namespace::from_uri(&name.ns),
-            name: name.local.to_string(),
-            attributes: attributes.into_iter().map(from_html_attribute).collect(),
-        })
-    }
-
-    fn create_comment(&self, _text: StrTendril) -> NodeId {
-        self.push(NodeData::Text(String::new()))
-    }
-
-    fn create_pi(&self, _target: StrTendril, _data: StrTendril) -> NodeId {
-        self.push(NodeData::Text(String::new()))
-    }
-
-    fn append(&self, parent: &NodeId, child: NodeOrText<NodeId>) {
-        match child {
-            NodeOrText::AppendNode(id) => {
-                let mut document = self.document.borrow_mut();
-                document.detach(id);
-                document.attach(*parent, id);
-            }
-            NodeOrText::AppendText(text) => {
-                self.document.borrow_mut().append_text(*parent, &text);
-            }
-        }
-    }
-
-    fn append_based_on_parent_node(
-        &self,
-        element: &NodeId,
-        previous: &NodeId,
-        child: NodeOrText<NodeId>,
-    ) {
-        let has_parent = self.document.borrow().nodes[element.0 as usize]
-            .parent
-            .is_some();
-        if has_parent {
-            self.append_before_sibling(element, child);
-        } else {
-            self.append(previous, child);
-        }
-    }
-
-    fn append_doctype_to_document(&self, _: StrTendril, _: StrTendril, _: StrTendril) {}
-
-    fn get_template_contents(&self, target: &NodeId) -> NodeId {
-        *target
-    }
-
-    fn same_node(&self, left: &NodeId, right: &NodeId) -> bool {
-        left == right
-    }
-
-    fn set_quirks_mode(&self, _mode: QuirksMode) {}
-
-    fn append_before_sibling(&self, sibling: &NodeId, child: NodeOrText<NodeId>) {
-        let new = match child {
-            NodeOrText::AppendNode(id) => id,
-            NodeOrText::AppendText(text) => self.push(NodeData::Text(text.to_string())),
-        };
-        self.document.borrow_mut().insert_before(*sibling, new);
-    }
-
-    fn add_attrs_if_missing(&self, target: &NodeId, new: Vec<html5ever::Attribute>) {
-        let mut document = self.document.borrow_mut();
-        if let NodeData::Element { attributes, .. } = &mut document.nodes[target.0 as usize].data {
-            for attribute in new.into_iter().map(from_html_attribute) {
-                if !attributes.iter().any(|known| known.name == attribute.name) {
-                    attributes.push(attribute);
-                }
-            }
-        }
-    }
-
-    fn remove_from_parent(&self, target: &NodeId) {
-        self.document.borrow_mut().detach(*target);
-    }
-
-    fn reparent_children(&self, node: &NodeId, new_parent: &NodeId) {
-        let mut document = self.document.borrow_mut();
-        let children = std::mem::take(&mut document.nodes[node.0 as usize].children);
-        for child in children {
-            document.attach(*new_parent, child);
-        }
-    }
-}
-
-fn from_html_attribute(attribute: html5ever::Attribute) -> Attribute {
-    let name = match &attribute.name.prefix {
-        Some(prefix) => format!("{prefix}:{}", attribute.name.local),
-        None => attribute.name.local.to_string(),
-    };
-    Attribute {
-        name,
-        value: attribute.value.to_string(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -649,7 +460,7 @@ mod tests {
     }
 
     fn body_text(document: &Document) -> String {
-        document.text(document.find(Document::ROOT, "body").unwrap())
+        document.text(document.find(Document::ROOT, "body").unwrap(), usize::MAX)
     }
 
     #[test]
@@ -699,6 +510,27 @@ mod tests {
     fn html_tables_and_comments_keep_the_text_in_order() {
         let document = section("<table>One<!-- x --><tr><td>two</td></tr></table><p>three");
         assert_eq!(body_text(&document), "Onetwothree");
+    }
+
+    #[test]
+    fn an_element_with_too_many_attributes_stops() {
+        let attributes: String = (0..200_000).map(|n| format!(" a{n}=''")).collect();
+        let text = format!("<html {XHTML}><body{attributes}/></html>");
+        assert!(matches!(
+            Document::parse_section(&text, "test", &Limits::default()),
+            Err(BookError::Limit {
+                kind: LimitKind::Attributes,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn text_stops_at_its_limit() {
+        let document = section("<p>año <b>nuevo</b> ya</p>");
+        assert_eq!(document.text(Document::ROOT, 2), "a");
+        assert_eq!(document.text(Document::ROOT, 7), "año nu");
+        assert_eq!(document.text(Document::ROOT, 100), "año nuevo ya");
     }
 
     #[test]

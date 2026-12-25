@@ -18,8 +18,14 @@ pub struct Limits {
     pub nodes: usize,
     /// Elements inside each other in one document.
     pub depth: usize,
+    /// Attributes of one element.
+    pub attributes: usize,
     /// Documents in the reading order.
     pub sections: usize,
+    /// Memory for the text of all sections together, in bytes.
+    pub text_memory: usize,
+    /// Entries of the table of contents. The rest is left out.
+    pub contents: usize,
 }
 
 impl Default for Limits {
@@ -34,7 +40,10 @@ impl Default for Limits {
             ratio_free_bytes: MEBIBYTE,
             nodes: 1_000_000,
             depth: 512,
+            attributes: 10_000,
             sections: 10_000,
+            text_memory: 256 * 1024 * 1024,
+            contents: 10_000,
         }
     }
 }

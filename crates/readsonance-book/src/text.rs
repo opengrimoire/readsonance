@@ -1,5 +1,7 @@
 //! Paragraphs of a section, with their positions.
 
+use std::collections::HashMap;
+
 use crate::document::{Document, NodeData, NodeId, Step};
 use crate::locator::is_counted;
 
@@ -37,6 +39,27 @@ pub(crate) struct SectionText {
     pub(crate) counted: Vec<char>,
     /// Counted characters before each element with an ID.
     pub(crate) anchors: Vec<(String, u32)>,
+}
+
+impl SectionText {
+    /// The place of each anchor. The first one with an ID counts, as in a browser.
+    pub(crate) fn anchor_offsets(&self) -> HashMap<&str, u32> {
+        let mut offsets = HashMap::with_capacity(self.anchors.len());
+        for (id, offset) in &self.anchors {
+            offsets.entry(id.as_str()).or_insert(*offset);
+        }
+        offsets
+    }
+
+    /// Memory of the characters and the anchors, in bytes.
+    pub(crate) fn memory(&self) -> usize {
+        let anchors: usize = self
+            .anchors
+            .iter()
+            .map(|(id, _)| size_of::<(String, u32)>() + id.len())
+            .sum();
+        anchors + size_of_val(self.counted.as_slice())
+    }
 }
 
 /// Elements whose text never counts. The reader skips the same ones.

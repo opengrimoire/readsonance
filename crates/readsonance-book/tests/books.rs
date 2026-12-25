@@ -282,3 +282,46 @@ fn a_path_outside_the_archive_reaches_no_file() {
     let outside = r#"<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="../../../../etc/passwd" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
     assert!(read(book_with(&[("META-INF/container.xml", outside)])).is_err());
 }
+
+#[test]
+fn repeated_sections_count_every_time() {
+    let spine = |count: usize| {
+        PACKAGE.replace(
+            r#"<itemref idref="gone"/>"#,
+            &r#"<itemref idref="two"/>"#.repeat(count),
+        )
+    };
+    let book = read(book_with(&[("OEBPS/content.opf", &spine(3))])).unwrap();
+    assert_eq!(book.sections.len(), 5);
+    assert_eq!(book.sections[1].paragraphs, book.sections[4].paragraphs);
+
+    let words = format!(
+        "<html><body><p>{}</p></body></html>",
+        "word ".repeat(200_000)
+    );
+    let files = [
+        ("OEBPS/content.opf", spine(5_000)),
+        ("OEBPS/text/t wo.xhtml", words),
+    ];
+    let files = files.each_ref().map(|(name, text)| (*name, text.as_str()));
+    assert_limit(read(book_with(&files)), LimitKind::Text);
+}
+
+#[test]
+fn names_and_contents_have_a_limit() {
+    let long = "name ".repeat(50_000);
+    let creators = "<dc:creator>Ana Example</dc:creator>".repeat(5_000);
+    let package = PACKAGE
+        .replace("A small", &long)
+        .replace("<dc:creator>Ana Example</dc:creator>", &creators);
+    let entries = r#"<li><a href="text/one.xhtml#b">x</a></li>"#.repeat(100_000);
+    let navigation = NAVIGATION.replace("<li><a href=\"text/one.xhtml\">One</a>", &entries);
+    let book = read(book_with(&[
+        ("OEBPS/content.opf", &package),
+        ("OEBPS/nav.xhtml", &navigation),
+    ]))
+    .unwrap();
+    assert_eq!(book.contents().len(), Limits::default().contents);
+    assert!(book.metadata.title.unwrap().len() <= 1000);
+    assert_eq!(book.metadata.authors.len(), 100);
+}

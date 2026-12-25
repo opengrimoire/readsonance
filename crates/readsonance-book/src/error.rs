@@ -15,8 +15,12 @@ pub enum LimitKind {
     Nodes,
     /// A document has too many elements inside each other.
     Depth,
+    /// An element has too many attributes, or a document has too much text in them.
+    Attributes,
     /// The book has too many sections.
     Sections,
+    /// The text of all sections together is too large.
+    Text,
 }
 
 /// Why a book cannot be read.

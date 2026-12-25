@@ -1,5 +1,6 @@
 //! The package of an EPUB: metadata, reading order and text.
 
+use std::collections::HashMap;
 use std::io::{Read, Seek};
 
 use crate::archive::{Archive, limit};
@@ -26,6 +27,10 @@ const FONT_ALGORITHMS: [&str; 2] = [
     "http://www.idpf.org/2008/embedding",
     "http://ns.adobe.com/pdf/enc#RC",
 ];
+
+/// Longest title or name, in bytes.
+const MAX_NAME_BYTES: usize = 1000;
+const MAX_AUTHORS: usize = 100;
 
 const TEXT_TYPES: [&str; 3] = ["application/xhtml+xml", "text/html", "text/x-oeb1-document"];
 
@@ -78,6 +83,16 @@ impl Section {
     pub fn length(&self) -> u32 {
         u32::try_from(self.text.counted.len()).unwrap_or(u32::MAX)
     }
+
+    /// Memory of its text, in bytes.
+    fn memory(&self) -> usize {
+        let paragraphs: usize = self
+            .paragraphs
+            .iter()
+            .map(|paragraph| size_of::<Paragraph>() + paragraph.text.len())
+            .sum();
+        paragraphs + self.text.memory()
+    }
 }
 
 /// The text of a book.
@@ -113,15 +128,9 @@ impl Book {
         let text = archive.read_text(&package_path)?;
         let package = Document::parse_xml(&text, &package_path, archive.limits())?;
         let manifest = read_manifest(&package, &package_path);
-        let spine = read_spine(&package, &manifest);
-        if spine.len() > archive.limits().sections {
-            return Err(limit(LimitKind::Sections, &package_path));
-        }
+        let spine = read_spine(&package, &manifest, &package_path, archive.limits())?;
         let contents = read_contents(&mut archive, &package, &manifest)?;
-        let mut sections = Vec::with_capacity(spine.len());
-        for item in spine {
-            sections.push(read_spine_item(&mut archive, item)?);
-        }
+        let sections = read_sections(&mut archive, &spine)?;
         Ok(Self {
             metadata: read_metadata(&package, &manifest),
             sections,
@@ -163,25 +172,26 @@ impl Book {
     /// The table of contents, in the order of the book. An entry whose document is not in the
     /// reading order is left out.
     pub fn contents(&self) -> Vec<Chapter> {
+        let mut places: HashMap<&str, usize> = HashMap::new();
+        for (index, section) in self.sections.iter().enumerate() {
+            places.entry(&section.path).or_insert(index);
+        }
+        let mut anchors: HashMap<usize, HashMap<&str, u32>> = HashMap::new();
         self.contents
             .iter()
             .filter_map(|entry| {
-                let index = self
-                    .sections
-                    .iter()
-                    .position(|section| section.path == entry.path)?;
-                let offset = entry
-                    .fragment
-                    .as_ref()
-                    .and_then(|wanted| {
-                        let anchors = &self.sections[index].text.anchors;
-                        anchors.iter().find(|(id, _)| id == wanted)
-                    })
-                    .map_or(0, |(_, offset)| *offset);
+                let index = *places.get(entry.path.as_str())?;
+                let offset = entry.fragment.as_ref().and_then(|wanted| {
+                    anchors
+                        .entry(index)
+                        .or_insert_with(|| self.sections[index].text.anchor_offsets())
+                        .get(wanted.as_str())
+                        .copied()
+                });
                 Some(Chapter {
                     title: entry.title.clone(),
                     depth: entry.depth,
-                    start: self.locator(u32::try_from(index).ok()?, offset)?,
+                    start: self.locator(u32::try_from(index).ok()?, offset.unwrap_or(0))?,
                 })
             })
             .collect()
@@ -268,13 +278,50 @@ fn read_manifest(package: &Document, package_path: &str) -> Vec<ManifestItem> {
         .collect()
 }
 
-fn read_spine<'m>(package: &Document, manifest: &'m [ManifestItem]) -> Vec<&'m ManifestItem> {
-    package
+fn read_spine<'m>(
+    package: &Document,
+    manifest: &'m [ManifestItem],
+    package_path: &str,
+    limits: &Limits,
+) -> Result<Vec<&'m ManifestItem>, BookError> {
+    let mut items: HashMap<&str, &ManifestItem> = HashMap::new();
+    for item in manifest {
+        items.entry(&item.id).or_insert(item);
+    }
+    let spine: Vec<_> = package
         .elements(Document::ROOT)
         .filter(|id| package.name(*id) == Some("itemref"))
         .filter_map(|id| package.attribute(id, "idref"))
-        .filter_map(|wanted| manifest.iter().find(|item| item.id == wanted))
-        .collect()
+        .filter_map(|wanted| items.get(wanted).copied())
+        .take(limits.sections.saturating_add(1))
+        .collect();
+    if spine.len() > limits.sections {
+        return Err(limit(LimitKind::Sections, package_path));
+    }
+    Ok(spine)
+}
+
+/// Reads the documents. One that is repeated is read once, and each copy counts for the limit.
+fn read_sections<R: Read + Seek>(
+    archive: &mut Archive<R>,
+    spine: &[&ManifestItem],
+) -> Result<Vec<Section>, BookError> {
+    let mut known: HashMap<&str, usize> = HashMap::new();
+    let mut sections: Vec<Section> = Vec::with_capacity(spine.len());
+    let mut memory: usize = 0;
+    for item in spine {
+        let section = match known.get(item.path.as_str()) {
+            Some(index) => sections[*index].clone(),
+            None => read_spine_item(archive, item)?,
+        };
+        memory = memory.saturating_add(section.memory());
+        if memory > archive.limits().text_memory {
+            return Err(limit(LimitKind::Text, &item.path));
+        }
+        known.entry(&item.path).or_insert(sections.len());
+        sections.push(section);
+    }
+    Ok(sections)
 }
 
 fn read_spine_item<R: Read + Seek>(
@@ -282,7 +329,7 @@ fn read_spine_item<R: Read + Seek>(
     item: &ManifestItem,
 ) -> Result<Section, BookError> {
     let is_text = TEXT_TYPES.contains(&item.media_type.as_str());
-    let text = if is_text && archive.contains(&item.path) {
+    let mut text = if is_text && archive.contains(&item.path) {
         let content = archive.read_text(&item.path)?;
         read_section(&Document::parse_section(
             &content,
@@ -294,24 +341,25 @@ fn read_spine_item<R: Read + Seek>(
     };
     Ok(Section {
         path: item.path.clone(),
-        paragraphs: text.paragraphs.clone(),
+        paragraphs: std::mem::take(&mut text.paragraphs),
         text,
     })
 }
 
 fn read_metadata(package: &Document, manifest: &[ManifestItem]) -> Metadata {
-    let texts = |name: &str| {
+    let texts = |name: &str, count: usize| {
         package
             .elements(Document::ROOT)
             .filter(|id| package.name(*id) == Some(name))
-            .map(|id| join_words(&package.text(id)))
+            .map(|id| join_words(&package.text(id, MAX_NAME_BYTES)))
             .filter(|text| !text.is_empty())
+            .take(count)
             .collect::<Vec<_>>()
     };
     Metadata {
-        title: texts("title").into_iter().next(),
-        authors: texts("creator"),
-        language: texts("language").into_iter().next(),
+        title: texts("title", 1).into_iter().next(),
+        authors: texts("creator", MAX_AUTHORS),
+        language: texts("language", 1).into_iter().next(),
         cover: find_cover(package, manifest),
     }
 }
@@ -350,7 +398,11 @@ fn read_contents<R: Read + Seek>(
     if let Some(item) = navigation {
         let text = archive.read_text(&item.path)?;
         let document = Document::parse_section(&text, &item.path, archive.limits())?;
-        return Ok(read_navigation(&document, &item.path));
+        return Ok(read_navigation(
+            &document,
+            &item.path,
+            archive.limits().contents,
+        ));
     }
     let ncx_id = package
         .find(Document::ROOT, "spine")
@@ -370,13 +422,13 @@ fn read_contents<R: Read + Seek>(
     let text = archive.read_text(&item.path)?;
     // A broken table of contents does not stop the reading.
     match Document::parse_xml(&text, &item.path, archive.limits()) {
-        Ok(document) => Ok(read_ncx(&document, &item.path)),
+        Ok(document) => Ok(read_ncx(&document, &item.path, archive.limits().contents)),
         Err(BookError::Structure(_)) => Ok(Vec::new()),
         Err(error) => Err(error),
     }
 }
 
-fn read_navigation(document: &Document, path: &str) -> Vec<ContentsEntry> {
+fn read_navigation(document: &Document, path: &str, max: usize) -> Vec<ContentsEntry> {
     let navigation = document
         .elements(Document::ROOT)
         .filter(|id| document.name(*id) == Some("nav"))
@@ -388,17 +440,17 @@ fn read_navigation(document: &Document, path: &str) -> Vec<ContentsEntry> {
     let Some(navigation) = navigation else {
         return Vec::new();
     };
-    read_levels(document, navigation, "ol", |id, depth| {
+    read_levels(document, navigation, "ol", max, |id, depth| {
         if document.name(id) != Some("a") {
             return None;
         }
         let href = document.attribute(id, "href")?;
-        contents_entry(path, href, &document.text(id), depth)
+        contents_entry(path, href, &document.text(id, MAX_NAME_BYTES), depth)
     })
 }
 
-fn read_ncx(document: &Document, path: &str) -> Vec<ContentsEntry> {
-    read_levels(document, Document::ROOT, "navPoint", |point, depth| {
+fn read_ncx(document: &Document, path: &str, max: usize) -> Vec<ContentsEntry> {
+    read_levels(document, Document::ROOT, "navPoint", max, |point, depth| {
         if document.name(point) != Some("navPoint") {
             return None;
         }
@@ -410,7 +462,12 @@ fn read_ncx(document: &Document, path: &str) -> Vec<ContentsEntry> {
                 .find(|id| document.name(*id) == Some(name))
         };
         let href = document.attribute(child("content")?, "src")?;
-        contents_entry(path, href, &document.text(child("navLabel")?), depth)
+        contents_entry(
+            path,
+            href,
+            &document.text(child("navLabel")?, MAX_NAME_BYTES),
+            depth,
+        )
     })
 }
 
@@ -419,11 +476,15 @@ fn read_levels(
     document: &Document,
     root: NodeId,
     level: &str,
+    max: usize,
     read: impl Fn(NodeId, u8) -> Option<ContentsEntry>,
 ) -> Vec<ContentsEntry> {
     let mut levels: u8 = 0;
     let mut entries = Vec::new();
     for step in document.walk(root) {
+        if entries.len() == max {
+            break;
+        }
         match step {
             Step::Enter(id) => {
                 if document.name(id) == Some(level) {
