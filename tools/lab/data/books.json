@@ -1,0 +1,10 @@
+[
+  { "id": "treasure-island", "gutenberg": 120, "title": "Treasure Island", "author": "Robert Louis Stevenson", "language": "en", "split": "development", "sha256": "6d6781328ac1f559053b88e46a0881d69bf228d08e5d0b0e81ca39bd89b94edd" },
+  { "id": "pride-and-prejudice", "gutenberg": 1342, "title": "Pride and Prejudice", "author": "Jane Austen", "language": "en", "split": "development", "sha256": "4e071b337675219acf156126b0676b26d4f6332c523c1c0edb2f0678001eea3d" },
+  { "id": "cuentos-quiroga", "gutenberg": 13507, "title": "Cuentos de amor de locura y de muerte", "author": "Horacio Quiroga", "language": "es", "split": "development", "sha256": "8c3d7e85f59c168244e2b50b13caea8c6349d9a4b10f71a959cdcdbc719b7ef4" },
+  { "id": "don-quijote", "gutenberg": 2000, "title": "Don Quijote", "author": "Miguel de Cervantes", "language": "es", "split": "development", "sha256": "0609e0b6ca462bfcf7d0c3798f67e542664198c10b403ed3764fb0ba8213c8b9" },
+  { "id": "tom-sawyer", "gutenberg": 74, "title": "The Adventures of Tom Sawyer", "author": "Mark Twain", "language": "en", "split": "test_a", "sha256": "63db933101446c8296741112da20f608c433272144078b1d41c4c7c42add1947" },
+  { "id": "becquer-obras", "gutenberg": 53552, "title": "Obras escogidas", "author": "Gustavo Adolfo Bécquer", "language": "es", "split": "test_a", "sha256": "cb94b27c1e0000831f09032e7c7f947ec44a1f9119bfe221683a16965c95b0fe" },
+  { "id": "jane-eyre", "gutenberg": 1260, "title": "Jane Eyre", "author": "Charlotte Brontë", "language": "en", "split": "test_b", "sha256": "629430d4f145566a3b02d3464301197d87cbbee82aec2fec7f8c97f99ab20f0a" },
+  { "id": "pazos-de-ulloa", "gutenberg": 18005, "title": "Los pazos de Ulloa", "author": "Emilia Pardo Bazán", "language": "es", "split": "test_b", "sha256": "30dc665cdcc138f613ae4ac432d94c61fc889c76bece799e66a0eec321619d6c" }
+]

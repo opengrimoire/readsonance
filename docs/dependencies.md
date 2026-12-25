@@ -8,6 +8,7 @@ Each dependency has a reason. Check the license, the maintenance and the advisor
 | --- | --- | --- |
 | `serde`, `serde_json` | MIT or Apache 2.0 | Reads and writes typed data, with validation at the boundary. |
 | `thiserror` | MIT or Apache 2.0 | Typed errors without repeated code. |
+| `sha2` | MIT or Apache 2.0 | Checks files against a known hash. |
 | `zip` | MIT | Reads EPUB archives. Only decompression with `zlib-rs` is on. |
 | `quick-xml` | MIT | Reads XML without expanding the entities that a file defines. |
 | `html5ever` | MIT or Apache 2.0 | Reads wrong markup in the same way as a browser. |
