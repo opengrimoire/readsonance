@@ -14,20 +14,24 @@ mod changes;
 mod clock;
 mod error;
 mod id;
+mod merge;
 mod music;
+mod peers;
 mod positions;
 mod preferences;
 mod store;
 
-pub use book_choices::{BookChoice, BookChoices, BookTheme};
+pub use book_choices::{BookChoice, BookChoices, BookTheme, MOST_THEME_TRACKS};
 pub use books::{Added, BookEntry, Contents, SectionEntry};
 pub use changes::{Change, Kind};
 pub use clock::{Clock, SystemTime, TimeSource};
 pub use error::LibraryError;
-pub use id::{BookId, DeviceId};
+pub use id::{BookId, DeviceId, Fingerprint};
+pub use merge::{MOST_AHEAD, Merged, PAGE_CHANGES, Page};
 pub use music::{
     Correction, FailedFile, HeardTrack, LocalTrack, MusicCount, MusicFolder, OwnVideo, Scan,
     ScanProgress, TagGroup, TrackChoices, Twin, UnheardFile,
 };
+pub use peers::{MOST_PEERS, Peer, device_name};
 pub use positions::Position;
 pub use store::Library;

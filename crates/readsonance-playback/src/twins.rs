@@ -73,6 +73,7 @@ mod tests {
             .enumerate()
             .map(|(number, (title, artist, album))| LocalTrack {
                 id: format!("{number:012}").try_into().unwrap(),
+                others: Vec::new(),
                 title: (*title).to_owned(),
                 artist: Some((*artist).to_owned()),
                 album: Some((*album).to_owned()),

@@ -16,11 +16,11 @@ use super::corrections::describe;
 const MOST_VIDEOS: usize = 2_000;
 
 /// The video, or nothing after the person removed it.
-const VIDEO: &str = "video";
+pub(super) const VIDEO: &str = "video";
 /// The name that the person sees.
 const TITLE: &str = "title";
 /// The other track with the same recording, or nothing when the person said that there is none.
-const TWIN: &str = "twin";
+pub(super) const TWIN: &str = "twin";
 
 /// Whether another track has the same recording as a video.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -139,6 +139,7 @@ impl Library {
         .bind(VIDEO)
         .fetch_all(&self.pool)
         .await?;
+        let others = self.other_ids().await?;
         let mut parts = BTreeMap::<String, Parts>::new();
         for row in &rows {
             let part = parts.entry(row.try_get("record")?).or_default();
@@ -151,7 +152,7 @@ impl Library {
                 TITLE => part.title = serde_json::from_str(value).ok(),
                 TWIN => {
                     part.twin = match serde_json::from_str(value) {
-                        Ok(Some(track)) => Twin::Track(track),
+                        Ok(Some(track)) => Twin::Track(others.here(track)),
                         Ok(None) => Twin::Nobody,
                         Err(_) => Twin::Unknown,
                     }

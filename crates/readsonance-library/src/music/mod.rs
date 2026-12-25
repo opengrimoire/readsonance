@@ -7,6 +7,7 @@ mod corrections;
 mod folders;
 mod hearing;
 mod identity;
+mod others;
 mod plan;
 mod scan;
 mod tracks;
@@ -16,8 +17,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use tokio::sync::{Mutex, MutexGuard};
 
-pub(crate) use corrections::describe;
 pub use corrections::{Correction, TagGroup, TrackChoices};
+pub(crate) use corrections::{checked, describe};
 pub use folders::MusicFolder;
 pub use hearing::UnheardFile;
 pub use scan::{Scan, ScanProgress};

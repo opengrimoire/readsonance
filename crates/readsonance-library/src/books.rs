@@ -5,12 +5,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use readsonance_book::{Archive, Book, Chapter, Locator, Metadata};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 
-use crate::changes::{Kind, json_column};
+use crate::changes::{Kind, Writer, json_column};
 use crate::error::LibraryError;
 use crate::id::BookId;
+use crate::merge::rewritten;
 use crate::positions::LOCATOR;
 use crate::store::Library;
 
@@ -27,6 +29,11 @@ const AUTHORS: &str = "authors";
 const LANGUAGE: &str = "language";
 const ADDED: &str = "added";
 const REMOVED: &str = "removed";
+/// The person removed the book at the time of this field. The older places in it do not count any
+/// more, also those that another device sends later.
+pub(crate) const FORGOTTEN: &str = "forgotten";
+/// The most authors of a book.
+const MOST_AUTHORS: usize = 200;
 
 /// The result of adding a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,6 +89,18 @@ struct Prepared {
     cover: Option<(String, Vec<u8>)>,
 }
 
+/// The text of a value that another device sent for a field of this file.
+pub(crate) fn checked(field: &str, value: &Value) -> Option<String> {
+    match field {
+        TITLE | LANGUAGE => rewritten::<Option<String>>(value, |_| true),
+        AUTHORS => rewritten::<Vec<String>>(value, |authors| authors.len() <= MOST_AUTHORS),
+        ADDED => rewritten::<u64>(value, |_| true),
+        REMOVED => rewritten::<bool>(value, |_| true),
+        FORGOTTEN => rewritten::<bool>(value, |forgotten| *forgotten),
+        _ => None,
+    }
+}
+
 impl Library {
     /// Copies a file into the library.
     ///
@@ -97,13 +116,14 @@ impl Library {
         let new = !self.has_file(&prepared.id).await?;
         let record = prepared.id.as_str();
 
+        let mut authors = prepared.metadata.authors.clone();
+        authors.truncate(MOST_AUTHORS);
+
         let mut writer = self.writer().await?;
         writer
             .set(Kind::Book, record, TITLE, &prepared.metadata.title)
             .await?;
-        writer
-            .set(Kind::Book, record, AUTHORS, &prepared.metadata.authors)
-            .await?;
+        writer.set(Kind::Book, record, AUTHORS, &authors).await?;
         writer
             .set(Kind::Book, record, LANGUAGE, &prepared.metadata.language)
             .await?;
@@ -164,11 +184,15 @@ impl Library {
              LEFT JOIN fields AS place
                ON place.kind = 'position' AND place.record = file.book || '/' || ?
               AND place.field = ?
+              AND place.clock > coalesce(
+                  (SELECT clock FROM fields
+                   WHERE kind = 'book' AND record = file.book AND field = ?), -1)
              WHERE coalesce(removed.value, 'false') = 'false'
              ORDER BY used DESC, file.book",
         )
         .bind(self.device.as_str())
         .bind(LOCATOR)
+        .bind(FORGOTTEN)
         .fetch_all(&self.pool)
         .await?;
         rows.iter()
@@ -257,17 +281,48 @@ impl Library {
         writer
             .set(Kind::Book, book.as_str(), REMOVED, &true)
             .await?;
-        sqlx::query("DELETE FROM book_files WHERE book = ?")
-            .bind(book.as_str())
-            .execute(writer.connection())
+        writer
+            .renew(Kind::Book, book.as_str(), FORGOTTEN, &true)
             .await?;
-        crate::analysis::remove(book, writer.connection()).await?;
-        sqlx::query("DELETE FROM fields WHERE kind = ? AND substr(record, 1, 64) = ?")
-            .bind(Kind::Position.as_str())
-            .bind(book.as_str())
-            .execute(writer.connection())
-            .await?;
+        forget_copy(book, &mut writer).await?;
         writer.commit().await?;
+        self.delete_copy(book)
+    }
+
+    /// Deletes the copies of the books that the person removed on another device, except the one
+    /// that is open. Says which ones.
+    ///
+    /// # Errors
+    ///
+    /// The database fails, or a file cannot be deleted.
+    pub async fn delete_removed(&self, open: Option<&BookId>) -> Result<Vec<BookId>, LibraryError> {
+        let _removing = self.files.lock().await;
+        let mut writer = self.writer().await?;
+        let removed: Vec<String> = sqlx::query_scalar(
+            "SELECT file.book FROM book_files AS file JOIN fields AS removed
+             ON removed.kind = ? AND removed.record = file.book AND removed.field = ?
+             WHERE removed.value = 'true'",
+        )
+        .bind(Kind::Book.as_str())
+        .bind(REMOVED)
+        .fetch_all(writer.connection())
+        .await?;
+        let mut deleted = Vec::new();
+        for book in removed {
+            let book = BookId::try_from(book).map_err(|_| LibraryError::Value("book"))?;
+            if open != Some(&book) {
+                forget_copy(&book, &mut writer).await?;
+                deleted.push(book);
+            }
+        }
+        writer.commit().await?;
+        for book in &deleted {
+            self.delete_copy(book)?;
+        }
+        Ok(deleted)
+    }
+
+    fn delete_copy(&self, book: &BookId) -> Result<(), LibraryError> {
         for path in [self.book_path(book), self.cover_path(book)] {
             match std::fs::remove_file(&path) {
                 Err(source) if source.kind() != std::io::ErrorKind::NotFound => {
@@ -377,6 +432,15 @@ impl Library {
             cover,
         })
     }
+}
+
+/// Forgets the copy of a book on this device, with its analysis.
+async fn forget_copy(book: &BookId, writer: &mut Writer) -> Result<(), LibraryError> {
+    sqlx::query("DELETE FROM book_files WHERE book = ?")
+        .bind(book.as_str())
+        .execute(writer.connection())
+        .await?;
+    crate::analysis::remove(book, writer.connection()).await
 }
 
 /// How much of the text comes before a place, from 0 to 1.

@@ -38,6 +38,24 @@ pub enum LibraryError {
         /// The limit.
         limit: usize,
     },
+    /// The person has as many devices as the app keeps.
+    #[error("there are already {limit} devices")]
+    TooManyPeers {
+        /// The limit.
+        limit: usize,
+    },
+    /// The person does not trust the device, or not any more.
+    #[error("the device is not paired")]
+    UnknownPeer,
+    /// A change of another device has a time that did not come yet.
+    #[error("a change comes from the future, so the time of one device is wrong")]
+    FromTheFuture,
+    /// Another device sent more than a library can hold.
+    #[error("the other device sent more than {limit} changes")]
+    TooManyChanges {
+        /// The limit.
+        limit: i64,
+    },
     /// The library has no such book on this device.
     #[error("the book is not on this device")]
     UnknownBook,

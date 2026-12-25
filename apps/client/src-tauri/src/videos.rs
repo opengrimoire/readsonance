@@ -220,6 +220,7 @@ mod tests {
     fn file(id: &str, title: &str) -> LocalTrack {
         LocalTrack {
             id: id.to_owned().try_into().unwrap(),
+            others: Vec::new(),
             title: title.to_owned(),
             artist: Some("Ana Ruiz".to_owned()),
             album: None,

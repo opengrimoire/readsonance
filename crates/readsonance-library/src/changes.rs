@@ -6,6 +6,7 @@ use sqlx::{Row, Sqlite, Transaction, sqlite::SqliteRow};
 use crate::clock::Clock;
 use crate::error::LibraryError;
 use crate::id::DeviceId;
+use crate::merge::Version;
 use crate::store::Library;
 
 /// What a record is.
@@ -28,6 +29,12 @@ impl Kind {
             Self::Position => "position",
             Self::Track => "track",
         }
+    }
+
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        [Self::Book, Self::Position, Self::Track]
+            .into_iter()
+            .find(|kind| kind.as_str() == name)
     }
 }
 
@@ -102,6 +109,97 @@ impl Writer {
         value: String,
     ) -> Result<(), LibraryError> {
         self.clock = Clock::after(self.clock, self.now);
+        let device = self.device.to_string();
+        let version = Version {
+            clock: self.clock,
+            device: &device,
+            value: &value,
+        };
+        self.store(kind, record, field, version).await
+    }
+
+    /// Takes a field of another device, when it wins against the one of this device. Says whether
+    /// it did. It gets a new revision, so that a third device learns it from this one.
+    pub(crate) async fn receive(
+        &mut self,
+        change: &Change,
+        value: &str,
+    ) -> Result<bool, LibraryError> {
+        let new = Version {
+            clock: change.clock,
+            device: change.device.as_str(),
+            value,
+        };
+        let known = sqlx::query(
+            "SELECT value, clock, device FROM fields
+             WHERE kind = ? AND record = ? AND field = ?",
+        )
+        .bind(change.kind.as_str())
+        .bind(&change.record)
+        .bind(&change.field)
+        .fetch_optional(&mut *self.transaction)
+        .await?;
+        if let Some(row) = &known {
+            let old = Version {
+                clock: Clock::from_sql(row.try_get("clock")?),
+                device: row.try_get("device")?,
+                value: row.try_get("value")?,
+            };
+            if new <= old {
+                return Ok(false);
+            }
+        }
+        self.clock = self.clock.max(change.clock);
+        self.store(change.kind, &change.record, &change.field, new)
+            .await?;
+        Ok(true)
+    }
+
+    /// Moves everything that is further ahead than this many milliseconds back to now, in the same
+    /// order. Each field keeps the device that wrote it.
+    pub(crate) async fn repair(&mut self, most_ahead: u64) -> Result<(), LibraryError> {
+        let latest = self.now.saturating_add(most_ahead);
+        let limit = Clock::after(Clock::default(), latest).to_sql();
+        if self.clock.to_sql() <= limit {
+            return Ok(());
+        }
+        let last: Option<i64> =
+            sqlx::query_scalar("SELECT max(clock) FROM fields WHERE clock <= ?")
+                .bind(limit)
+                .fetch_one(&mut *self.transaction)
+                .await?;
+        let ahead = sqlx::query(
+            "SELECT kind, record, field FROM fields WHERE clock > ? ORDER BY clock, device",
+        )
+        .bind(limit)
+        .fetch_all(&mut *self.transaction)
+        .await?;
+        self.clock = Clock::after(Clock::from_sql(last.unwrap_or(0)), self.now);
+        for row in &ahead {
+            self.clock = Clock::after(self.clock, self.now);
+            self.revision += 1;
+            sqlx::query(
+                "UPDATE fields SET clock = ?, revision = ?
+                 WHERE kind = ? AND record = ? AND field = ?",
+            )
+            .bind(self.clock.to_sql())
+            .bind(self.revision)
+            .bind(row.try_get::<&str, _>("kind")?)
+            .bind(row.try_get::<&str, _>("record")?)
+            .bind(row.try_get::<&str, _>("field")?)
+            .execute(&mut *self.transaction)
+            .await?;
+        }
+        Ok(())
+    }
+
+    async fn store(
+        &mut self,
+        kind: Kind,
+        record: &str,
+        field: &str,
+        version: Version<'_>,
+    ) -> Result<(), LibraryError> {
         self.revision += 1;
         sqlx::query(
             "INSERT OR REPLACE INTO fields (kind, record, field, value, clock, device, revision)
@@ -110,9 +208,9 @@ impl Writer {
         .bind(kind.as_str())
         .bind(record)
         .bind(field)
-        .bind(value)
-        .bind(self.clock.to_sql())
-        .bind(self.device.as_str())
+        .bind(version.value)
+        .bind(version.clock.to_sql())
+        .bind(version.device)
         .bind(self.revision)
         .execute(&mut *self.transaction)
         .await?;

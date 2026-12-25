@@ -69,7 +69,11 @@ impl From<LibraryError> for AppError {
             LibraryError::TooLarge { .. } => ErrorCode::TooLarge,
             LibraryError::TooManyVideos { .. } => ErrorCode::TooManyVideos,
             LibraryError::UnknownBook => ErrorCode::UnknownBook,
-            LibraryError::Database(_)
+            LibraryError::TooManyPeers { .. }
+            | LibraryError::UnknownPeer
+            | LibraryError::FromTheFuture
+            | LibraryError::TooManyChanges { .. }
+            | LibraryError::Database(_)
             | LibraryError::Migration(_)
             | LibraryError::Value(_)
             | LibraryError::Json(_)

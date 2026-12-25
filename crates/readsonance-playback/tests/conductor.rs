@@ -77,6 +77,7 @@ fn video_of(work: &str, name: &str, text: &str) -> (Style, CatalogTrack) {
 fn file(name: &str, number: i64) -> LocalTrack {
     LocalTrack {
         id: format!("{name:0>12}").try_into().unwrap(),
+        others: Vec::new(),
         title: name.to_owned(),
         artist: None,
         album: Some("A game".to_owned()),

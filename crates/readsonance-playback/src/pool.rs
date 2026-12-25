@@ -132,7 +132,9 @@ impl Pool {
         choices: &BTreeMap<TrackId, TrackChoices>,
     ) {
         let Parts { files, videos } = parts;
-        let ids = files.iter().map(|file| &file.id);
+        let ids = files
+            .iter()
+            .flat_map(|file| std::iter::once(&file.id).chain(&file.others));
         let also: Vec<TrackId> = ids
             .chain(videos.iter().map(|video| &video.id))
             .filter(|other| **other != id)
@@ -295,6 +297,7 @@ mod tests {
     fn file(name: &str, number: i64, title: &str, album: &str) -> LocalTrack {
         LocalTrack {
             id: id(name),
+            others: Vec::new(),
             title: title.to_owned(),
             artist: None,
             album: Some(album.to_owned()),

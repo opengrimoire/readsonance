@@ -9,7 +9,7 @@ use crate::changes::Kind;
 use crate::error::LibraryError;
 
 /// The most difference between two files of one recording, in seconds. Encoders add some silence.
-const SAME_LENGTH: f64 = 2.0;
+pub(super) const SAME_LENGTH: f64 = 2.0;
 
 /// What a file says about its track.
 pub(super) struct About {

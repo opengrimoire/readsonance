@@ -21,6 +21,8 @@ const PAGE: i64 = 500;
 pub struct LocalTrack {
     /// The ID. A track of the catalog has another one.
     pub id: TrackId,
+    /// The IDs that other devices of the person gave to the same recording.
+    pub others: Vec<TrackId>,
     /// The title in the file, or else the name of the file.
     pub title: String,
     /// Who made it.
@@ -82,6 +84,7 @@ impl Library {
         let last: Option<i64> = sqlx::query_scalar("SELECT max(rowid) FROM tracks")
             .fetch_one(&self.pool)
             .await?;
+        let mut others = self.other_ids().await?.by_track();
         let mut tracks: Vec<LocalTrack> = Vec::new();
         let mut start = 0;
         while start < last.unwrap_or(0) {
@@ -113,6 +116,9 @@ impl Library {
                 }
             }
             start += PAGE;
+        }
+        for track in &mut tracks {
+            track.others = others.remove(&track.id).unwrap_or_default();
         }
         Ok(tracks)
     }
@@ -210,6 +216,7 @@ fn local_track(row: &SqliteRow, id: String) -> Result<LocalTrack, LibraryError> 
     };
     Ok(LocalTrack {
         id: TrackId::try_from(id).map_err(|_| LibraryError::Value("track"))?,
+        others: Vec::new(),
         title: row.try_get("title")?,
         artist: row.try_get("artist")?,
         album: row.try_get("album")?,

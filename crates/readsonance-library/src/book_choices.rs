@@ -9,12 +9,14 @@ use readsonance_music::catalog::TrackId;
 use readsonance_music::vocabulary::Style;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
 use crate::changes::{Kind, Writer, read_choice};
 use crate::error::LibraryError;
 use crate::id::BookId;
+use crate::merge::rewritten;
 use crate::music::describe;
 use crate::store::Library;
 
@@ -32,6 +34,9 @@ const THEME: &str = "theme/";
 const KEPT_THEME: &str = "kept-theme/";
 /// The start of the name of each field that joins two characters. Their two places follow.
 const JOIN: &str = "join/";
+
+/// The most tracks in the theme of a character.
+pub const MOST_THEME_TRACKS: usize = 50;
 
 /// The theme of a character.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -204,6 +209,38 @@ impl Join {
     fn field(&self) -> String {
         let (one, other) = (field_of(&self.one), field_of(&self.other));
         format!("{JOIN}{one}/{other}")
+    }
+}
+
+/// The text of a value that another device sent for a field of this file. The place in the name of
+/// the field is the one in the value.
+pub(crate) fn checked(field: &str, value: &Value) -> Option<String> {
+    let is_at = |start: &str, place: &Locator| field == format!("{start}{}", field_of(place));
+    match field {
+        STYLE => rewritten::<Option<Style>>(value, |_| true),
+        LYRICS => rewritten::<bool>(value, |_| true),
+        LOCK => rewritten::<Option<TrackId>>(value, |_| true),
+        _ if field.starts_with(SCENE_LOCK) => {
+            rewritten::<SceneLock>(value, |lock| is_at(SCENE_LOCK, &lock.place))
+        }
+        _ if field.starts_with(SCENE_TAGS) => rewritten::<SceneTag>(value, |tag| {
+            let start = format!("{SCENE_TAGS}{}/", tag.correction.part().name());
+            is_at(&start, &tag.place)
+        }),
+        _ if field.starts_with(THEME) => rewritten::<Theme>(value, |theme| {
+            let is_short = match &theme.theme {
+                BookTheme::Tracks(tracks) => tracks.len() <= MOST_THEME_TRACKS,
+                BookTheme::Automatic | BookTheme::Off => true,
+            };
+            is_short && is_at(THEME, &theme.place)
+        }),
+        _ if field.starts_with(KEPT_THEME) => rewritten::<KeptTheme>(value, |theme| {
+            theme.tracks.len() <= MOST_THEME_TRACKS && is_at(KEPT_THEME, &theme.place)
+        }),
+        _ if field.starts_with(JOIN) => {
+            rewritten::<Join>(value, |join| join.one < join.other && field == join.field())
+        }
+        _ => None,
     }
 }
 

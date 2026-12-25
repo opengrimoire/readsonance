@@ -66,6 +66,12 @@ hexadecimal_id!(
     32
 );
 
+hexadecimal_id!(
+    /// A certificate: the SHA-256 of its bytes.
+    Fingerprint,
+    64
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;

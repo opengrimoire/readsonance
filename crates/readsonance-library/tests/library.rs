@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use readsonance_book::{BookError, Limits, Locator};
 use readsonance_library::{
-    BookChoice, BookChoices, BookId, BookTheme, Library, LibraryError, TimeSource,
+    BookChoice, BookChoices, BookId, BookTheme, Fingerprint, Library, LibraryError, TimeSource,
 };
 use readsonance_music::TagCorrection;
 use readsonance_music::catalog::TrackId;
@@ -446,4 +446,38 @@ async fn books_that_arrive_together_do_not_mix() {
     assert_eq!(library.books().await.unwrap().len(), 3);
     let copies = files_in(&folder.0.join("library/books"));
     assert_eq!(copies, 3, "no copy is left without an end");
+}
+
+#[tokio::test]
+async fn a_book_that_was_removed_on_another_device_leaves_no_copy() {
+    let folders = [Folder::new(), Folder::new()];
+    let file = folders[0].0.join("book.epub");
+    write_book(&file, "A book", PNG);
+    let one = open(&folders[0], ManualTime::default()).await;
+    let two = open(&folders[1], ManualTime::default()).await;
+    let fingerprint = Fingerprint::try_from("a".repeat(64)).unwrap();
+    two.add_peer(one.device(), "One", &fingerprint)
+        .await
+        .unwrap();
+    let book = one.add(&file).await.unwrap().book;
+    two.add(&file).await.unwrap();
+    two.save_position(&book, &place(1, 5)).await.unwrap();
+
+    one.remove(&book).await.unwrap();
+    let page = one.changes_since(0).await.unwrap();
+    two.merge(one.device(), page).await.unwrap();
+    assert!(two.books().await.unwrap().is_empty());
+    // The reader still shows the book, so its files stay for now.
+    assert!(two.delete_removed(Some(&book)).await.unwrap().is_empty());
+    assert!(two.text(&book).is_ok());
+    assert_eq!(
+        two.delete_removed(None).await.unwrap(),
+        std::slice::from_ref(&book)
+    );
+    assert_eq!(files_in(&folders[1].0.join("library/books")), 0);
+
+    two.add(&file).await.unwrap();
+    assert!(two.positions(&book).await.unwrap().is_empty());
+    two.save_position(&book, &place(1, 5)).await.unwrap();
+    assert_eq!(two.positions(&book).await.unwrap().len(), 1);
 }

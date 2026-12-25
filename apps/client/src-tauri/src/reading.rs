@@ -1,7 +1,7 @@
 //! Commands of an open book.
 
 use readsonance_book::{Archive, BookError, Chapter, Found, Locator};
-use readsonance_library::{BookChoice, BookTheme, Library, SectionEntry};
+use readsonance_library::{BookChoice, BookTheme, Library, MOST_THEME_TRACKS, SectionEntry};
 use readsonance_playback::Input;
 use serde::Serialize;
 use tauri::ipc::Response;
@@ -19,8 +19,6 @@ use crate::state::{App, OpenArchive};
 const MAX_RESULTS: usize = 200;
 /// A person does not type more than this in the search.
 pub const MAX_QUERY_BYTES: usize = 400;
-/// A theme is a small family of tracks. A list that is longer than this is a mistake.
-const MAX_THEME_TRACKS: usize = 50;
 
 /// A file inside a book.
 #[derive(Debug, Serialize)]
@@ -160,7 +158,7 @@ pub async fn choose_for_book(
 fn has_long_theme(choice: &BookChoice) -> bool {
     matches!(
         choice,
-        BookChoice::Theme { theme: BookTheme::Tracks(tracks), .. } if tracks.len() > MAX_THEME_TRACKS
+        BookChoice::Theme { theme: BookTheme::Tracks(tracks), .. } if tracks.len() > MOST_THEME_TRACKS
     )
 }
 
