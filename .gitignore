@@ -1,0 +1,57 @@
+# Local planning notes
+/goal/
+
+# Dependencies and build output
+node_modules/
+dist/
+target/
+.svelte-kit/
+coverage/
+
+# Python tools
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# Tauri generated files and Android signing material
+**/src-tauri/gen/schemas/
+**/gen/android/keystore.properties
+*.jks
+*.keystore
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Runtime databases
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+
+# Books and audio stay out of the repository. Small test books live in fixtures folders.
+*.epub
+*.mobi
+*.azw3
+*.flac
+*.mp3
+*.m4a
+*.ogg
+*.opus
+!**/fixtures/**/*.epub
+
+# Models
+*.onnx
+*.safetensors
+
+# Editors, systems and local tools
+.idea/
+.vscode/
+.claude/
+.codex/
+.DS_Store
+Thumbs.db
+*.swp
+*.log

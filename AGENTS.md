@@ -1,0 +1,92 @@
+# Readsonance
+
+Readsonance is an e-reader that plays a soundtrack chosen for what you are reading. It understands the text, follows your position and picks music that fits the scene, from YouTube, local files and later Spotify. It is a free, open-source (AGPL 3.0), local-first app for desktop and mobile.
+
+The prototype is not built yet.
+
+## How to read this file
+
+Every product and architecture statement, here and in `docs/`, has one of these labels:
+
+- **Decided:** the maintainer chose it. Do not change it without asking.
+- **Proposed:** the current recommendation. The maintainer can still reject it, so confirm it before you build something that is hard to undo.
+- **Open:** no choice exists. Ask before you assume one.
+
+Update the label when a decision changes. Keep this file short: it holds durable context, not detailed designs.
+
+## Purpose
+
+Many people already read with anime, videogame or ambient music ("medieval", "tavern"), but they pick it by hand and it stops fitting when the scene changes. The goal is that each moment feels curated, as in a film or a series.
+
+The music matching is the product. The reader around it must be good, but it is not where the project competes.
+
+## Product
+
+**Decided:**
+
+- It works on desktop and mobile, with sync between them.
+- It is free, local and open source. The project has no money, so it must be efficient and use little space.
+- The match considers the type of music, its instruments and its peaks, together with the reading position and pace.
+- Characters can have their own theme, which adds personality and helps to recognize who is present. It must never feel repetitive.
+- Understanding text and understanding music are both automatic. Users, including composers, can contribute to the music data.
+- YouTube comes first, because it has many official soundtracks. Local files are supported. Spotify is a later source, because its API is restrictive.
+- It opens as many bought e-books as possible. It respects the limits of DRM.
+- It converts PDF files intelligently to a reflowable e-reader format.
+- Physical e-readers stay in mind in every design, even before there is one to test with.
+- Manga and manhwa, with music that follows the scroll, come much later, because the experience is hard to do well.
+
+**Proposed:**
+
+- The app never removes DRM. It opens files without DRM, such as the EPUB files that some stores sell.
+- Book text never leaves the device. An analysis can be shared only as positions and tags, without any text.
+- A wrong song is worse than no song. The app keeps the current track, or stays silent, when no track fits.
+- The user can always see why a track plays, change it and lock it.
+- Most e-readers have no speakers, so the phone or computer plays the music while the e-reader sends its position.
+
+## Architecture
+
+**Proposed:**
+
+- Tauri v2 with Svelte 5. An EPUB is web content and the YouTube player is a web page, so the app needs a web view on every platform anyway.
+- The reader uses `foliate-js` (MIT) at a pinned commit, because its API is not stable. A strict content policy blocks scripts from books.
+- Domain logic lives in Rust crates that do not depend on Tauri: books, scene analysis, music data, matching and the playback director. The interface shows their state and sends commands.
+- Scenes and tracks are described with one small, versioned vocabulary: mood, energy, tension, setting, function and instruments. Matching compares those tags, so the data stays small, editable and independent of any model.
+- Music data is a set of small static files with tags and links, never audio. The first delivery is over HTTPS, and contributions are pull requests. BitTorrent makes sense only if the project later shares freely licensed audio.
+
+**Open:** the license of the music data, and the sync transport.
+
+## Rules for music sources
+
+These come from the [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies) and the [required minimum functionality](https://developers.google.com/youtube/terms/required-minimum-functionality), checked on 2026-12-24. Check them again before you change playback.
+
+- Play YouTube only in its embedded player. Keep it visible, at least 200 by 200 pixels, with nothing in front of it, and send a `Referer`. Never play it in the background.
+- Only one YouTube player can start by itself at a time, so there is no crossfade between two YouTube tracks.
+- Never download, cache, proxy, separate or analyze YouTube audio, and never scrape YouTube.
+- Do not derive tags or scores from YouTube API data, and do not keep that data for more than 30 days. Music tags come from people, open metadata or audio that the analyst may use.
+- Analyze audio only from files that the user owns or that have an open license.
+- Check the license of each model and dataset. Several good music models, such as MuQ-MuLan and MERT, forbid commercial use and are not allowed here.
+- The mood data of AcousticBrainz is not reliable. Its own team closed the project for that reason.
+
+## Engineering rules
+
+- Web code is plain Svelte 5 with runes, TypeScript and `pnpm`. Do not use SvelteKit. Rust uses edition 2024.
+- Do not build implicit state machines. A process with states has one state type and one owner of its transitions. This matters most for playback.
+- Treat books, metadata, music data and web content as hostile. Validate them at the boundary, with limits on size and count.
+- The core works offline and without an account. There is no telemetry, and no core behavior depends on a server of the project.
+- Interface texts live in typed catalogs, in English and Spanish. Colors come from semantic tokens.
+- Store every position in a book as a stable locator that another device or a new layout can resolve. Never store a page number as a position.
+- Tests sit next to the code and describe behavior. Measure matching on labeled scenes against a random choice, and never tune on the final test set.
+- Do not commit books, audio, models or datasets, except small fixtures with a clear license.
+- Before you add a dependency, check its license, maintenance and advisories. Ask before you add one that ships in the app.
+- Comments describe the current code, not its history. There are no compatibility layers until there are users.
+
+## Working rules
+
+- The maintainer's first language is not English. Ask when a request is unclear or has more than one relevant meaning.
+- Challenge a technical choice when you see a better option, and explain why. Check current sources, because libraries and terms change.
+- Work in short-lived topic branches from `dev`, with neutral names such as `feat/prototype`. Open pull requests into `dev`. Do not push directly to `dev` or `main`, and merge only when the maintainer asks.
+- Sign commits. If signing fails, stop and report it.
+- Write documentation in simplified technical English: short sentences, active voice and one idea per sentence.
+- Use sentence case. Do not hard-wrap paragraphs. Do not use em dashes or double dashes in prose.
+- `goal/` holds local planning notes and is ignored by Git. Never commit it or link to it from tracked files.
+- Add build, test and check commands to this file when they exist.
