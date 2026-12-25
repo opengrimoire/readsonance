@@ -94,8 +94,9 @@ pub fn outline(list: &Path, folder: &Path) -> Result<(), LabError> {
             story().count(),
             chapters.len()
         );
-        for (place, title) in chapters.iter().take(6) {
-            println!("  {}:{} {title}", place.section, place.offset);
+        for chapter in chapters.iter().take(6) {
+            let place = chapter.start;
+            println!("  {}:{} {}", place.section, place.offset, chapter.title);
         }
     }
     Ok(())

@@ -3,11 +3,14 @@
 use std::io::{Read, Seek};
 
 use crate::archive::{Archive, limit};
-use crate::document::{Document, NodeId};
+use serde::{Deserialize, Serialize};
+
+use crate::document::{Document, NodeId, Step};
 use crate::error::{BookError, LimitKind};
 use crate::limits::Limits;
 use crate::locator::{Locator, context_at, find_context};
 use crate::path::{fragment, resolve};
+use crate::search::{Found, Query};
 use crate::text::{Paragraph, SectionText, read_section};
 
 const CONTAINER: &str = "META-INF/container.xml";
@@ -39,12 +42,25 @@ pub struct Metadata {
     pub cover: Option<String>,
 }
 
-/// An entry of the table of contents.
+/// An entry of the table of contents, as the file states it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ContentsEntry {
     title: String,
+    depth: u8,
     path: String,
     fragment: Option<String>,
+}
+
+/// An entry of the table of contents, with its place.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Chapter {
+    /// Its title. It can be empty.
+    pub title: String,
+    /// How deep it is in the table, from 0.
+    pub depth: u8,
+    /// Where it starts.
+    pub start: Locator,
 }
 
 /// One document in the reading order.
@@ -144,10 +160,10 @@ impl Book {
             .or_else(|| self.locator(home, locator.offset))
     }
 
-    /// Where each entry of the table of contents starts, in reading order and without repeats.
-    pub fn chapters(&self) -> Vec<(Locator, &str)> {
-        let mut chapters: Vec<_> = self
-            .contents
+    /// The table of contents, in the order of the book. An entry whose document is not in the
+    /// reading order is left out.
+    pub fn contents(&self) -> Vec<Chapter> {
+        self.contents
             .iter()
             .filter_map(|entry| {
                 let index = self
@@ -162,13 +178,40 @@ impl Book {
                         anchors.iter().find(|(id, _)| id == wanted)
                     })
                     .map_or(0, |(_, offset)| *offset);
-                let locator = self.locator(u32::try_from(index).ok()?, offset)?;
-                Some((locator, entry.title.as_str()))
+                Some(Chapter {
+                    title: entry.title.clone(),
+                    depth: entry.depth,
+                    start: self.locator(u32::try_from(index).ok()?, offset)?,
+                })
             })
-            .collect();
-        chapters.sort_by_key(|(locator, _)| (locator.section, locator.offset));
-        chapters.dedup_by_key(|(locator, _)| (locator.section, locator.offset));
+            .collect()
+    }
+
+    /// Where the chapters start, in reading order and without two at the same place.
+    pub fn chapters(&self) -> Vec<Chapter> {
+        let mut chapters = self.contents();
+        chapters.sort_by_key(|chapter| (chapter.start.section, chapter.start.offset));
+        chapters.dedup_by_key(|chapter| (chapter.start.section, chapter.start.offset));
         chapters
+    }
+
+    /// Finds a text in the whole book. Letter case and accents do not matter.
+    ///
+    /// It stops after `limit` results. A result never crosses two paragraphs.
+    pub fn search(&self, query: &str, limit: usize) -> Vec<Found> {
+        let query = Query::new(query);
+        let mut found = Vec::new();
+        for (section, index) in self.sections.iter().zip(0_u32..) {
+            for place in section.paragraphs.iter().flat_map(|p| query.find(p)) {
+                if found.len() == limit {
+                    return found;
+                }
+                if let Some(start) = self.locator(index, place.start) {
+                    found.push(place.at(start));
+                }
+            }
+        }
+        found
     }
 }
 
@@ -345,34 +388,63 @@ fn read_navigation(document: &Document, path: &str) -> Vec<ContentsEntry> {
     let Some(navigation) = navigation else {
         return Vec::new();
     };
-    document
-        .elements(navigation)
-        .filter(|id| document.name(*id) == Some("a"))
-        .filter_map(|id| contents_entry(path, document.attribute(id, "href")?, &document.text(id)))
-        .collect()
+    read_levels(document, navigation, "ol", |id, depth| {
+        if document.name(id) != Some("a") {
+            return None;
+        }
+        let href = document.attribute(id, "href")?;
+        contents_entry(path, href, &document.text(id), depth)
+    })
 }
 
 fn read_ncx(document: &Document, path: &str) -> Vec<ContentsEntry> {
-    document
-        .elements(Document::ROOT)
-        .filter(|id| document.name(*id) == Some("navPoint"))
-        .filter_map(|point| {
-            let child = |name: &str| {
-                document
-                    .children(point)
-                    .iter()
-                    .copied()
-                    .find(|id| document.name(*id) == Some(name))
-            };
-            let href = document.attribute(child("content")?, "src")?;
-            contents_entry(path, href, &document.text(child("navLabel")?))
-        })
-        .collect()
+    read_levels(document, Document::ROOT, "navPoint", |point, depth| {
+        if document.name(point) != Some("navPoint") {
+            return None;
+        }
+        let child = |name: &str| {
+            document
+                .children(point)
+                .iter()
+                .copied()
+                .find(|id| document.name(*id) == Some(name))
+        };
+        let href = document.attribute(child("content")?, "src")?;
+        contents_entry(path, href, &document.text(child("navLabel")?), depth)
+    })
 }
 
-fn contents_entry(base: &str, href: &str, title: &str) -> Option<ContentsEntry> {
+/// Reads entries and counts how many elements with the name of a level are around each one.
+fn read_levels(
+    document: &Document,
+    root: NodeId,
+    level: &str,
+    read: impl Fn(NodeId, u8) -> Option<ContentsEntry>,
+) -> Vec<ContentsEntry> {
+    let mut levels: u8 = 0;
+    let mut entries = Vec::new();
+    for step in document.walk(root) {
+        match step {
+            Step::Enter(id) => {
+                if document.name(id) == Some(level) {
+                    levels = levels.saturating_add(1);
+                }
+                entries.extend(read(id, levels.saturating_sub(1)));
+            }
+            Step::Leave(id) => {
+                if document.name(id) == Some(level) {
+                    levels = levels.saturating_sub(1);
+                }
+            }
+        }
+    }
+    entries
+}
+
+fn contents_entry(base: &str, href: &str, title: &str, depth: u8) -> Option<ContentsEntry> {
     Some(ContentsEntry {
         title: join_words(title),
+        depth,
         path: resolve(base, href).ok()?,
         fragment: fragment(href),
     })

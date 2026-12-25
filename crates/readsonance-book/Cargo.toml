@@ -13,6 +13,7 @@ html5ever.workspace = true
 quick-xml.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+unicode-normalization.workspace = true
 zip.workspace = true
 
 [dev-dependencies]

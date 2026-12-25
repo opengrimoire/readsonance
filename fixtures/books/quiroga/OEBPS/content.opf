@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id" xml:lang="es">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="id">readsonance-fixture-quiroga</dc:identifier>
+    <dc:title>Tres cuentos</dc:title><dc:creator>Horacio Quiroga</dc:creator><dc:language>es</dc:language>
+    <meta property="dcterms:modified">2026-12-25T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="css" href="book.css" media-type="text/css"/>
+    <item id="cover" href="cover.png" media-type="image/png" properties="cover-image"/>
+    <item id="c1" href="text/1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="c2" href="text/2.xhtml" media-type="application/xhtml+xml"/>
+    <item id="c3" href="text/3.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="c1"/><itemref idref="c2"/><itemref idref="c3"/></spine>
+</package>

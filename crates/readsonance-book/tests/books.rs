@@ -8,7 +8,7 @@
 
 use std::io::{Cursor, Write};
 
-use readsonance_book::{Book, BookError, LimitKind, Limits, Locator, ParagraphKind};
+use readsonance_book::{Archive, Book, BookError, LimitKind, Limits, Locator, ParagraphKind};
 use zip::write::{SimpleFileOptions, ZipWriter};
 
 const CONTAINER: &str = r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
@@ -95,12 +95,16 @@ fn reads_metadata_sections_and_chapters() {
     let chapters: Vec<_> = book
         .chapters()
         .into_iter()
-        .map(|(place, title)| (place.section, place.offset, title))
+        .map(|c| (c.start.section, c.start.offset, c.depth, c.title))
         .collect();
     let part_b = book.sections[0].paragraphs[3].start;
     assert_eq!(
         chapters,
-        [(0, 0, "One"), (0, part_b, "Part b"), (2, 0, "Two")]
+        [
+            (0, 0, 0, "One".to_owned()),
+            (0, part_b, 1, "Part b".to_owned()),
+            (2, 0, 0, "Two".to_owned())
+        ]
     );
 }
 
@@ -239,4 +243,42 @@ fn assert_limit(result: Result<Book, BookError>, expected: LimitKind) {
         Err(BookError::Limit { kind, .. }) => assert_eq!(kind, expected),
         other => panic!("expected {expected:?}, got {:?}", other.map(|_| "a book")),
     }
+}
+
+#[test]
+fn a_file_that_is_read_again_counts_once() {
+    let limits = Limits {
+        total_bytes: 200,
+        ..Limits::default()
+    };
+    let text = "a".repeat(150);
+    let mut archive =
+        Archive::open(archive(&[("one.txt", &text), ("two.txt", &text)]), limits).unwrap();
+    for _ in 0..5 {
+        assert_eq!(archive.read_text("one.txt").unwrap(), text);
+    }
+    assert!(matches!(
+        archive.read_text("two.txt"),
+        Err(BookError::Limit {
+            kind: LimitKind::TotalBytes,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn a_path_outside_the_archive_reaches_no_file() {
+    let mut archive = Archive::open(book_with(&[]), Limits::default()).unwrap();
+    for path in [
+        "../../../../etc/passwd",
+        "/etc/passwd",
+        "OEBPS/../../etc/passwd",
+    ] {
+        assert!(
+            matches!(archive.read(path), Err(BookError::Missing(_))),
+            "{path}"
+        );
+    }
+    let outside = r#"<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="../../../../etc/passwd" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+    assert!(read(book_with(&[("META-INF/container.xml", outside)])).is_err());
 }

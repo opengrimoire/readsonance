@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "tools/lab"]
+members = ["apps/client/src-tauri", "crates/*", "tools/lab"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 readsonance-book = { path = "crates/readsonance-book" }
 readsonance-director = { path = "crates/readsonance-director" }
+readsonance-library = { path = "crates/readsonance-library" }
 readsonance-models = { path = "crates/readsonance-models" }
 readsonance-music = { path = "crates/readsonance-music" }
 readsonance-scenes = { path = "crates/readsonance-scenes" }
@@ -23,10 +24,18 @@ rustfft = "6.4.1"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
+sqlx = { version = "0.9.1", default-features = false, features = ["macros", "migrate", "runtime-tokio", "sqlite-bundled"] }
 symphonia = { version = "0.6.1", default-features = false, features = ["aac", "aiff", "alac", "flac", "id3v1", "id3v2", "isomp4", "mkv", "mp3", "ogg", "opt-simd", "pcm", "vorbis", "wav"] }
 symphonia-adapter-libopus = "0.3.0"
+tauri = "2.13.1"
+tauri-build = "2.8.1"
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-opener = "2.7.3"
 thiserror = "2.0.24"
+tokio = { version = "1.55.0", default-features = false, features = ["macros", "rt", "sync", "time"] }
 tokenizers = { version = "1.0.1", default-features = false, features = ["convert", "normalizers", "regex", "unigram"] }
+unicode-normalization = "0.1.26"
+url = "2.5.9"
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [workspace.lints.rust]

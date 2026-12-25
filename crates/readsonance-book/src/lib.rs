@@ -11,12 +11,14 @@ mod error;
 mod limits;
 mod locator;
 mod path;
+mod search;
 mod text;
 
 pub use archive::Archive;
 pub use document::{Attribute, Document, Namespace, Node, NodeData, NodeId};
-pub use epub::{Book, Metadata, Section};
+pub use epub::{Book, Chapter, Metadata, Section};
 pub use error::{BookError, LimitKind};
 pub use limits::Limits;
 pub use locator::{CONTEXT_CHARACTERS, Locator, is_counted};
+pub use search::Found;
 pub use text::{Paragraph, ParagraphKind};

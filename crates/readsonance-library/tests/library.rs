@@ -1,0 +1,227 @@
+//! Uses a library on the disk, with small books that are made here.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test stops at the first surprise"
+)]
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use readsonance_book::{BookError, Limits, Locator};
+use readsonance_library::{Library, LibraryError, TimeSource};
+use zip::write::{SimpleFileOptions, ZipWriter};
+
+const CONTAINER: &str = r#"<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot a real image";
+
+/// A folder that disappears after the test.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let name = format!(
+            "readsonance-library-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let path = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        // Windows can hold a file for a moment. The system cleans its temporary folder anyway.
+        std::fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+/// A time that moves only when the test says so.
+#[derive(Clone, Default)]
+struct ManualTime(Arc<AtomicU64>);
+
+impl TimeSource for ManualTime {
+    fn now(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+fn write_book(path: &Path, title: &str, cover: &[u8]) {
+    let package = format!(
+        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>{title}</dc:title><dc:creator>Ana Example</dc:creator><dc:language>en</dc:language></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/><item id="c" href="cover.png" media-type="image/png" properties="cover-image"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>"#
+    );
+    let mut zip = ZipWriter::new(std::fs::File::create(path).unwrap());
+    for (name, content) in [
+        ("META-INF/container.xml", CONTAINER.as_bytes()),
+        ("book.opf", package.as_bytes()),
+        (
+            "a.xhtml",
+            b"<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>12345 67890</p></body></html>",
+        ),
+        (
+            "b.xhtml",
+            b"<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>abcdefghijabcdefghij</p></body></html>",
+        ),
+        ("cover.png", cover),
+    ] {
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(content).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+async fn open(folder: &Folder, time: ManualTime) -> Library {
+    Library::open(&folder.0.join("library"), Limits::default(), time)
+        .await
+        .unwrap()
+}
+
+fn place(section: u32, offset: u32) -> Locator {
+    Locator {
+        section,
+        offset,
+        context: 7,
+    }
+}
+
+fn files_in(folder: &Path) -> usize {
+    std::fs::read_dir(folder).unwrap().count()
+}
+
+#[tokio::test]
+async fn keeps_books_and_positions_after_a_restart() {
+    let folder = Folder::new();
+    let time = ManualTime::default();
+    let (first, second) = (folder.0.join("1.epub"), folder.0.join("2.epub"));
+    write_book(&first, "First", PNG);
+    write_book(&second, "Second", b"<svg onload='x()'/>");
+
+    let library = open(&folder, time.clone()).await;
+    let device = library.device().clone();
+    let one = library.add(&first).await.unwrap();
+    let two = library.add(&second).await.unwrap();
+    assert!(one.new && two.new);
+    time.0.store(1_000, Ordering::Relaxed);
+    library
+        .save_position(&one.book, &place(1, 5))
+        .await
+        .unwrap();
+    library.close().await;
+
+    let library = open(&folder, time).await;
+    assert_eq!(library.device(), &device);
+    let books = library.books().await.unwrap();
+    let titles: Vec<_> = books.iter().map(|book| book.title.as_deref()).collect();
+    assert_eq!(
+        titles,
+        [Some("First"), Some("Second")],
+        "the last read is first"
+    );
+    assert_eq!(books[0].authors, ["Ana Example"]);
+    assert_eq!(books[0].progress, Some(0.5));
+    assert_eq!(books[1].progress, None);
+
+    let (media_type, image) = library.cover(&one.book).await.unwrap().unwrap();
+    assert_eq!((media_type.as_str(), image.as_slice()), ("image/png", PNG));
+    assert!(
+        !books[1].cover,
+        "a cover that is not a plain image is left out"
+    );
+
+    let positions = library.positions(&one.book).await.unwrap();
+    assert_eq!(positions.len(), 1);
+    assert_eq!(positions[0].locator, place(1, 5));
+    assert_eq!(positions[0].device, device);
+}
+
+#[tokio::test]
+async fn gives_the_sections_and_files_of_a_book() {
+    let folder = Folder::new();
+    let file = folder.0.join("book.epub");
+    write_book(&file, "Book", PNG);
+    let library = open(&folder, ManualTime::default()).await;
+    let added = library.add(&file).await.unwrap();
+
+    let sections = library.contents(&added.book).await.unwrap().sections;
+    let sections: Vec<_> = sections
+        .iter()
+        .map(|s| (s.path.as_str(), s.length))
+        .collect();
+    assert_eq!(sections, [("a.xhtml", 10), ("b.xhtml", 20)]);
+    let mut archive = library.archive(&added.book).unwrap();
+    assert!(archive.read_text("a.xhtml").unwrap().contains("12345"));
+}
+
+#[tokio::test]
+async fn removes_a_book_and_can_add_it_again() {
+    let folder = Folder::new();
+    let file = folder.0.join("book.epub");
+    write_book(&file, "Book", PNG);
+    let library = open(&folder, ManualTime::default()).await;
+    let book = library.add(&file).await.unwrap().book;
+    library.save_position(&book, &place(0, 3)).await.unwrap();
+    assert!(
+        !library.add(&file).await.unwrap().new,
+        "the same file is the same book"
+    );
+
+    library.remove(&book).await.unwrap();
+    assert!(library.books().await.unwrap().is_empty());
+    assert!(library.positions(&book).await.unwrap().is_empty());
+    assert!(matches!(
+        library.archive(&book),
+        Err(LibraryError::UnknownBook)
+    ));
+    assert_eq!(files_in(&folder.0.join("library/books")), 0);
+    assert_eq!(files_in(&folder.0.join("library/covers")), 0);
+    assert!(file.exists(), "the file of the person stays");
+
+    assert!(library.add(&file).await.unwrap().new);
+    let books = library.books().await.unwrap();
+    assert_eq!(books.len(), 1);
+    assert_eq!(books[0].progress, None);
+}
+
+#[tokio::test]
+async fn a_bad_file_leaves_nothing_behind() {
+    let folder = Folder::new();
+    let library = open(&folder, ManualTime::default()).await;
+    let file = folder.0.join("book.epub");
+    std::fs::write(&file, "this is not a book").unwrap();
+    let error = library.add(&file).await.unwrap_err();
+    assert!(matches!(error, LibraryError::Book(BookError::Archive(_))));
+    assert!(library.books().await.unwrap().is_empty());
+    assert_eq!(files_in(&folder.0.join("library/books")), 0);
+
+    let missing = library.add(&folder.0.join("missing.epub")).await;
+    assert!(matches!(missing, Err(LibraryError::Io { .. })));
+}
+
+#[tokio::test]
+async fn a_huge_file_stops_before_it_fills_the_disk() {
+    let folder = Folder::new();
+    let library = open(&folder, ManualTime::default()).await;
+    let file = folder.0.join("book.epub");
+    // The file has a size but no content, so the test does not use the disk.
+    let huge = std::fs::File::create(&file).unwrap();
+    huge.set_len(64 * 1024 * 1024 * 1024).unwrap();
+    let error = library.add(&file).await.unwrap_err();
+    assert!(matches!(error, LibraryError::TooLarge { .. }));
+    assert_eq!(files_in(&folder.0.join("library/books")), 0);
+}
+
+#[tokio::test]
+async fn keeps_the_choices_of_the_device() {
+    let folder = Folder::new();
+    let library = open(&folder, ManualTime::default()).await;
+    assert_eq!(library.preference::<u32>("size").await.unwrap(), None);
+    library.set_preference("size", &20_u32).await.unwrap();
+    assert_eq!(library.preference::<u32>("size").await.unwrap(), Some(20));
+    assert_eq!(library.preference::<Vec<u32>>("size").await.unwrap(), None);
+}

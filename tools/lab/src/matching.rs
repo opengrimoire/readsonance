@@ -289,7 +289,7 @@ pub fn read_scenes(
         let chapters: Vec<(u32, u32)> = book
             .chapters()
             .iter()
-            .map(|(start, _)| (start.section, start.offset))
+            .map(|chapter| (chapter.start.section, chapter.start.offset))
             .collect();
         let chapter_of = |place: (u32, u32)| chapters.partition_point(|start| *start <= place);
         for span in spans.iter().filter(|span| span.book == entry.id) {

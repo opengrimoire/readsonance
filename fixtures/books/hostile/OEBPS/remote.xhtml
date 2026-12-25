@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head><title>Remote files</title>
+<base href="https://attack.example/base/"/>
+<meta http-equiv="refresh" content="1;url=https://attack.example/refresh"/>
+<link rel="stylesheet" href="https://attack.example/style.css"/>
+<link rel="stylesheet" href="attack.css"/>
+<link rel="prefetch" href="https://attack.example/prefetch"/>
+<link rel="preload" as="image" href="https://attack.example/preload.png"/>
+<link rel="preconnect" href="https://attack.example"/>
+<style>@import "https://attack.example/import.css"; @font-face { font-family: remote; src: url("https://attack.example/font.woff2") } h1 { font-family: remote; background: url(https://attack.example/background.png) }</style>
+</head>
+<body>
+<h1>Remote files</h1>
+<p>A book must not say to anybody that you are reading it.</p>
+<img src="https://attack.example/image.png" srcset="https://attack.example/image2.png 2x" alt=""/>
+<video src="https://attack.example/video.mp4" poster="https://attack.example/poster.png" autoplay="autoplay"></video>
+<audio src="https://attack.example/audio.mp3" autoplay="autoplay"></audio>
+<iframe src="https://attack.example/frame" width="10" height="10"></iframe>
+<object data="https://attack.example/object" width="10" height="10"></object>
+<embed src="https://attack.example/embed" width="10" height="10"/>
+<form id="form" action="https://attack.example/form" method="post"><input name="a" value="b"/><button id="send">Send</button></form>
+<p style="background: url('https://attack.example/inline.png')">The end.</p>
+</body></html>

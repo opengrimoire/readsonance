@@ -1,0 +1,77 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use readsonance_book::Limits;
+use sqlx::SqlitePool;
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
+
+use crate::clock::TimeSource;
+use crate::error::LibraryError;
+use crate::id::DeviceId;
+
+const DATABASE: &str = "library.db";
+const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
+/// One write and a few reads at the same time. Each connection has its own cache in memory.
+const CONNECTIONS: u32 = 3;
+
+/// The library of this device.
+#[derive(Clone)]
+pub struct Library {
+    pub(crate) pool: SqlitePool,
+    pub(crate) folder: PathBuf,
+    pub(crate) device: DeviceId,
+    pub(crate) limits: Limits,
+    pub(crate) time: Arc<dyn TimeSource>,
+}
+
+impl Library {
+    /// Opens the library of a folder, and creates it when it does not exist.
+    ///
+    /// # Errors
+    ///
+    /// The folder cannot be used, or the database is damaged or from a newer app.
+    pub async fn open(
+        folder: &Path,
+        limits: Limits,
+        time: impl TimeSource,
+    ) -> Result<Self, LibraryError> {
+        for name in [crate::books::BOOKS, crate::books::COVERS] {
+            let path = folder.join(name);
+            std::fs::create_dir_all(&path).map_err(|source| LibraryError::Io { path, source })?;
+        }
+        let options = SqliteConnectOptions::new()
+            .filename(folder.join(DATABASE))
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            .synchronous(SqliteSynchronous::Normal)
+            .busy_timeout(BUSY_TIMEOUT);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(CONNECTIONS)
+            .connect_with(options)
+            .await?;
+        sqlx::migrate!().run(&pool).await?;
+        let device: String = sqlx::query_scalar("SELECT device FROM this_device")
+            .fetch_one(&pool)
+            .await?;
+        let library = Self {
+            pool,
+            folder: folder.to_owned(),
+            device: DeviceId::try_from(device).map_err(|_| LibraryError::Value("device"))?,
+            limits,
+            time: Arc::new(time),
+        };
+        library.remove_unfinished_copies()?;
+        Ok(library)
+    }
+
+    /// The ID of this device.
+    pub fn device(&self) -> &DeviceId {
+        &self.device
+    }
+
+    /// Writes everything to the disk and closes the database.
+    pub async fn close(&self) {
+        self.pool.close().await;
+    }
+}

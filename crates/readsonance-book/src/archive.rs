@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::io::{Read, Seek};
 
 use zip::ZipArchive;
@@ -10,6 +11,7 @@ pub struct Archive<R> {
     zip: ZipArchive<R>,
     limits: Limits,
     bytes_read: u64,
+    files_read: HashSet<usize>,
 }
 
 impl<R: Read + Seek> Archive<R> {
@@ -27,6 +29,7 @@ impl<R: Read + Seek> Archive<R> {
             zip,
             limits,
             bytes_read: 0,
+            files_read: HashSet::new(),
         })
     }
 
@@ -83,7 +86,11 @@ impl<R: Read + Seek> Archive<R> {
             .compressed_size()
             .saturating_mul(self.limits.compression_ratio)
             .max(self.limits.ratio_free_bytes);
-        let left = self.limits.total_bytes.saturating_sub(self.bytes_read);
+        let left = if self.files_read.contains(&index) {
+            self.limits.total_bytes
+        } else {
+            self.limits.total_bytes.saturating_sub(self.bytes_read)
+        };
         let (allowed, kind) = [
             (max_bytes, LimitKind::EntryBytes),
             (ratio_bytes, LimitKind::CompressionRatio),
@@ -98,7 +105,10 @@ impl<R: Read + Seek> Archive<R> {
             .take(allowed.saturating_add(1))
             .read_to_end(&mut bytes)?;
         let size = bytes.len() as u64;
-        self.bytes_read = self.bytes_read.saturating_add(size);
+        // A reader asks for the same section many times, so a file counts only once.
+        if self.files_read.insert(index) {
+            self.bytes_read = self.bytes_read.saturating_add(size);
+        }
         if size > allowed {
             return Err(limit(kind, name));
         }

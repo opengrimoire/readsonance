@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>This title does not count</title><style>p { margin: 1em 0 }</style></head>
+<body>
+<h1>  Spaces   and
+  joiners </h1>
+<p>A hard space, a thin space, a zero​width space, a wide　space and a narrow one.</p>
+<p>A soft­hyphen, a word⁠joiner, a zero width‍joiner and a byte﻿mark.</p>
+<p>Entities: &amp;, &lt;, &#233;, &#x1F3B5; and <![CDATA[a <b> that is text]]>.</p>
+<p>Outside the first plane: 🐉🏰 and a family 👨‍👩‍👧. Combined: é and é.</p>
+<p id="ruby"><ruby>漢<rp>(</rp><rt>kan</rt><rp>)</rp>字<rp>(</rp><rt>ji</rt><rp>)</rp></ruby> and more text after the ruby.</p>
+<p>Before<!-- a comment does not count --> and after<script>var counted = "no";</script> a script<style>.no { color: red }</style> and a style.</p>
+<p style="display: none">Hidden text counts, because the style of a book can change.</p>
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20"><title>Not counted</title><text x="0" y="15">Counted</text></svg>
+<p> The end of the section is here.</p>
+</body></html>

@@ -7,7 +7,7 @@ pub struct Limits {
     pub entry_bytes: u64,
     /// Size of one text file after decompression, in bytes.
     pub text_bytes: u64,
-    /// Everything that is read from one archive, in bytes.
+    /// Everything that is read from one archive, in bytes. A file that is read again counts once.
     pub total_bytes: u64,
     /// How many times larger than its compressed form a file can be.
     pub compression_ratio: u64,

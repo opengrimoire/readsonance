@@ -1,0 +1,459 @@
+use std::fs::File;
+use std::io::{BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+
+use readsonance_book::{Archive, Book, Chapter, Locator, Metadata};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use sqlx::Row;
+
+use crate::changes::{Kind, json_column};
+use crate::error::LibraryError;
+use crate::id::BookId;
+use crate::positions::LOCATOR;
+use crate::store::Library;
+
+pub(crate) const BOOKS: &str = "books";
+pub(crate) const COVERS: &str = "covers";
+/// The end of the name of a copy that is not complete.
+const UNFINISHED: &str = ".part";
+const COPY_BUFFER: usize = 1 << 18;
+
+const TITLE: &str = "title";
+const AUTHORS: &str = "authors";
+const LANGUAGE: &str = "language";
+const ADDED: &str = "added";
+const REMOVED: &str = "removed";
+
+/// The result of adding a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Added {
+    /// The book.
+    pub book: BookId,
+    /// Whether the library did not have it on this device.
+    pub new: bool,
+}
+
+/// A book in the list of the library.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BookEntry {
+    /// The ID.
+    pub id: BookId,
+    /// The title, when the book has one.
+    pub title: Option<String>,
+    /// The authors.
+    pub authors: Vec<String>,
+    /// The language tag of the book.
+    pub language: Option<String>,
+    /// How much of the text comes before the last place, from 0 to 1. Nothing if it was not opened.
+    pub progress: Option<f32>,
+    /// Whether the book has a cover.
+    pub cover: bool,
+}
+
+/// One section of a book.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SectionEntry {
+    /// The path in the archive.
+    pub path: String,
+    /// The number of counted characters.
+    pub length: u32,
+}
+
+/// What a reader needs to open a book.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Contents {
+    /// The sections in the reading order. The index of a [`Locator`] points here.
+    pub sections: Vec<SectionEntry>,
+    /// The table of contents.
+    pub chapters: Vec<Chapter>,
+}
+
+struct Prepared {
+    id: BookId,
+    copy: PathBuf,
+    bytes: u64,
+    metadata: Metadata,
+    sections: Vec<SectionEntry>,
+    chapters: Vec<Chapter>,
+    cover: Option<(String, Vec<u8>)>,
+}
+
+impl Library {
+    /// Copies a file into the library.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read or is not a book that the app can open. Then nothing is stored.
+    pub async fn add(&self, source: &Path) -> Result<Added, LibraryError> {
+        let library = self.clone();
+        let source = source.to_owned();
+        let prepared = tokio::task::spawn_blocking(move || library.prepare(&source)).await??;
+        let new = !self.has_file(&prepared.id).await?;
+        let record = prepared.id.as_str();
+
+        let mut writer = self.writer().await?;
+        writer
+            .set(Kind::Book, record, TITLE, &prepared.metadata.title)
+            .await?;
+        writer
+            .set(Kind::Book, record, AUTHORS, &prepared.metadata.authors)
+            .await?;
+        writer
+            .set(Kind::Book, record, LANGUAGE, &prepared.metadata.language)
+            .await?;
+        writer.set(Kind::Book, record, REMOVED, &false).await?;
+        if new {
+            writer
+                .set(Kind::Book, record, ADDED, &self.time.now())
+                .await?;
+        }
+        sqlx::query(
+            "INSERT OR REPLACE INTO book_files (book, bytes, sections, chapters, cover)
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(record)
+        .bind(prepared.bytes.cast_signed())
+        .bind(serde_json::to_string(&prepared.sections)?)
+        .bind(serde_json::to_string(&prepared.chapters)?)
+        .bind(prepared.cover.as_ref().map(|(media_type, _)| media_type))
+        .execute(writer.connection())
+        .await?;
+
+        if let Some((_, image)) = &prepared.cover {
+            let path = self.cover_path(&prepared.id);
+            std::fs::write(&path, image).map_err(|source| LibraryError::Io { path, source })?;
+        }
+        let path = self.book_path(&prepared.id);
+        std::fs::rename(&prepared.copy, &path)
+            .map_err(|source| LibraryError::Io { path, source })?;
+        writer.commit().await?;
+        Ok(Added {
+            book: prepared.id,
+            new,
+        })
+    }
+
+    /// The books whose file is on this device, the last read or added first.
+    ///
+    /// # Errors
+    ///
+    /// The database fails or holds a wrong value.
+    pub async fn books(&self) -> Result<Vec<BookEntry>, LibraryError> {
+        let rows = sqlx::query(
+            "SELECT file.book, file.sections, file.cover,
+                    title.value AS title, authors.value AS authors, language.value AS language,
+                    place.value AS place, max(added.clock, coalesce(place.clock, 0)) AS used
+             FROM book_files AS file
+             JOIN fields AS added
+               ON added.kind = 'book' AND added.record = file.book AND added.field = 'added'
+             LEFT JOIN fields AS title
+               ON title.kind = 'book' AND title.record = file.book AND title.field = 'title'
+             LEFT JOIN fields AS authors
+               ON authors.kind = 'book' AND authors.record = file.book AND authors.field = 'authors'
+             LEFT JOIN fields AS language
+               ON language.kind = 'book' AND language.record = file.book
+              AND language.field = 'language'
+             LEFT JOIN fields AS removed
+               ON removed.kind = 'book' AND removed.record = file.book AND removed.field = 'removed'
+             LEFT JOIN fields AS place
+               ON place.kind = 'position' AND place.record = file.book || '/' || ?
+              AND place.field = ?
+             WHERE coalesce(removed.value, 'false') = 'false'
+             ORDER BY used DESC, file.book",
+        )
+        .bind(self.device.as_str())
+        .bind(LOCATOR)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|row| {
+                let sections: Vec<SectionEntry> =
+                    json_column(row, "sections")?.ok_or(LibraryError::Value("sections"))?;
+                let place: Option<Locator> = json_column(row, "place")?;
+                Ok(BookEntry {
+                    id: BookId::try_from(row.try_get::<String, _>("book")?)
+                        .map_err(|_| LibraryError::Value("book"))?,
+                    title: json_column::<Option<String>>(row, "title")?.flatten(),
+                    authors: json_column(row, "authors")?.unwrap_or_default(),
+                    language: json_column::<Option<String>>(row, "language")?.flatten(),
+                    progress: place.map(|place| progress(&sections, &place)),
+                    cover: row.try_get::<Option<String>, _>("cover")?.is_some(),
+                })
+            })
+            .collect()
+    }
+
+    /// The sections and the table of contents of a book.
+    ///
+    /// # Errors
+    ///
+    /// The book is not on this device, or the database fails.
+    pub async fn contents(&self, book: &BookId) -> Result<Contents, LibraryError> {
+        let row = sqlx::query("SELECT sections, chapters FROM book_files WHERE book = ?")
+            .bind(book.as_str())
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or(LibraryError::UnknownBook)?;
+        Ok(Contents {
+            sections: json_column(&row, "sections")?.ok_or(LibraryError::Value("sections"))?,
+            chapters: json_column(&row, "chapters")?.ok_or(LibraryError::Value("chapters"))?,
+        })
+    }
+
+    /// Opens the archive of a book, to read its files one by one.
+    ///
+    /// # Errors
+    ///
+    /// The book is not on this device, or its copy is damaged.
+    pub fn archive(&self, book: &BookId) -> Result<Archive<BufReader<File>>, LibraryError> {
+        let path = self.book_path(book);
+        Ok(Archive::open(self.open_copy(&path)?, self.limits.clone())?)
+    }
+
+    /// Reads the text of a book.
+    ///
+    /// # Errors
+    ///
+    /// The book is not on this device, or its copy is damaged.
+    pub fn text(&self, book: &BookId) -> Result<Book, LibraryError> {
+        let path = self.book_path(book);
+        Ok(Book::read(self.open_copy(&path)?, self.limits.clone())?)
+    }
+
+    /// The image of the cover and its media type.
+    ///
+    /// # Errors
+    ///
+    /// The database fails, or the image cannot be read.
+    pub async fn cover(&self, book: &BookId) -> Result<Option<(String, Vec<u8>)>, LibraryError> {
+        let media_type: Option<Option<String>> =
+            sqlx::query_scalar("SELECT cover FROM book_files WHERE book = ?")
+                .bind(book.as_str())
+                .fetch_optional(&self.pool)
+                .await?;
+        let Some(media_type) = media_type.flatten() else {
+            return Ok(None);
+        };
+        let path = self.cover_path(book);
+        let image = std::fs::read(&path).map_err(|source| LibraryError::Io { path, source })?;
+        Ok(Some((media_type, image)))
+    }
+
+    /// Removes a book from the library of the person, with its place in it and the copy on this
+    /// device. The file that the person added stays where it is.
+    ///
+    /// # Errors
+    ///
+    /// The database fails, or a file cannot be deleted.
+    pub async fn remove(&self, book: &BookId) -> Result<(), LibraryError> {
+        let mut writer = self.writer().await?;
+        writer
+            .set(Kind::Book, book.as_str(), REMOVED, &true)
+            .await?;
+        sqlx::query("DELETE FROM book_files WHERE book = ?")
+            .bind(book.as_str())
+            .execute(writer.connection())
+            .await?;
+        sqlx::query("DELETE FROM fields WHERE kind = ? AND substr(record, 1, 64) = ?")
+            .bind(Kind::Position.as_str())
+            .bind(book.as_str())
+            .execute(writer.connection())
+            .await?;
+        writer.commit().await?;
+        for path in [self.book_path(book), self.cover_path(book)] {
+            match std::fs::remove_file(&path) {
+                Err(source) if source.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(LibraryError::Io { path, source });
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Deletes the copies that a crash left without an end.
+    pub(crate) fn remove_unfinished_copies(&self) -> Result<(), LibraryError> {
+        let folder = self.folder.join(BOOKS);
+        let error = |source| LibraryError::Io {
+            path: folder.clone(),
+            source,
+        };
+        for entry in std::fs::read_dir(&folder).map_err(error)? {
+            let path = entry.map_err(error)?.path();
+            if path.to_string_lossy().ends_with(UNFINISHED) {
+                std::fs::remove_file(&path).map_err(|source| LibraryError::Io { path, source })?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn has_file(&self, book: &BookId) -> Result<bool, LibraryError> {
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM book_files WHERE book = ?")
+            .bind(book.as_str())
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(count > 0)
+    }
+
+    fn open_copy(&self, path: &Path) -> Result<BufReader<File>, LibraryError> {
+        let file = File::open(path).map_err(|source| match source.kind() {
+            std::io::ErrorKind::NotFound => LibraryError::UnknownBook,
+            _ => LibraryError::Io {
+                path: path.to_owned(),
+                source,
+            },
+        })?;
+        Ok(BufReader::new(file))
+    }
+
+    fn book_path(&self, book: &BookId) -> PathBuf {
+        self.folder.join(BOOKS).join(format!("{book}.epub"))
+    }
+
+    fn cover_path(&self, book: &BookId) -> PathBuf {
+        self.folder.join(COVERS).join(book.as_str())
+    }
+
+    /// Copies a file next to its final place and reads it. The copy is what counts, because the
+    /// original can change while the app reads it.
+    fn prepare(&self, source: &Path) -> Result<Prepared, LibraryError> {
+        let copy = self.folder.join(BOOKS).join(format!(
+            "{}-{:?}{UNFINISHED}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let result = self.prepare_copy(source, &copy);
+        if result.is_err()
+            && let Err(source) = std::fs::remove_file(&copy)
+            && source.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(LibraryError::Io { path: copy, source });
+        }
+        result
+    }
+
+    fn prepare_copy(&self, source: &Path, copy: &Path) -> Result<Prepared, LibraryError> {
+        let (id, bytes) = copy_and_hash(source, copy, self.limits.total_bytes)?;
+        let open = || {
+            File::open(copy).map_err(|source| LibraryError::Io {
+                path: copy.to_owned(),
+                source,
+            })
+        };
+        let book = Book::read(BufReader::new(open()?), self.limits.clone())?;
+        let mut sections = Vec::with_capacity(book.sections.len());
+        for section in &book.sections {
+            sections.push(SectionEntry {
+                path: section.path.clone(),
+                length: section.length(),
+            });
+        }
+        let cover = match &book.metadata.cover {
+            Some(path) => {
+                let mut archive = Archive::open(BufReader::new(open()?), self.limits.clone())?;
+                // A book without its cover is still a good book.
+                archive
+                    .read(path)
+                    .ok()
+                    .and_then(|image| Some((image_type(&image)?.to_owned(), image)))
+            }
+            None => None,
+        };
+        Ok(Prepared {
+            id,
+            copy: copy.to_owned(),
+            bytes,
+            chapters: book.contents(),
+            metadata: book.metadata,
+            sections,
+            cover,
+        })
+    }
+}
+
+/// How much of the text comes before a place, from 0 to 1.
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    reason = "a progress bar needs few digits"
+)]
+fn progress(sections: &[SectionEntry], place: &Locator) -> f32 {
+    let total: u64 = sections
+        .iter()
+        .map(|section| u64::from(section.length))
+        .sum();
+    let before: u64 = sections
+        .iter()
+        .take(place.section as usize)
+        .map(|section| u64::from(section.length))
+        .sum();
+    if total == 0 {
+        return 0.0;
+    }
+    ((before + u64::from(place.offset)) as f64 / total as f64).min(1.0) as f32
+}
+
+fn copy_and_hash(source: &Path, copy: &Path, limit: u64) -> Result<(BookId, u64), LibraryError> {
+    let reading = |error| LibraryError::Io {
+        path: source.to_owned(),
+        source: error,
+    };
+    let writing = |error| LibraryError::Io {
+        path: copy.to_owned(),
+        source: error,
+    };
+    let mut input = File::open(source).map_err(reading)?;
+    if input.metadata().map_err(reading)?.len() > limit {
+        return Err(LibraryError::TooLarge { limit });
+    }
+    let mut output = File::create(copy).map_err(writing)?;
+    let mut hash = Sha256::new();
+    let mut buffer = vec![0; COPY_BUFFER];
+    let mut bytes = 0_u64;
+    loop {
+        let count = input.read(&mut buffer).map_err(reading)?;
+        if count == 0 {
+            break;
+        }
+        bytes += count as u64;
+        if bytes > limit {
+            return Err(LibraryError::TooLarge { limit });
+        }
+        hash.update(&buffer[..count]);
+        output.write_all(&buffer[..count]).map_err(writing)?;
+    }
+    output.sync_all().map_err(writing)?;
+    let digest: String = hash
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let id = BookId::try_from(digest).map_err(|_| LibraryError::Value("hash"))?;
+    Ok((id, bytes))
+}
+
+/// The media type of an image, from its first bytes. Only types that cannot hold a script pass.
+fn image_type(image: &[u8]) -> Option<&'static str> {
+    match image {
+        [0xFF, 0xD8, 0xFF, ..] => Some("image/jpeg"),
+        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            ..,
+        ] => Some("image/webp"),
+        _ => None,
+    }
+}
