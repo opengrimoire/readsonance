@@ -17,6 +17,7 @@ readsonance-director = { path = "crates/readsonance-director" }
 readsonance-library = { path = "crates/readsonance-library" }
 readsonance-models = { path = "crates/readsonance-models" }
 readsonance-music = { path = "crates/readsonance-music" }
+readsonance-playback = { path = "crates/readsonance-playback" }
 readsonance-scenes = { path = "crates/readsonance-scenes" }
 html5ever = "0.40.1"
 libc = "0.2.192"

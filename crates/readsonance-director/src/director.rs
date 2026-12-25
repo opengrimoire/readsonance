@@ -86,7 +86,8 @@ pub enum Signal {
 pub enum Change {
     /// The track before ended, or there was none.
     Continuation,
-    /// The scene changed, so the track before fades out first.
+    /// The scene changed, so the track before leaves slowly. A player that can, starts the new one
+    /// over its end.
     Scene,
     /// The person asked for it, so it happens at once.
     Person,

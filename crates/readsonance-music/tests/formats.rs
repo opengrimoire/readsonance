@@ -247,3 +247,26 @@ fn a_file_with_a_huge_picture_is_refused() {
     std::fs::remove_file(&path).unwrap();
     assert!(matches!(refused.err(), Some(SoundError::Limit(_))));
 }
+
+#[test]
+fn a_move_reaches_the_right_time() {
+    // What is left until the real end says where the sound continued.
+    for name in ["variable.mp3", "flac.flac", "vorbis.ogg", "opus.opus"] {
+        let path = sounds().join(name);
+        let mut whole = SoundFile::open(&path).unwrap();
+        let mut all = Vec::new();
+        while let Some(block) = whole.next_block().unwrap() {
+            all.extend(block.samples.iter().step_by(block.channels).copied());
+        }
+        let mut file = SoundFile::open(&path).unwrap();
+        let from = 1.0;
+        file.seek(from).unwrap();
+        let mut rest = 0;
+        while let Some(block) = file.next_block().unwrap() {
+            rest += block.samples.len() / block.channels;
+        }
+        let rate = f64::from(file.rate());
+        let start = (all.len() - rest) as f64 / rate;
+        assert!((start - from).abs() < 0.1, "{name}: {start} s");
+    }
+}

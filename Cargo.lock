@@ -3504,6 +3504,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "readsonance-playback"
+version = "0.1.0"
+dependencies = [
+ "readsonance-director",
+ "readsonance-music",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "readsonance-scenes"
 version = "0.1.0"
 dependencies = [

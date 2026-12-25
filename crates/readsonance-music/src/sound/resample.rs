@@ -62,6 +62,79 @@ fn gcd(left: u32, right: u32) -> u32 {
     }
 }
 
+/// Samples on each side for sound that a person hears. It keeps more of the highest tones.
+const FINE_REACH: usize = 32;
+
+/// Changes the sample rate of stereo sound that comes in blocks.
+pub struct Resampler {
+    step: usize,
+    phases: usize,
+    reach: usize,
+    filters: Vec<Vec<f32>>,
+    /// Sound that later samples still need. It starts with silence, because the first sample needs
+    /// the ones before it.
+    pending: Vec<[f32; 2]>,
+    /// Place of the next new sample after the start of `pending`, in parts of one old sample.
+    position: usize,
+}
+
+impl Resampler {
+    /// Changes the rate `from` into the rate `to`.
+    pub fn new(from: u32, to: u32) -> Self {
+        let divisor = gcd(from, to).max(1);
+        let (step, phases) = ((from / divisor) as usize, (to / divisor) as usize);
+        let cutoff = (f64::from(to) / f64::from(from)).min(1.0);
+        let (reach, filters) = if from == to {
+            (0, Vec::new())
+        } else {
+            let reach = (FINE_REACH as f64 / cutoff).ceil() as usize;
+            let filters = (0..phases)
+                .map(|phase| filter(phase as f64 / phases as f64, cutoff, reach))
+                .collect();
+            (reach, filters)
+        };
+        Self {
+            step,
+            phases,
+            reach,
+            filters,
+            pending: vec![[0.0; 2]; reach.saturating_sub(1)],
+            position: 0,
+        }
+    }
+
+    /// Adds sound, and puts the new samples that are ready at the end of `output`.
+    pub fn add(&mut self, block: &[[f32; 2]], output: &mut Vec<[f32; 2]>) {
+        if self.filters.is_empty() {
+            output.extend_from_slice(block);
+            return;
+        }
+        self.pending.extend_from_slice(block);
+        loop {
+            let start = self.position / self.phases;
+            let Some(around) = self.pending.get(start..start + 2 * self.reach) else {
+                break;
+            };
+            let weights = &self.filters[self.position % self.phases];
+            let mut frame = [0.0; 2];
+            for (sample, weight) in around.iter().zip(weights) {
+                frame[0] += sample[0] * weight;
+                frame[1] += sample[1] * weight;
+            }
+            output.push(frame);
+            self.position += self.step;
+        }
+        let used = (self.position / self.phases).min(self.pending.len());
+        self.pending.drain(..used);
+        self.position -= used * self.phases;
+    }
+
+    /// Gives the last samples.
+    pub fn finish(&mut self, output: &mut Vec<[f32; 2]>) {
+        self.add(&vec![[0.0; 2]; self.reach], output);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -87,6 +160,36 @@ mod tests {
         }
     }
 
+    #[test]
+    fn blocks_make_the_same_sound_as_the_whole() {
+        for (from, to) in [
+            (44_100, 48_000),
+            (48_000, 44_100),
+            (22_050, 48_000),
+            (48_000, 48_000),
+        ] {
+            let left = tone(1000.0, from, from as usize);
+            let right = tone(9_000.0, from, from as usize);
+            let sound: Vec<[f32; 2]> = left.into_iter().zip(right).map(<[f32; 2]>::from).collect();
+            let mut resampler = Resampler::new(from, to);
+            let mut output = Vec::new();
+            for block in sound.chunks(700) {
+                resampler.add(block, &mut output);
+            }
+            resampler.finish(&mut output);
+            assert_eq!(output.len(), to as usize, "{from} to {to}");
+            let expected = [
+                tone(1000.0, to, to as usize),
+                tone(9_000.0, to, to as usize),
+            ];
+            for index in 100..to as usize - 100 {
+                for side in 0..2 {
+                    let error = output[index][side] - expected[side][index];
+                    assert!(error.abs() < 0.001, "{from} to {to}, {index}: {error}");
+                }
+            }
+        }
+    }
     #[test]
     fn tones_above_the_new_limit_disappear() {
         let output = resample(&tone(40_000.0, 96_000, 96_000), 96_000, 48_000);
