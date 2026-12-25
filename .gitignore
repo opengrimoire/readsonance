@@ -40,7 +40,6 @@ __pycache__/
 *.m4a
 *.ogg
 *.opus
-!**/fixtures/**/*.epub
 
 # Models
 *.onnx
@@ -55,3 +54,6 @@ __pycache__/
 Thumbs.db
 *.swp
 *.log
+
+# Small fixtures with a clear license are tracked, whatever their type
+!**/fixtures/**
