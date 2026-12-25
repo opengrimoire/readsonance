@@ -1,0 +1,55 @@
+import type { Catalog } from "./catalog.ts";
+
+/** Texts of the interface in Spanish. */
+export const es: Catalog = {
+  "action.back": "Volver",
+  "action.cancel": "Cancelar",
+  "action.close": "Cerrar",
+  "action.less": "Menos",
+  "action.more": "Más",
+  "action.remove": "Eliminar",
+
+  "library.title": "Biblioteca",
+  "library.add": "Añadir libros",
+  "library.empty": "Suelta un EPUB aquí o añade uno desde tus archivos.",
+  "library.drop": "Suelta para añadir",
+  "library.unknownTitle": "Sin título",
+  "library.progress": "{percent} % leído",
+  "library.removeTitle": "¿Eliminar «{title}»?",
+  "library.removeText":
+    "Se borran la copia del libro en la app, su análisis y tu posición. Tu archivo original se queda donde está.",
+  "library.alreadyThere": "{name} ya está en la biblioteca.",
+
+  "reader.contents": "Índice",
+  "reader.search": "Buscar",
+  "reader.searchField": "Buscar en el libro",
+  "reader.noResults": "Sin resultados",
+  "reader.manyResults": "Primeros {count} resultados",
+  "reader.appearance": "Apariencia",
+  "reader.return": "Volver a donde estabas",
+  "reader.percent": "{percent} %",
+
+  "style.theme": "Tema",
+  "style.theme.light": "Claro",
+  "style.theme.sepia": "Sepia",
+  "style.theme.dark": "Oscuro",
+  "style.font": "Letra",
+  "style.font.book": "Del libro",
+  "style.font.serif": "Serif",
+  "style.font.sans": "Sans",
+  "style.flow": "Movimiento",
+  "style.flow.pages": "Páginas",
+  "style.flow.scroll": "Continuo",
+  "style.size": "Tamaño del texto",
+  "style.lineHeight": "Interlineado",
+  "style.lineLength": "Largo de línea",
+  "style.justify": "Justificar el texto",
+
+  "error.not-a-book": "{name} no es un EPUB que la app pueda leer.",
+  "error.protected": "{name} tiene DRM. La app solo abre archivos sin él.",
+  "error.too-large": "{name} es más grande de lo que permite la app.",
+  "error.file": "La app no puede leer {name}.",
+  "error.unknown-book": "Este libro ya no está en la biblioteca.",
+  "error.request": "La app no puede hacer eso.",
+  "error.internal": "Algo falló en la app.",
+};

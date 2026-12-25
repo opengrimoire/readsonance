@@ -1,0 +1,80 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+import type { Locator } from "../reader/locator.ts";
+import type {
+  AddedFile,
+  Backend,
+  BookEntry,
+  Found,
+  OpenedBook,
+  SettingName,
+  Unsubscribe,
+} from "./types.ts";
+import { BackendError, ERROR_CODES } from "./types.ts";
+
+function toError(reason: unknown): BackendError {
+  if (typeof reason === "object" && reason !== null && "code" in reason) {
+    const code = ERROR_CODES.find((known) => known === reason.code);
+    const detail = "detail" in reason && typeof reason.detail === "string" ? reason.detail : "";
+    if (code) return new BackendError(code, detail);
+  }
+  return new BackendError("internal", String(reason));
+}
+
+/**
+ * Calls a command of Rust. The types of the answers follow the structures in `src-tauri/src`, which
+ * is part of the same program, so they are not checked again here.
+ */
+async function call<Answer>(
+  command: string,
+  values: Record<string, unknown> = {},
+): Promise<Answer> {
+  try {
+    return await invoke<Answer>(command, values);
+  } catch (reason) {
+    throw toError(reason);
+  }
+}
+
+/** Rust answers with no bytes when a file does not exist. */
+async function callForFile(
+  command: string,
+  values: Record<string, unknown>,
+): Promise<ArrayBuffer | null> {
+  const bytes = await call<ArrayBuffer>(command, values);
+  return bytes.byteLength > 0 ? bytes : null;
+}
+
+/** The backend of the app. */
+export const tauriBackend: Backend = {
+  listBooks: () => call<BookEntry[]>("list_books"),
+  chooseBooks: () => call<AddedFile[]>("choose_books"),
+  removeBook: (id) => call<undefined>("remove_book", { id }),
+  async cover(id) {
+    const image = await callForFile("book_cover", { id });
+    return image && new Blob([image]);
+  },
+  openedWith: () => call<AddedFile | null>("opened_with"),
+
+  openBook: (id) => call<OpenedBook>("open_book", { id }),
+  closeBook: () => call<undefined>("close_book"),
+  readText: (id, path) => call<string | null>("read_text", { id, path }),
+  readFile: (id, path) => callForFile("read_file", { id, path }),
+  savePlace: (id, place) => call<undefined>("save_place", { id, place }),
+  resolvePlace: (id, place) => call<Locator | null>("resolve_place", { id, place }),
+  search: (id, query) => call<Found[]>("search_book", { id, query }),
+  openLink: (address) => call<undefined>("open_link", { address }),
+
+  readSetting: (name: SettingName) => call<unknown>("read_setting", { name }),
+  saveSetting: (name, value) => call<undefined>("save_setting", { name, value }),
+
+  onBooksAdded: (listener): Promise<Unsubscribe> =>
+    listen<AddedFile[]>("books-added", (event) => {
+      listener(event.payload);
+    }),
+  onFilesOver: (listener): Promise<Unsubscribe> =>
+    listen<boolean>("files-over", (event) => {
+      listener(event.payload);
+    }),
+};

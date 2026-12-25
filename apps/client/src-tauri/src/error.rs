@@ -1,0 +1,81 @@
+//! Errors in the form that the interface can translate.
+
+use readsonance_book::BookError;
+use readsonance_library::LibraryError;
+use serde::Serialize;
+
+/// Why a command failed. The interface has a text for each code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ErrorCode {
+    /// The file is not an EPUB, or it is damaged.
+    NotABook,
+    /// The file has DRM.
+    Protected,
+    /// The file breaks a limit of size or count.
+    TooLarge,
+    /// The file or folder cannot be read or written.
+    File,
+    /// The book is not on this device.
+    UnknownBook,
+    /// The interface sent something that is not valid.
+    Request,
+    /// Something inside the app failed.
+    Internal,
+}
+
+/// An error for the interface.
+#[derive(Clone, Debug, Serialize)]
+pub struct AppError {
+    code: ErrorCode,
+    /// The technical reason, for the log and for a report of the person.
+    detail: String,
+}
+
+impl AppError {
+    /// Creates an error with its technical reason.
+    pub fn new(code: ErrorCode, detail: impl ToString) -> Self {
+        Self {
+            code,
+            detail: detail.to_string(),
+        }
+    }
+}
+
+impl From<BookError> for AppError {
+    fn from(error: BookError) -> Self {
+        let code = match error {
+            BookError::Drm => ErrorCode::Protected,
+            BookError::Limit { .. } => ErrorCode::TooLarge,
+            BookError::Io(_) => ErrorCode::File,
+            BookError::Archive(_)
+            | BookError::Missing(_)
+            | BookError::Path(_)
+            | BookError::Structure(_) => ErrorCode::NotABook,
+        };
+        Self::new(code, error)
+    }
+}
+
+impl From<LibraryError> for AppError {
+    fn from(error: LibraryError) -> Self {
+        let code = match error {
+            LibraryError::Book(error) => return error.into(),
+            LibraryError::Io { .. } => ErrorCode::File,
+            LibraryError::TooLarge { .. } => ErrorCode::TooLarge,
+            LibraryError::UnknownBook => ErrorCode::UnknownBook,
+            LibraryError::Database(_)
+            | LibraryError::Migration(_)
+            | LibraryError::Value(_)
+            | LibraryError::Json(_)
+            | LibraryError::Task(_) => ErrorCode::Internal,
+        };
+        Self::new(code, error)
+    }
+}
+
+impl From<tauri::Error> for AppError {
+    fn from(error: tauri::Error) -> Self {
+        Self::new(ErrorCode::Internal, error)
+    }
+}

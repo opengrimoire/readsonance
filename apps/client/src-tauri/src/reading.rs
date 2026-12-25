@@ -1,0 +1,187 @@
+//! Commands of an open book.
+
+use readsonance_book::{Archive, BookError, Chapter, Found, Locator};
+use readsonance_library::{Library, SectionEntry};
+use serde::Serialize;
+use tauri::ipc::Response;
+use tauri::{AppHandle, State};
+use tauri_plugin_opener::OpenerExt;
+use url::Url;
+
+use crate::books::book_id;
+use crate::error::{AppError, ErrorCode};
+use crate::state::{App, OpenArchive};
+
+/// More results than this do not help a person.
+const MAX_RESULTS: usize = 200;
+/// A person does not type more than this in the search.
+const MAX_QUERY_BYTES: usize = 400;
+
+/// A file inside a book.
+#[derive(Debug, Serialize)]
+pub struct FileEntry {
+    path: String,
+    size: u64,
+}
+
+/// What the reader needs to show a book.
+#[derive(Debug, Serialize)]
+pub struct OpenedBook {
+    sections: Vec<SectionEntry>,
+    chapters: Vec<Chapter>,
+    files: Vec<FileEntry>,
+    /// The last place on this device.
+    place: Option<Locator>,
+}
+
+/// Opens a book. Only one is open at a time.
+#[tauri::command]
+pub async fn open_book(app: State<'_, App>, id: String) -> Result<OpenedBook, AppError> {
+    let book = book_id(id)?;
+    let contents = app.library.contents(&book).await?;
+    let place = app
+        .library
+        .positions(&book)
+        .await?
+        .into_iter()
+        .find(|position| position.device == *app.library.device())
+        .map(|position| position.locator);
+    let mut archive = app.library.archive(&book)?;
+    let files = archive
+        .names()
+        .into_iter()
+        .map(|path| FileEntry {
+            size: archive.declared_size(&path).unwrap_or_default(),
+            path,
+        })
+        .collect();
+    app.set_open(Some(OpenArchive { book, archive }))?;
+    Ok(OpenedBook {
+        sections: contents.sections,
+        chapters: contents.chapters,
+        files,
+        place,
+    })
+}
+
+/// Closes the open book.
+#[tauri::command(async)]
+pub fn close_book(app: State<'_, App>) -> Result<(), AppError> {
+    app.set_open(None)
+}
+
+/// A text file of the open book, or nothing when the book does not have it.
+#[tauri::command(async)]
+pub fn read_text(
+    app: State<'_, App>,
+    id: String,
+    path: String,
+) -> Result<Option<String>, AppError> {
+    optional(app.with_open(&book_id(id)?, |archive| archive.read_text(&path))?)
+}
+
+/// Any file of the open book. The answer is empty when the book does not have it.
+#[tauri::command(async)]
+pub fn read_file(app: State<'_, App>, id: String, path: String) -> Result<Response, AppError> {
+    let bytes = optional(app.with_open(&book_id(id)?, |archive| archive.read(&path))?)?;
+    Ok(Response::new(bytes.unwrap_or_default()))
+}
+
+/// Stores where the person is.
+#[tauri::command]
+pub async fn save_place(app: State<'_, App>, id: String, place: Locator) -> Result<(), AppError> {
+    Ok(app.library.save_position(&book_id(id)?, &place).await?)
+}
+
+/// Finds a place in the whole book, when the text of its section changed.
+#[tauri::command]
+pub async fn resolve_place(
+    app: State<'_, App>,
+    id: String,
+    place: Locator,
+) -> Result<Option<Locator>, AppError> {
+    let book = book_id(id)?;
+    in_background(&app.library, move |library| {
+        Ok(library.text(&book)?.resolve(place))
+    })
+    .await
+}
+
+/// Finds a text in the whole book.
+#[tauri::command]
+pub async fn search_book(
+    app: State<'_, App>,
+    id: String,
+    query: String,
+) -> Result<Vec<Found>, AppError> {
+    let book = book_id(id)?;
+    if query.len() > MAX_QUERY_BYTES {
+        return Err(AppError::new(ErrorCode::Request, "the search is too long"));
+    }
+    in_background(&app.library, move |library| {
+        Ok(library.text(&book)?.search(&query, MAX_RESULTS))
+    })
+    .await
+}
+
+/// Opens a link of a book in the browser of the person.
+#[tauri::command(async)]
+pub fn open_link(handle: AppHandle, address: String) -> Result<(), AppError> {
+    let url = web_address(&address)?;
+    handle
+        .opener()
+        .open_url(url.as_str(), None::<&str>)
+        .map_err(|error| AppError::new(ErrorCode::Internal, error))
+}
+
+/// Accepts only addresses of the web, because other schemes can start programs.
+fn web_address(address: &str) -> Result<Url, AppError> {
+    let url = Url::parse(address).map_err(|error| AppError::new(ErrorCode::Request, error))?;
+    if matches!(url.scheme(), "http" | "https") {
+        Ok(url)
+    } else {
+        Err(AppError::new(ErrorCode::Request, "not a web address"))
+    }
+}
+
+/// A book often names files that it does not have. That is not an error for the reader.
+fn optional<T>(result: Result<T, BookError>) -> Result<Option<T>, AppError> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(BookError::Missing(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+async fn in_background<T: Send + 'static>(
+    library: &Library,
+    work: impl FnOnce(&Library) -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError> {
+    let library = library.clone();
+    tauri::async_runtime::spawn_blocking(move || work(&library)).await?
+}
+
+/// The archive of an open book.
+pub type BookArchive = Archive<std::io::BufReader<std::fs::File>>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_web_addresses_open_outside() {
+        assert!(web_address("https://example.com/a?b=c").is_ok());
+        for address in ["file:///etc/passwd", "javascript:alert(1)", "no address"] {
+            assert!(web_address(address).is_err(), "{address}");
+        }
+    }
+
+    #[test]
+    fn a_missing_file_is_not_an_error() {
+        assert!(matches!(
+            optional::<()>(Err(BookError::Missing("a".into()))),
+            Ok(None)
+        ));
+        assert!(optional::<()>(Err(BookError::Drm)).is_err());
+    }
+}

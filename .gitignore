@@ -4,6 +4,9 @@
 # Dependencies and build output
 node_modules/
 dist/
+dist-fixtures/
+dist-shots/
+test-results/
 target/
 .svelte-kit/
 coverage/

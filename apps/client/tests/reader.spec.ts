@@ -1,0 +1,79 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import type {} from "./harness.ts";
+
+/** Opens the page with one view and no interface around it. */
+async function openHarness(page: Page, id: string, style = {}): Promise<void> {
+  await page.goto("/tests/harness.html");
+  await page.waitForFunction(() => "harness" in window);
+  await page.evaluate(([book, choices]) => window.harness.open(book, choices), [
+    id,
+    style,
+  ] as const);
+}
+
+for (const id of ["alice", "quiroga", "rules"]) {
+  for (const flow of ["pages", "scroll"] as const) {
+    test(`finds every paragraph of ${id} with ${flow}`, async ({ page }) => {
+      await openHarness(page, id, { flow });
+      const result = await page.evaluate(() => window.harness.checkPlaces([80, 200, 110]));
+      expect(result.mistakes).toEqual([]);
+      expect(result.checked).toBeGreaterThan(10);
+    });
+  }
+}
+
+test("stays on the same text when the window changes", async ({ page }) => {
+  await openHarness(page, "alice");
+  const place = await page.evaluate(async () => {
+    const { view } = window.harness;
+    await view.goTo({ section: 1, offset: 5000, context: 0 });
+    return view.place?.start;
+  });
+  if (!place) throw new Error("The view has no place");
+  for (const width of [420, 900, 1600]) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.evaluate(() => window.harness.settle());
+    expect(await page.evaluate((at) => window.harness.isVisible(at), place), String(width)).toBe(
+      true,
+    );
+    expect(await page.evaluate(() => window.harness.view.place?.start)).toEqual(place);
+  }
+});
+
+test("reads a book from its start to its end without a gap", async ({ page }) => {
+  await openHarness(page, "alice");
+  const places = await page.evaluate(async () => {
+    const { view, moves } = window.harness;
+    for (let turn = 0; turn < 200; turn += 1) {
+      const before = moves.length;
+      await view.next();
+      if (moves.length === before) break;
+    }
+    return moves;
+  });
+  expect(places.length).toBeGreaterThan(15);
+  expect(places.at(-1)?.start.section).toBe(2);
+  for (const [index, place] of places.entries()) {
+    const before = places[index - 1];
+    if (!before) continue;
+    expect(place.jump).toBe(false);
+    if (before.start.section === place.start.section) expect(place.start.offset).toBe(before.end);
+    else expect(place.start).toMatchObject({ section: before.start.section + 1, offset: 0 });
+  }
+});
+
+test("marks a search result", async ({ page }) => {
+  await openHarness(page, "quiroga");
+  const marked = await page.evaluate(async () => {
+    const [found] = await window.fixtureBackend.search("quiroga");
+    if (!found) return null;
+    await window.harness.view.goToMark(found.start, found.length);
+    const highlights = window.harness.page.defaultView?.CSS.highlights;
+    const [range] = highlights?.get("found") ?? [];
+    return { text: (range as Range | undefined)?.toString(), expected: found.text };
+  });
+  expect(marked?.text).toBe(marked?.expected);
+  expect(marked?.text).toBeTruthy();
+});

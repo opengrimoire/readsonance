@@ -13,6 +13,7 @@ permissions:
 
 env:
   CARGO_INCREMENTAL: "0"
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
 
 jobs:
   test:
@@ -23,6 +24,11 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Enable pnpm
+        run: corepack enable && corepack install
       - name: Restore builds
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -32,5 +38,7 @@ jobs:
             target
           key: rust-windows-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: rust-windows-
+      - name: Build the interface
+        run: pnpm install --frozen-lockfile && pnpm run build:web
       - name: Test
         run: cargo test --workspace --locked

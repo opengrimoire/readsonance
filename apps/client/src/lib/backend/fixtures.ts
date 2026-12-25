@@ -1,0 +1,183 @@
+import type { Locator } from "../reader/locator.ts";
+import { progressAt } from "../reader/progress.ts";
+import type { AddedFile, Backend, BookEntry, Chapter, Found, SettingName } from "./types.ts";
+
+/** What Rust reads in a fixture. See `fixtures/README.md`. */
+export interface ExpectedBook {
+  readonly title: string | null;
+  readonly authors: readonly string[];
+  readonly language: string | null;
+  readonly cover: string | null;
+  readonly sections: readonly {
+    readonly path: string;
+    readonly length: number;
+    readonly paragraphs: readonly {
+      readonly offset: number;
+      readonly context: number;
+      readonly start: string;
+    }[];
+  }[];
+  readonly chapters: readonly Chapter[];
+  readonly found: readonly Found[];
+}
+
+const EXPECTED = import.meta.glob<ExpectedBook>("../../../../../fixtures/locators/*.json", {
+  eager: true,
+  import: "default",
+});
+const FILES = import.meta.glob<string>("../../../../../fixtures/books/**/*", {
+  eager: true,
+  query: "?url",
+  import: "default",
+});
+
+/** Every fixture, by the name of its folder. */
+export const FIXTURES: ReadonlyMap<string, ExpectedBook> = new Map(
+  Object.entries(EXPECTED).map(([path, book]) => [path.replace(/^.*\/|\.json$/g, ""), book]),
+);
+
+function filesOf(id: string): Map<string, string> {
+  const root = `/fixtures/books/${id}/`;
+  return new Map(
+    Object.entries(FILES).flatMap(([path, address]) => {
+      const at = path.indexOf(root);
+      return at < 0 ? [] : [[path.slice(at + root.length), address] as const];
+    }),
+  );
+}
+
+/** The state of the fake library. An address such as `?books=alice,quiroga&place=alice:1:200` sets it. */
+class FixtureBackend implements Backend {
+  readonly #books: string[];
+  readonly #opened: string | null;
+  readonly #places = new Map<string, Locator>();
+  readonly #settings = new Map<SettingName, unknown>();
+  /** What the reader asked for. The tests read it. */
+  readonly links: string[] = [];
+
+  constructor(options: URLSearchParams) {
+    this.#books = (options.get("books") ?? "alice,quiroga").split(",").filter(Boolean);
+    this.#opened = options.get("open");
+    const place = options.get("place")?.split(":");
+    if (place?.[0]) {
+      const [id, section, offset] = place;
+      this.#places.set(id, { section: Number(section), offset: Number(offset), context: 0 });
+    }
+    const style = Object.fromEntries(
+      ["theme", "font", "flow"].flatMap((name) => {
+        const value = options.get(name);
+        return value ? [[name, value]] : [];
+      }),
+    );
+    this.#settings.set("reading", style);
+  }
+
+  /** The last place that the reader saved. */
+  placeOf(id: string): Locator | null {
+    return this.#places.get(id) ?? null;
+  }
+
+  #entry(id: string): BookEntry {
+    const book = this.#expected(id);
+    const place = this.#places.get(id);
+    return {
+      id,
+      title: book.title,
+      authors: book.authors,
+      language: book.language,
+      progress: place ? progressAt(book.sections, place.section, place.offset) : null,
+      cover: book.cover !== null,
+    };
+  }
+
+  #expected(id: string): ExpectedBook {
+    const book = FIXTURES.get(id);
+    if (!book) throw new Error(`There is no fixture ${id}`);
+    return book;
+  }
+
+  async #file(id: string, path: string): Promise<Response | null> {
+    const address = filesOf(id).get(path);
+    return address === undefined ? null : fetch(address);
+  }
+
+  listBooks = (): Promise<BookEntry[]> => Promise.resolve(this.#books.map((id) => this.#entry(id)));
+
+  chooseBooks = (): Promise<AddedFile[]> => {
+    const missing = [...FIXTURES.keys()].find((id) => !this.#books.includes(id));
+    const id = missing ?? "alice";
+    if (missing) this.#books.push(missing);
+    return Promise.resolve([
+      { name: `${id}.epub`, book: id, new: missing !== undefined, error: null },
+      { name: "notes.txt", book: null, new: false, error: { code: "not-a-book", detail: "" } },
+    ]);
+  };
+
+  removeBook = (id: string): Promise<void> => {
+    this.#books.splice(this.#books.indexOf(id), 1);
+    this.#places.delete(id);
+    return Promise.resolve();
+  };
+
+  cover = async (id: string): Promise<Blob | null> => {
+    const { cover } = this.#expected(id);
+    const file = cover === null ? null : await this.#file(id, cover);
+    return file && (await file.blob());
+  };
+
+  openedWith: Backend["openedWith"] = () => {
+    const book = this.#opened;
+    return Promise.resolve(book ? { name: book, book, new: false, error: null } : null);
+  };
+
+  openBook: Backend["openBook"] = async (id) => {
+    const { sections, chapters } = this.#expected(id);
+    const files = [...filesOf(id).keys()].map((path) => ({ path, size: 1 }));
+    return Promise.resolve({ sections, chapters, files, place: this.placeOf(id) });
+  };
+
+  closeBook = (): Promise<void> => Promise.resolve();
+
+  readText = async (id: string, path: string): Promise<string | null> =>
+    (await this.#file(id, path))?.text() ?? null;
+
+  readFile = async (id: string, path: string): Promise<ArrayBuffer | null> =>
+    (await this.#file(id, path))?.arrayBuffer() ?? null;
+
+  savePlace = (id: string, place: Locator): Promise<void> => {
+    this.#places.set(id, place);
+    return Promise.resolve();
+  };
+
+  resolvePlace = (): Promise<null> => Promise.resolve(null);
+
+  search = (id: string): Promise<readonly Found[]> => Promise.resolve(this.#expected(id).found);
+
+  openLink = (address: string): Promise<void> => {
+    this.links.push(address);
+    return Promise.resolve();
+  };
+
+  readSetting = (name: SettingName): Promise<unknown> =>
+    Promise.resolve(this.#settings.get(name) ?? null);
+
+  saveSetting = (name: SettingName, value: object): Promise<void> => {
+    this.#settings.set(name, value);
+    return Promise.resolve();
+  };
+
+  onBooksAdded = (): Promise<() => void> => Promise.resolve(() => undefined);
+
+  onFilesOver = (listener: (over: boolean) => void): Promise<() => void> => {
+    const over = (): void => {
+      listener(true);
+    };
+    window.addEventListener("dragenter", over);
+    return Promise.resolve(() => {
+      window.removeEventListener("dragenter", over);
+    });
+  };
+}
+
+/** The backend of the tests and the screenshots, in a normal browser and without Tauri. */
+export const fixtureBackend = new FixtureBackend(new URLSearchParams(location.search));

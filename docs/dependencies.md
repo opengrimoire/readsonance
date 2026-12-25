@@ -17,6 +17,16 @@ Each dependency has a reason. Check the license, the maintenance and the advisor
 | `rustfft` | MIT or Apache 2.0 | Turns sound into the picture that the audio model reads. |
 | `symphonia` | MPL 2.0 | Decodes local music files in Rust. Only the formats of the app are on. |
 | `symphonia-adapter-libopus` | MIT or Apache 2.0 | Decodes Opus, which `symphonia` cannot do. It builds `libopus` (BSD), which is C code, so keep it updated. |
+| `tauri`, `tauri-build`, `@tauri-apps/api` | MIT or Apache 2.0 | The window, the web view and the commands between them. |
+| `tauri-plugin-dialog` | MIT or Apache 2.0 | The file dialog of the system. |
+| `tauri-plugin-opener` | MIT or Apache 2.0 | Opens a link of a book in the browser, after the app checks it. |
+| `sqlx` | MIT or Apache 2.0 | The local database. Only SQLite is on, which is built from its C source, so keep it updated. |
+| `tokio` | MIT | Runs the database and the background work. |
+| `url` | MIT or Apache 2.0 | Checks the address of a link before the app opens it. |
+| `unicode-normalization` | MIT or Apache 2.0 | Search finds a word with or without its accents. |
+| `svelte` | MIT | The interface. |
+| `@lucide/svelte` | ISC | The icons. Only the ones in use are in the app. |
+| `foliate-js`, four files at a pinned commit | MIT | Reads the structure of an EPUB and lays out its pages. The files are in `apps/client/src/vendor`, and a test checks that they are unchanged. |
 
 ## Models and their runtime
 
@@ -34,7 +44,10 @@ The app downloads each model on first use and checks its size and hash, which ar
 | --- | --- | --- |
 | `typescript`, `eslint`, `typescript-eslint`, `prettier` | Apache 2.0, MIT | Types, lint and format. TypeScript stays on version 6 until `typescript-eslint` supports version 7. |
 | `jiti` | MIT | ESLint needs it to read a configuration in TypeScript. |
-| `vite`, `vitest` | MIT | Tests of TypeScript. |
+| `vite`, `@sveltejs/vite-plugin-svelte`, `vitest` | MIT | Build of the interface and tests of TypeScript. |
+| `svelte-check`, `eslint-plugin-svelte`, `prettier-plugin-svelte`, `globals` | MIT | Types, lint and format of Svelte. |
+| `@playwright/test`, `axe-core` | Apache 2.0, MPL 2.0 | Tests of the reader in Chromium, screenshots and accessibility checks. |
+| `@tauri-apps/cli` | MIT or Apache 2.0 | Builds the app. |
 | `cargo-deny` | MIT or Apache 2.0 | Checks licenses, sources and advisories of Rust packages. |
 | `uv`, `ruff`, `mypy`, `pytest` | MIT or Apache 2.0 | Run and check the Python lab. |
 | `onnxruntime`, `transformers`, `numpy`, `scipy`, `soundfile` | MIT, Apache 2.0, BSD | Reference analysis and metrics in the lab. |

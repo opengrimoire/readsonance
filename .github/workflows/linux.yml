@@ -45,7 +45,13 @@ jobs:
           restore-keys: rust-linux-
       - name: Install cargo-deny
         run: command -v cargo-deny || cargo install --locked cargo-deny --version 0.22.3
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends build-essential libasound2-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libwebkit2gtk-4.1-dev libxdo-dev
       - name: Install packages
         run: pnpm install --frozen-lockfile
+      - name: Install Chromium for the reader tests
+        run: pnpm --filter @readsonance/client exec playwright install --with-deps --only-shell chromium
       - name: Validate
         run: pnpm run validate

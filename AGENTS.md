@@ -112,6 +112,8 @@ The YouTube rules come from its [terms of service](https://www.youtube.com/stati
 | `pnpm run setup:hooks` | Turns on the check of commit messages. Run it once per checkout. |
 | `pnpm run format` | Formats Rust, TypeScript and Python. |
 | `pnpm run validate` | Runs every check: format, lint, types, commit messages, licenses, audits and tests. Run it before each push. |
-| `pnpm run test:rust`, `test:web`, `test:py` | Runs the tests of one language. |
+| `pnpm run test:rust`, `test:web`, `test:reader`, `test:py` | Runs one group of tests. `test:reader` opens the sample books in Chromium. |
+| `pnpm run build:web` | Builds the interface. The Rust code of the app needs it before it compiles. |
+| `pnpm --filter @readsonance/client tauri dev` | Runs the app. |
 
-`validate` needs `cargo-deny` (`cargo install --locked cargo-deny`) and `uv`. CI runs `validate` on Linux and the Rust tests on Windows, only for pull requests into `dev`.
+`validate` needs `cargo-deny` (`cargo install --locked cargo-deny`), `uv`, the [system libraries of Tauri](https://v2.tauri.app/start/prerequisites/) and Chromium (`pnpm --filter @readsonance/client exec playwright install chromium`). CI runs `validate` on Linux and the Rust tests on Windows, only for pull requests into `dev`.

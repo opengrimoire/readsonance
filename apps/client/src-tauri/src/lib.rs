@@ -1,0 +1,80 @@
+//! The shell of the app. It passes commands and events between the interface and the crates,
+//! which hold the logic.
+
+mod books;
+mod error;
+mod reading;
+mod settings;
+mod state;
+
+use std::path::PathBuf;
+
+use readsonance_book::Limits;
+use readsonance_library::{Library, SystemTime};
+use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
+
+use crate::state::App;
+
+/// The folder of the library inside the data folder of the app.
+const LIBRARY: &str = "library";
+
+/// Starts the app and returns when it closes.
+///
+/// # Errors
+///
+/// The library cannot be opened, or the web view of the system cannot start.
+pub fn run() -> Result<(), tauri::Error> {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|tauri| {
+            let folder = tauri.path().app_data_dir()?.join(LIBRARY);
+            let file = std::env::args_os().nth(1).map(PathBuf::from);
+            let app = tauri::async_runtime::block_on(async {
+                std::fs::create_dir_all(&folder)?;
+                let library = Library::open(&folder, Limits::default(), SystemTime).await?;
+                let opened_with = match file {
+                    Some(file) => Some(books::add_file(&library, &file).await),
+                    None => None,
+                };
+                Ok::<_, Box<dyn std::error::Error>>(App::new(library, opened_with))
+            })?;
+            tauri.manage(app);
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            let WindowEvent::DragDrop(event) = event else {
+                return;
+            };
+            let over = match event {
+                DragDropEvent::Enter { .. } => true,
+                DragDropEvent::Drop { paths, .. } => {
+                    books::add_dropped(window.app_handle(), paths.clone());
+                    false
+                }
+                DragDropEvent::Leave => false,
+                _ => return,
+            };
+            if let Err(error) = window.emit(books::FILES_OVER, over) {
+                eprintln!("The window did not get an event: {error}");
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            books::list_books,
+            books::choose_books,
+            books::remove_book,
+            books::book_cover,
+            books::opened_with,
+            reading::open_book,
+            reading::close_book,
+            reading::read_text,
+            reading::read_file,
+            reading::save_place,
+            reading::resolve_place,
+            reading::search_book,
+            reading::open_link,
+            settings::read_setting,
+            settings::save_setting,
+        ])
+        .run(tauri::generate_context!())
+}

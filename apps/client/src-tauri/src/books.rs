@@ -1,0 +1,153 @@
+//! Commands about the books of the library.
+//!
+//! The interface knows a book by its ID. It never sends or receives a path of the disk.
+
+use std::path::{Path, PathBuf};
+
+use readsonance_library::{BookId, Library};
+use serde::Serialize;
+use tauri::ipc::Response;
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_dialog::DialogExt;
+use tokio::sync::oneshot;
+
+use crate::error::{AppError, ErrorCode};
+use crate::state::App;
+
+/// The event with the result of adding files.
+pub const BOOKS_ADDED: &str = "books-added";
+/// The event that says whether files are over the window.
+pub const FILES_OVER: &str = "files-over";
+
+/// A book in the list.
+#[derive(Debug, Serialize)]
+pub struct BookView {
+    id: String,
+    title: Option<String>,
+    authors: Vec<String>,
+    language: Option<String>,
+    progress: Option<f32>,
+    cover: bool,
+}
+
+/// What happened with one file.
+#[derive(Clone, Debug, Serialize)]
+pub struct AddedFile {
+    /// The name of the file, without its folder.
+    name: String,
+    book: Option<String>,
+    /// Whether the library did not have the book.
+    new: bool,
+    error: Option<AppError>,
+}
+
+/// Reads an ID that comes from the interface.
+pub fn book_id(text: String) -> Result<BookId, AppError> {
+    BookId::try_from(text).map_err(|_| AppError::new(ErrorCode::Request, "the ID is not valid"))
+}
+
+/// The books of the library.
+#[tauri::command]
+pub async fn list_books(app: State<'_, App>) -> Result<Vec<BookView>, AppError> {
+    let books = app.library.books().await?;
+    Ok(books
+        .into_iter()
+        .map(|book| BookView {
+            id: book.id.to_string(),
+            title: book.title,
+            authors: book.authors,
+            language: book.language,
+            progress: book.progress,
+            cover: book.cover,
+        })
+        .collect())
+}
+
+/// Lets the person choose files and adds them. The result is empty when they choose nothing.
+#[tauri::command]
+pub async fn choose_books(
+    handle: AppHandle,
+    app: State<'_, App>,
+) -> Result<Vec<AddedFile>, AppError> {
+    let (send, receive) = oneshot::channel();
+    handle
+        .dialog()
+        .file()
+        .add_filter("EPUB", &["epub"])
+        .pick_files(move |files| {
+            // The receiver only goes away when the app closes.
+            let _ = send.send(files);
+        });
+    let files = receive
+        .await
+        .map_err(|error| AppError::new(ErrorCode::Internal, error))?
+        .unwrap_or_default();
+    let paths: Vec<PathBuf> = files
+        .into_iter()
+        .filter_map(|file| file.into_path().ok())
+        .collect();
+    Ok(add_files(&app.library, &paths).await)
+}
+
+/// Adds files one by one, so that a bad one does not stop the others.
+async fn add_files(library: &Library, paths: &[PathBuf]) -> Vec<AddedFile> {
+    let mut results = Vec::with_capacity(paths.len());
+    for path in paths {
+        results.push(add_file(library, path).await);
+    }
+    results
+}
+
+/// Adds one file and says what happened.
+pub async fn add_file(library: &Library, path: &Path) -> AddedFile {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match library.add(path).await {
+        Ok(added) => AddedFile {
+            name,
+            book: Some(added.book.to_string()),
+            new: added.new,
+            error: None,
+        },
+        Err(error) => AddedFile {
+            name,
+            book: None,
+            new: false,
+            error: Some(error.into()),
+        },
+    }
+}
+
+/// Adds the files that the person dropped on the window and tells the interface.
+pub fn add_dropped(handle: &AppHandle, paths: Vec<PathBuf>) {
+    let handle = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        let results = add_files(&handle.state::<App>().library, &paths).await;
+        if let Err(error) = handle.emit(BOOKS_ADDED, results) {
+            eprintln!("The window did not get the new books: {error}");
+        }
+    });
+}
+
+/// Removes a book and its copy.
+#[tauri::command]
+pub async fn remove_book(app: State<'_, App>, id: String) -> Result<(), AppError> {
+    Ok(app.library.remove(&book_id(id)?).await?)
+}
+
+/// The image of a cover. The library only keeps covers that are images, whatever the book says.
+#[tauri::command]
+pub async fn book_cover(app: State<'_, App>, id: String) -> Result<Response, AppError> {
+    let cover = app.library.cover(&book_id(id)?).await?;
+    Ok(Response::new(
+        cover.map(|(_, image)| image).unwrap_or_default(),
+    ))
+}
+
+/// The book that the person opened from the system together with the app.
+#[tauri::command]
+pub fn opened_with(app: State<'_, App>) -> Option<AddedFile> {
+    app.opened_with.clone()
+}

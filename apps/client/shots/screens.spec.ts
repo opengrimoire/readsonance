@@ -1,0 +1,120 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import axe from "axe-core";
+
+import type { Catalog } from "../src/lib/i18n/catalog.ts";
+import { en } from "../src/lib/i18n/en.ts";
+import { es } from "../src/lib/i18n/es.ts";
+import type { THEMES } from "../src/lib/reader/style.ts";
+
+type Theme = (typeof THEMES)[number];
+const CATALOGS = { en, es } as const;
+type Language = keyof typeof CATALOGS;
+
+interface Look {
+  readonly width: number;
+  readonly theme: Theme;
+  readonly language: Language;
+}
+
+interface Screen {
+  readonly name: string;
+  /** Options of the fixtures. */
+  readonly options: Readonly<Record<string, string>>;
+  readonly prepare?: (page: Page, texts: Catalog) => Promise<void>;
+}
+
+/** A phone, a tablet and a window of a computer. Each theme and language is in several pictures. */
+const LOOKS: readonly Look[] = [
+  { width: 360, theme: "light", language: "en" },
+  { width: 360, theme: "dark", language: "es" },
+  { width: 800, theme: "sepia", language: "es" },
+  { width: 1280, theme: "light", language: "es" },
+  { width: 1280, theme: "dark", language: "en" },
+];
+const HEIGHT = 800;
+
+const READING = { open: "alice", place: "alice:1:2000" };
+
+function openPanel(panel: "contents" | "search" | "appearance") {
+  return async (page: Page, texts: Catalog): Promise<void> => {
+    await page.getByRole("button", { name: texts[`reader.${panel}`], exact: true }).click();
+  };
+}
+
+const SCREENS: readonly Screen[] = [
+  { name: "library", options: { books: "alice,quiroga,rules" } },
+  { name: "library-empty", options: { books: "" } },
+  {
+    name: "library-remove",
+    options: {},
+    async prepare(page, texts) {
+      const [remove] = await page
+        .getByRole("button", { name: new RegExp(`^${texts["action.remove"]}: `) })
+        .all();
+      await remove?.click();
+    },
+  },
+  { name: "reader", options: READING },
+  {
+    name: "reader-quiet",
+    options: READING,
+    prepare: (page) => page.keyboard.press("PageDown"),
+  },
+  { name: "reader-scroll", options: { ...READING, flow: "scroll" } },
+  { name: "reader-contents", options: READING, prepare: openPanel("contents") },
+  {
+    name: "reader-search",
+    options: READING,
+    async prepare(page, texts) {
+      await openPanel("search")(page, texts);
+      await page.getByRole("searchbox").fill("asi");
+      await page.getByRole("searchbox").press("Enter");
+      await expect(page.locator("aside li").first()).toBeVisible();
+    },
+  },
+  { name: "reader-appearance", options: READING, prepare: openPanel("appearance") },
+];
+
+/** The rules of accessibility that the screen breaks. */
+async function findBarriers(page: Page): Promise<string[]> {
+  // The content policy does not allow a script in the page, so the test calls the library directly.
+  await page.evaluate(axe.source);
+  return page.evaluate(async () => {
+    const { violations } = await (window as unknown as { axe: typeof axe }).axe.run(document, {
+      // The pages of a book are not a part of the interface.
+      iframes: false,
+    });
+    return violations.map((rule) => `${rule.id}: ${rule.nodes.map((node) => node.html).join(" ")}`);
+  });
+}
+
+for (const look of LOOKS) {
+  test.describe(`${String(look.width)}-${look.theme}-${look.language}`, () => {
+    test.use({
+      viewport: { width: look.width, height: HEIGHT },
+      locale: look.language,
+      hasTouch: look.width < 600,
+      isMobile: look.width < 600,
+    });
+    for (const screen of SCREENS) {
+      test(screen.name, async ({ page }) => {
+        const options = new URLSearchParams({ ...screen.options, theme: look.theme });
+        await page.goto(`/?${options.toString()}`);
+        const isReader = screen.name.startsWith("reader");
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        if (isReader) await expect(page.locator("footer .percent")).not.toBeEmpty();
+        await screen.prepare?.(page, CATALOGS[look.language]);
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+        });
+        // The pages of a book fade in and turn with a short movement.
+        await page.waitForTimeout(400);
+        await page.screenshot({
+          path: `dist-shots/${screen.name}-${String(look.width)}-${look.theme}-${look.language}.png`,
+        });
+        expect.soft(await findBarriers(page)).toEqual([]);
+      });
+    }
+  });
+}
