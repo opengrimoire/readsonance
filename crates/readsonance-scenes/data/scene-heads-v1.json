@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "heads": [
+    {
+      "name": "mood",
+      "bias": -0.032223
+    },
+    {
+      "name": "energy",
+      "bias": 0.342094
+    },
+    {
+      "name": "tension",
+      "bias": 0.335222
+    },
+    {
+      "name": "functions.combat",
+      "bias": 0.180324
+    },
+    {
+      "name": "functions.chase",
+      "bias": 0.176111
+    },
+    {
+      "name": "functions.danger",
+      "bias": 0.034288
+    },
+    {
+      "name": "functions.mystery",
+      "bias": 0.300344
+    },
+    {
+      "name": "functions.grief",
+      "bias": 0.02945
+    },
+    {
+      "name": "functions.romance",
+      "bias": -0.006936
+    },
+    {
+      "name": "functions.wonder",
+      "bias": -0.085697
+    },
+    {
+      "name": "functions.triumph",
+      "bias": 0.0788
+    },
+    {
+      "name": "functions.travel",
+      "bias": -0.19148
+    },
+    {
+      "name": "functions.rest",
+      "bias": -0.030139
+    },
+    {
+      "name": "functions.daily_life",
+      "bias": 0.484775
+    },
+    {
+      "name": "functions.comedy",
+      "bias": 0.322306
+    },
+    {
+      "name": "functions.ceremony",
+      "bias": -0.001016
+    },
+    {
+      "name": "settings.town",
+      "bias": -0.076021
+    },
+    {
+      "name": "settings.castle",
+      "bias": -0.042012
+    },
+    {
+      "name": "settings.forest",
+      "bias": -0.200777
+    },
+    {
+      "name": "settings.sea",
+      "bias": 0.025511
+    },
+    {
+      "name": "settings.mountain",
+      "bias": 0.036785
+    },
+    {
+      "name": "settings.snow",
+      "bias": 0.069383
+    },
+    {
+      "name": "settings.ruins",
+      "bias": -0.030053
+    },
+    {
+      "name": "settings.sacred_place",
+      "bias": 0.045472
+    },
+    {
+      "name": "settings.night",
+      "bias": 0.052259
+    },
+    {
+      "name": "settings.rain",
+      "bias": 0.12979
+    },
+    {
+      "name": "colors.medieval",
+      "bias": 0.141036
+    },
+    {
+      "name": "colors.classical",
+      "bias": 0.572225
+    }
+  ]
+}
