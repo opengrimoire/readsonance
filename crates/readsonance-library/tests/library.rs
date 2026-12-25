@@ -205,12 +205,17 @@ async fn a_bad_file_leaves_nothing_behind() {
 
 #[tokio::test]
 async fn a_huge_file_stops_before_it_fills_the_disk() {
+    const LIMIT: u64 = 1000;
     let folder = Folder::new();
-    let library = open(&folder, ManualTime::default()).await;
+    let limits = Limits {
+        total_bytes: LIMIT,
+        ..Limits::default()
+    };
+    let place = folder.0.join("library");
+    let library = Library::open(&place, limits, ManualTime::default());
+    let library = library.await.unwrap();
     let file = folder.0.join("book.epub");
-    // The file has a size but no content, so the test does not use the disk.
-    let huge = std::fs::File::create(&file).unwrap();
-    huge.set_len(64 * 1024 * 1024 * 1024).unwrap();
+    std::fs::write(&file, vec![0; 2 * LIMIT as usize]).unwrap();
     let error = library.add(&file).await.unwrap_err();
     assert!(matches!(error, LibraryError::TooLarge { .. }));
     assert_eq!(files_in(&folder.0.join("library/books")), 0);
