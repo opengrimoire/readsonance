@@ -74,6 +74,8 @@ pub(crate) enum Purpose {
     Exchange,
     /// The file of a book, without the bytes that are there already.
     Book { book: BookId, from: u64 },
+    /// The music for its book.
+    Play,
 }
 
 #[derive(Serialize, Deserialize)]

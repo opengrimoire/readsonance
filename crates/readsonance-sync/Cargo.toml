@@ -14,7 +14,11 @@ if-addrs.workspace = true
 mdns-sd.workspace = true
 qrcode.workspace = true
 rcgen.workspace = true
+readsonance-book.workspace = true
+readsonance-director.workspace = true
 readsonance-library.workspace = true
+readsonance-music.workspace = true
+readsonance-playback.workspace = true
 readsonance-scenes.workspace = true
 ring.workspace = true
 rustls.workspace = true
@@ -26,8 +30,6 @@ tokio = { workspace = true, features = ["fs", "io-util", "net"] }
 tokio-rustls.workspace = true
 
 [dev-dependencies]
-readsonance-book.workspace = true
-readsonance-music.workspace = true
 tokio = { workspace = true, features = ["io-util", "net", "test-util"] }
 zip.workspace = true
 

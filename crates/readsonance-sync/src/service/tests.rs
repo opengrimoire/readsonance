@@ -71,9 +71,10 @@ impl TestDevice {
             network: Network::Loopback,
             calm: SHORT_CALM,
         };
-        let (devices, events) = Devices::start(library.clone(), &root.join("key"), name, options)
-            .await
-            .unwrap();
+        let (devices, events, _calls) =
+            Devices::start(library.clone(), &root.join("key"), name, options)
+                .await
+                .unwrap();
         let view = devices.view();
         Self {
             root,
@@ -552,7 +553,7 @@ async fn a_device_keeps_its_key_and_its_name() {
         ..Options::default()
     };
     let key = phone.root.join("key");
-    let (again, _events) = Devices::start(phone.library.clone(), &key, "Phone", options)
+    let (again, _events, _calls) = Devices::start(phone.library.clone(), &key, "Phone", options)
         .await
         .unwrap();
     assert_eq!(again.view().borrow().name, "Reader");
@@ -571,7 +572,7 @@ async fn devices_find_each_other_on_the_network() {
     for device in [&mut phone, &mut computer] {
         let (library, key) = (device.library.clone(), device.root.join("key"));
         let started = Devices::start(library, &key, "Real", options).await;
-        (device.devices, device.events) = started.unwrap();
+        (device.devices, device.events, _) = started.unwrap();
         device.view = device.devices.view();
     }
     // A typed code says nothing about the address, so the phone must find it.

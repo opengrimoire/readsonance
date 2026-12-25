@@ -8,8 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use readsonance_library::{BookId, DeviceId, Library, LibraryError, Merged, Peer, device_name};
+use serde::Serialize;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{Mutex, mpsc, watch};
+use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
@@ -55,7 +56,8 @@ pub enum Event {
 }
 
 /// Why something with another device failed, for the person.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Trouble {
     /// The device is not on this network, is off, or a firewall closes it.
     Away,
@@ -197,6 +199,33 @@ enum Command {
     Fetch(BookId),
     StopFetching(BookId),
     Look,
+    /// Open a connection to play there.
+    Call {
+        device: DeviceId,
+        is_first: bool,
+        answer: oneshot::Sender<Result<Box<Channel>, SyncError>>,
+    },
+    /// Exchange with one device now.
+    Exchange(DeviceId),
+}
+
+/// Something for the owner of the music.
+pub(crate) enum Call {
+    /// A device wants to play here.
+    Visit(DeviceId, Box<Channel>),
+    /// The person does not trust a device any more.
+    Removed(DeviceId),
+    /// The changes of another device arrived.
+    Changed(Merged),
+}
+
+/// What the other devices want from the music of this one. [`Stage`](crate::Stage) takes it.
+pub struct Calls(mpsc::UnboundedReceiver<Call>);
+
+impl Calls {
+    pub(crate) async fn next(&mut self) -> Option<Call> {
+        self.0.recv().await
+    }
 }
 
 /// The work with the other devices of the person. It ends when this is dropped.
@@ -217,7 +246,7 @@ impl Devices {
         key: &Path,
         name: &str,
         options: Options,
-    ) -> Result<(Self, mpsc::UnboundedReceiver<Event>), SyncError> {
+    ) -> Result<(Self, mpsc::UnboundedReceiver<Event>, Calls), SyncError> {
         let name = match library.preference(NAME).await? {
             Some(name) => name,
             None => device_name(name),
@@ -231,6 +260,7 @@ impl Devices {
         };
         let (commands, received) = mpsc::unbounded_channel();
         let (tell, events) = mpsc::unbounded_channel();
+        let (calls, called) = mpsc::unbounded_channel();
         let (progress, moved) = mpsc::channel(PROGRESS_ROOM);
         let (view, seen) = watch::channel(View::default());
         let mut service = Service {
@@ -252,6 +282,7 @@ impl Devices {
             state: View::default(),
             view,
             events: tell,
+            calls,
         };
         service.load_peers().await?;
         service.adjust().await;
@@ -261,7 +292,7 @@ impl Devices {
             commands,
             view: seen,
         };
-        Ok((devices, events))
+        Ok((devices, events, Calls(called)))
     }
 
     /// What the person sees now and later.
@@ -310,6 +341,27 @@ impl Devices {
         self.tell(Command::Look);
     }
 
+    /// Exchanges with one device now, because the person waits for the result.
+    pub(crate) fn exchange(&self, device: DeviceId) {
+        self.tell(Command::Exchange(device));
+    }
+
+    /// Opens a connection to play on another device. A first one brings the changes of the person
+    /// before, so that the music there knows them.
+    pub(crate) async fn call(
+        &self,
+        device: DeviceId,
+        is_first: bool,
+    ) -> Result<Box<Channel>, SyncError> {
+        let (answer, channel) = oneshot::channel();
+        self.tell(Command::Call {
+            device,
+            is_first,
+            answer,
+        });
+        channel.await.map_err(|_| SyncError::Silence)?
+    }
+
     fn tell(&self, command: Command) {
         // The service ends only with the app.
         let _ = self.commands.send(command);
@@ -322,6 +374,8 @@ struct Link {
     /// The revision of this device up to which the peer knows everything, since the start.
     known: Option<u64>,
     is_working: bool,
+    /// The person waits for an exchange that did not start yet.
+    is_urgent: bool,
     trouble: Option<Trouble>,
     failures: u32,
     /// When to call it.
@@ -336,6 +390,7 @@ impl Link {
             peer,
             known: None,
             is_working: false,
+            is_urgent: false,
             trouble: None,
             failures: 0,
             due: Some(Instant::now()),
@@ -364,13 +419,14 @@ enum Visited {
     Paired(DeviceId),
     Exchanged(Outcome),
     Book,
+    Play(DeviceId, Box<Channel>),
 }
 
 /// What a job did.
 enum Finished {
     Exchanged(Outcome),
-    /// This device called an address to see who is there.
-    Probed(Option<Outcome>),
+    /// This device called an address to see who is there, or a device to play there.
+    Called(Option<Outcome>),
     /// A device called.
     Visited(Result<Visited, SyncError>),
     Paired(Result<DeviceId, SyncError>),
@@ -404,6 +460,7 @@ struct Service {
     state: View,
     view: watch::Sender<View>,
     events: mpsc::UnboundedSender<Event>,
+    calls: mpsc::UnboundedSender<Call>,
 }
 
 impl Service {
@@ -487,6 +544,7 @@ impl Service {
             Command::Remove(device) => {
                 // What runs could still give data to the device.
                 self.jobs.abort_all();
+                let _ = self.calls.send(Call::Removed(device.clone()));
                 self.local.library.remove_peer(&device).await?;
                 self.load_peers().await?;
                 self.look();
@@ -513,6 +571,21 @@ impl Service {
             }
             Command::Look => {
                 self.look();
+                Ok(())
+            }
+            Command::Call {
+                device,
+                is_first,
+                answer,
+            } => {
+                self.call(&device, is_first, answer);
+                Ok(())
+            }
+            Command::Exchange(device) => {
+                if let Some(link) = self.links.get_mut(&device) {
+                    link.due = Some(Instant::now());
+                    link.is_urgent = true;
+                }
                 Ok(())
             }
         }
@@ -612,28 +685,16 @@ impl Service {
     fn exchange_when_due(&mut self) {
         let now = Instant::now();
         let found = addresses(&self.found.borrow());
-        for (device, link) in &mut self.links {
+        for link in self.links.values_mut() {
             if link.is_working || link.due.is_none_or(|due| due > now) {
                 continue;
             }
             link.due = None;
             link.is_working = true;
-            let (local, peer) = (self.local.clone(), link.peer.clone());
-            let (device, found) = (device.clone(), found.clone());
+            link.is_urgent = false;
+            let (local, peer, found) = (self.local.clone(), link.peer.clone(), found.clone());
             self.jobs.spawn(async move {
-                let mut exchanged = Exchanged::default();
-                let result = async {
-                    let (peer, mut channel) =
-                        reach(&local, &peer, &found, &Purpose::Exchange).await?;
-                    let turn = Turn::Caller;
-                    exchange(&local.library, &peer, &mut channel, turn, &mut exchanged).await
-                };
-                let result = result.await;
-                Finished::Exchanged(Outcome {
-                    device,
-                    exchanged,
-                    result,
-                })
+                Finished::Exchanged(call_to_exchange(&local, &peer, &found).await)
             });
         }
     }
@@ -656,13 +717,13 @@ impl Service {
                 // Somebody else can use the app on the same network.
                 let Ok((peer, mut channel)) = local.call(address, &peers, Purpose::Exchange).await
                 else {
-                    return Finished::Probed(None);
+                    return Finished::Called(None);
                 };
                 let mut exchanged = Exchanged::default();
                 let turn = Turn::Caller;
                 let result =
                     exchange(&local.library, &peer, &mut channel, turn, &mut exchanged).await;
-                Finished::Probed(Some(Outcome {
+                Finished::Called(Some(Outcome {
                     device: peer.device,
                     exchanged,
                     result,
@@ -690,6 +751,38 @@ impl Service {
         self.downloads.insert(book, job);
     }
 
+    /// Opens a connection for the music. A device that is away does not get a second call.
+    fn call(
+        &mut self,
+        device: &DeviceId,
+        is_first: bool,
+        answer: oneshot::Sender<Result<Box<Channel>, SyncError>>,
+    ) {
+        let Some(link) = self.links.get(device) else {
+            // The one who asked can be gone.
+            let _ = answer.send(Err(SyncError::Refused(Refusal::Unpaired)));
+            return;
+        };
+        let (local, peer) = (self.local.clone(), link.peer.clone());
+        let found = addresses(&self.found.borrow());
+        self.jobs.spawn(async move {
+            let mut outcome = None;
+            if is_first {
+                let exchanged = call_to_exchange(&local, &peer, &found).await;
+                if let Err(error) = &exchanged.result
+                    && Trouble::from(error) == Trouble::Away
+                {
+                    let _ = answer.send(Err(SyncError::Silence));
+                    return Finished::Called(Some(exchanged));
+                }
+                outcome = Some(exchanged);
+            }
+            let channel = reach(&local, &peer, &found, &Purpose::Play).await;
+            let _ = answer.send(channel.map(|(_, channel)| Box::new(channel)));
+            Finished::Called(outcome)
+        });
+    }
+
     fn move_download(&mut self, progress: &Progress) {
         if self.downloads.contains_key(&progress.book)
             && let Some(download) = self.state.downloads.get_mut(&progress.book)
@@ -707,13 +800,17 @@ impl Service {
                 }
                 self.note(outcome).await?;
             }
-            Finished::Probed(None) => {}
-            Finished::Probed(Some(outcome)) => self.note(outcome).await?,
+            Finished::Called(None) => {}
+            Finished::Called(Some(outcome)) => self.note(outcome).await?,
             Finished::Visited(visit) => {
                 self.visits = self.visits.saturating_sub(1);
                 match visit {
                     Ok(Visited::Exchanged(outcome)) => self.note(outcome).await?,
                     Ok(Visited::Paired(device)) => self.meet(&device).await?,
+                    Ok(Visited::Play(device, channel)) => {
+                        // Without an owner of the music the connection ends, and the caller sees it.
+                        let _ = self.calls.send(Call::Visit(device, channel));
+                    }
                     // Whoever called sees the reason of an error.
                     Ok(Visited::Book) | Err(_) => {}
                 }
@@ -750,6 +847,7 @@ impl Service {
             result,
         } = outcome;
         if !exchanged.merged.is_empty() {
+            let _ = self.calls.send(Call::Changed(exchanged.merged.clone()));
             let _ = self.events.send(Event::Changed(exchanged.merged));
         }
         if !exchanged.sheets.is_empty() {
@@ -766,6 +864,9 @@ impl Service {
                     link.rests_until = None;
                     link.due = None;
                     link.plan(revision, self.calm);
+                    if link.is_urgent {
+                        link.due = Some(Instant::now());
+                    }
                 }
                 Err(error) => {
                     link.trouble = Some(Trouble::from(error));
@@ -887,8 +988,25 @@ async fn visit(
             send_book(&local.library, &mut channel, &book, from).await?;
             Ok(Visited::Book)
         }
+        Purpose::Play => Ok(Visited::Play(peer.device, channel)),
         // A known device pairs through the door, never here.
         Purpose::Pair { .. } => Err(SyncError::Wrong("purpose")),
+    }
+}
+
+/// Calls a device and exchanges the changes of both.
+async fn call_to_exchange(local: &Local, peer: &Peer, found: &[SocketAddr]) -> Outcome {
+    let mut exchanged = Exchanged::default();
+    let result = async {
+        let (peer, mut channel) = reach(local, peer, found, &Purpose::Exchange).await?;
+        let turn = Turn::Caller;
+        exchange(&local.library, &peer, &mut channel, turn, &mut exchanged).await
+    };
+    let result = result.await;
+    Outcome {
+        device: peer.device.clone(),
+        exchanged,
+        result,
     }
 }
 

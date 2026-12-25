@@ -3,6 +3,7 @@ use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
+use readsonance_book::Locator;
 use readsonance_director::{Config, PlayId, Signal, Source, SourceKind};
 use readsonance_library::{BookId, Library, LibraryError};
 use readsonance_music::catalog::{CatalogTrack, TrackId, VideoId};
@@ -60,6 +61,8 @@ enum Message {
     Broken(PlayId, FileProblem),
     /// Somebody wants to see the scenes of the open book.
     Scenes(oneshot::Sender<Option<(BookId, BookScenes)>>),
+    /// Somebody wants the name of the character that the open book names in a place.
+    Name(Locator, oneshot::Sender<Option<String>>),
     /// YouTube says that it does not play this video for this person.
     Unavailable(PlayId),
 }
@@ -202,6 +205,15 @@ impl Session {
         // No answer comes when the session ended.
         let (open, scenes) = scenes.await.ok()??;
         (open == *book).then_some(scenes)
+    }
+
+    /// The name of the character that the open book names in a place, in a form that the person met
+    /// already.
+    pub async fn name_at(&self, place: Locator) -> Option<String> {
+        let (answer, name) = oneshot::channel();
+        self.tell(Message::Name(place, answer));
+        // No answer comes when the session ended.
+        name.await.ok()?
     }
 
     /// The way back for the player of the browser. It does not keep the session alive.
@@ -354,6 +366,10 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
                 let scenes = self.conductor.scenes(self.clock.now());
                 // The one who asked can be gone.
                 let _ = answer.send(scenes.map(|(book, scenes)| (book.clone(), scenes)));
+            }
+            Message::Name(place, answer) => {
+                let name = self.conductor.name_at(&place, self.clock.now());
+                let _ = answer.send(name.map(str::to_owned));
             }
             Message::Loaded(result) => {
                 self.refresh.is_loading = false;

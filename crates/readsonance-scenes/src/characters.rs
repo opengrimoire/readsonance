@@ -14,6 +14,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use readsonance_book::{Book, Locator, Paragraph, ParagraphKind};
+use serde::{Deserialize, Serialize};
 
 use forms::{Form, Name};
 pub use lead::leader;
@@ -33,7 +34,8 @@ const MAX_SPELLINGS: usize = 24;
 pub type Place = (u32, u32);
 
 /// What the book does with a name in one place.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Role {
     /// Somebody of the story says the name. The person can be far away.
     Named,
