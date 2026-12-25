@@ -20,7 +20,13 @@ pub use signal::{CURVE_POINTS, Signal};
 ///
 /// The file is not music that the app can decode, or it is damaged or too long.
 pub fn listen(path: &Path, count: usize) -> Result<Listening, SoundError> {
-    let mut hearing = Hearing::open(path, None, count)?;
+    let mut packets = Fingerprinting::open(path)?;
+    let seconds = loop {
+        if let Some(fingerprint) = packets.step()? {
+            break fingerprint.seconds;
+        }
+    };
+    let mut hearing = Hearing::open(path, seconds, count)?;
     loop {
         if let Some(listening) = hearing.step()? {
             return Ok(listening);

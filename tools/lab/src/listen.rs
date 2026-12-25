@@ -6,10 +6,11 @@ use std::time::Instant;
 
 use readsonance_models::files::AUDIO_MODEL;
 use readsonance_models::{AudioEncoder, load_runtime};
+use readsonance_music::TrackTags;
 use readsonance_music::sound::{Signal, listen};
 use serde::{Deserialize, Serialize};
 
-use crate::files::{LabError, read_lines};
+use crate::files::{LabError, read_lines, write_lines};
 
 /// Threads of the model. The rest of the machine stays free.
 pub const THREADS: usize = 2;
@@ -107,4 +108,24 @@ pub fn most_memory_mb() -> Result<u64, LabError> {
         .and_then(|value| value.trim().trim_end_matches(" kB").parse::<u64>().ok())
         .ok_or("the process table has no memory value")?;
     Ok(kilobytes / 1024)
+}
+
+/// The tags that the app gives to one file, without the words of its title.
+#[derive(Serialize)]
+struct Described {
+    id: String,
+    #[serde(flatten)]
+    track: TrackTags,
+}
+
+/// Writes the tags that the app hears in the files of [`run`].
+pub fn describe(heard: &Path, output: &Path) -> Result<(), LabError> {
+    let tracks: Vec<Described> = read_lines::<Heard>(heard)?
+        .into_iter()
+        .map(|heard| Described {
+            track: readsonance_music::describe(&heard.windows, &heard.signal, None),
+            id: heard.id,
+        })
+        .collect();
+    write_lines(output, &tracks)
 }

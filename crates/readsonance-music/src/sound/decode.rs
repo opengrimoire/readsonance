@@ -3,6 +3,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::OnceLock;
 
+use symphonia::core::codecs::audio::well_known::CODEC_ID_MP3;
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::codecs::registry::CodecRegistry;
 use symphonia::core::errors::Error;
@@ -23,6 +24,8 @@ pub const MAX_SECONDS: f64 = 4.0 * 3600.0;
 /// A file with more damaged parts than this is refused.
 const MAX_DAMAGED_PACKETS: usize = 200;
 const MAX_CHANNELS: usize = 32;
+/// Most silence in the place of one damaged part, in seconds. Real parts are much shorter.
+const MAX_SILENCE: f64 = 1.0;
 const RATES: std::ops::RangeInclusive<u32> = 8_000..=384_000;
 
 /// A file cannot be used as music.
@@ -84,6 +87,9 @@ pub struct SoundFile {
     track: u32,
     time_base: Option<TimeBase>,
     rate: u32,
+    /// The lengths of the parts include silence that the encoder added and the decoder removes.
+    has_added_silence: bool,
+    channels: usize,
     seconds: Option<f64>,
     decoded: usize,
     damaged: usize,
@@ -136,13 +142,23 @@ impl SoundFile {
             .as_ref()
             .and_then(|parameters| parameters.audio())
             .ok_or(SoundError::Empty)?;
-        let decoder = codecs().make_audio_decoder(parameters, &AudioDecoderOptions::default())?;
+        // Without a header, the length of an MP3 file is only a guess, and a cut there would lose
+        // music. With one, the file also says how much silence the encoder added.
+        let is_mp3 = parameters.codec == CODEC_ID_MP3;
+        let is_guess = is_mp3 && track.delay.is_none();
+        let options = AudioDecoderOptions::default().gapless(!is_guess);
+        let decoder = codecs().make_audio_decoder(parameters, &options)?;
         let rate = parameters
             .sample_rate
             .ok_or(SoundError::Limit("no sample rate"))?;
         if !RATES.contains(&rate) {
             return Err(SoundError::Limit("sample rate"));
         }
+        let channels = parameters
+            .channels
+            .as_ref()
+            .map_or(0, |channels| channels.count())
+            .min(MAX_CHANNELS);
         let media = format.media_info();
         let seconds = track
             .num_frames
@@ -157,6 +173,8 @@ impl SoundFile {
             track: track.id,
             time_base: track.time_base,
             rate,
+            has_added_silence: is_mp3 && !is_guess,
+            channels,
             seconds,
             allowance,
             decoder,
@@ -224,13 +242,21 @@ impl SoundFile {
         })
     }
 
-    /// The length of a part in seconds, as the file says.
+    /// The length of a part in seconds, without the silence that an encoder added.
     pub(super) fn packet_seconds(&self, packet: &Packet) -> f64 {
+        let ticks = if self.has_added_silence {
+            packet
+                .dur
+                .saturating_sub(packet.trim_start)
+                .saturating_sub(packet.trim_end)
+        } else {
+            packet.dur
+        };
         self.time_base
-            .map_or(0.0, |base| in_seconds(base, packet.dur.get()))
+            .map_or(0.0, |base| in_seconds(base, ticks.get()))
     }
 
-    /// The next block of sound, or nothing at the end. Damaged parts are skipped.
+    /// The next block of sound, or nothing at the end. Damaged parts are silent.
     ///
     /// # Errors
     ///
@@ -249,7 +275,8 @@ impl SoundFile {
         }
     }
 
-    /// Decodes a part into `samples` and says how many channels it has. A damaged part has none.
+    /// Decodes a part into `samples` and says how many channels it has. A damaged part of
+    /// unknown length has none.
     fn decode(&mut self, packet: &Packet) -> Result<Option<usize>, SoundError> {
         let buffer = match self.decoder.decode(packet) {
             Ok(buffer) => buffer,
@@ -257,7 +284,7 @@ impl SoundFile {
                 if self.damaged < MAX_DAMAGED_PACKETS =>
             {
                 self.damaged += 1;
-                return Ok(None);
+                return Ok(self.silence(packet));
             }
             Err(error) => return Err(error.into()),
         };
@@ -280,10 +307,22 @@ impl SoundFile {
                 0.0
             };
         }
+        self.channels = channels;
         self.decoded += self.samples.len() / channels;
         if self.decoded as f64 > MAX_SECONDS * f64::from(self.rate) {
             return Err(SoundError::Limit("duration"));
         }
         Ok(Some(channels))
+    }
+
+    /// Puts silence in the place of a damaged part, so the sound after it keeps its time. The first
+    /// part of a song that was cut from a longer file is often like this.
+    fn silence(&mut self, packet: &Packet) -> Option<usize> {
+        let seconds = self.packet_seconds(packet).min(MAX_SILENCE);
+        let frames = (seconds * f64::from(self.rate)).round() as usize;
+        self.samples.clear();
+        self.samples.resize(frames * self.channels, 0.0);
+        self.decoded += frames;
+        (!self.samples.is_empty()).then_some(self.channels)
     }
 }

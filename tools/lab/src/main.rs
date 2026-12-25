@@ -32,6 +32,8 @@ usage: lab COMMAND
       Turns the passages of development books, and those near a span of training books, into vectors.
   listen FILES_JSONL WINDOWS RUNTIME_LIBRARY MODELS_DIR HEARD_JSONL
       Measures music files and keeps the vectors of the audio model.
+  describe HEARD_JSONL TAGS_JSONL
+      Writes the tags that the app hears in the files of `listen`, to compare them with Python.
   training-tracks SOURCES_JSONL RULES_JSON TRACKS_JSONL TRAINING_JSONL
       Chooses more tracks that teach the light classifier. None of them is in the first list.
   scenes BOOKS_JSON BOOKS_DIR PASSAGES_JSONL SPANS_JSONL LABELS_JSONL CUES_JSONL
@@ -85,6 +87,7 @@ fn run(arguments: &[&str]) -> Result<(), LabError> {
         ("listen", [files, _, runtime, models, output]) => {
             listen::run(files, values[1].parse()?, runtime, models, output)
         }
+        ("describe", [heard, output]) => listen::describe(heard, output),
         ("scenes", [list, folder, embedded, spans, labels, output]) => {
             scenes::run(list, folder, embedded, spans, labels, output)
         }

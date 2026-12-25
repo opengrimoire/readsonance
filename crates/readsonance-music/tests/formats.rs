@@ -130,9 +130,14 @@ fn a_file_can_start_later() {
 #[test]
 fn a_fingerprint_knows_the_length_and_ignores_the_labels() {
     for name in FORMATS {
-        let found = fingerprint(&sounds().join(name));
-        let seconds = found.seconds.unwrap();
+        let path = sounds().join(name);
+        let seconds = fingerprint(&path).seconds.unwrap();
         assert!((seconds - SECONDS).abs() < 0.1, "{name}: {seconds} s");
+        let decoded = listen(&path, 1).unwrap().seconds;
+        assert!(
+            (seconds - decoded).abs() < 0.02,
+            "{name}: {seconds} s and {decoded} s"
+        );
     }
     let original = std::fs::read(sounds().join("flac.flac")).unwrap();
     let place = original
@@ -161,6 +166,32 @@ fn a_cut_file_plays_until_the_cut() {
         );
         assert_eq!(heard.windows.len(), 1);
     }
+}
+
+#[test]
+fn a_file_without_a_length_plays_to_its_end() {
+    // Noise and then a calm tone, with a variable bit rate and nothing that says the length. A guess
+    // from the first parts is much too short.
+    let path = sounds().join("variable.mp3");
+    let heard = listen(&path, 1).unwrap().seconds;
+    assert!((SECONDS..SECONDS + 0.1).contains(&heard), "{heard}");
+}
+
+#[test]
+fn a_damaged_part_does_not_move_the_sound_after_it() {
+    let mut bytes = std::fs::read(sounds().join("variable.mp3")).unwrap();
+    let whole = listen(&sounds().join("variable.mp3"), 1).unwrap().seconds;
+    let headers: Vec<usize> = bytes
+        .windows(2)
+        .enumerate()
+        .filter(|(_, pair)| *pair == [0xff, 0xfb])
+        .map(|(index, _)| index)
+        .collect();
+    // The values after the header of one part are not possible.
+    let part = headers[headers.len() / 2] + 4;
+    bytes[part..part + 32].fill(0xff);
+    let heard = listen(&made("one-damaged.mp3", &bytes), 1).unwrap().seconds;
+    assert!((heard - whole).abs() < 0.001, "{heard} and {whole}");
 }
 
 #[test]

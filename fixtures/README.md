@@ -26,3 +26,9 @@ ffmpeg -f lavfi -i "aevalsrc=exprs=0.3*sin(2*PI*440*t)|0.3*sin(2*PI*660*t):s=441
 ```
 
 The files without compression use 8,000 Hz, so they stay small. `adts.aac` has no labels, and `video.mp4` has a black picture.
+
+`variable.mp3` is noise and then a calm tone, with a variable bit rate and no header, so nothing in it says its length:
+
+```
+ffmpeg -f lavfi -i "anoisesrc=d=0.5:a=0.5:r=44100:seed=7" -f lavfi -i "sine=f=440:d=2.5:r=44100" -filter_complex "[0][1]concat=n=2:v=0:a=1,aformat=channel_layouts=stereo" -c:a libmp3lame -q:a 6 -write_xing 0 -id3v2_version 0 -fflags +bitexact variable.mp3
+```
