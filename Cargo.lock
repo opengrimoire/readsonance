@@ -1242,12 +1242,18 @@ dependencies = [
 [[package]]
 name = "readsonance-director"
 version = "0.1.0"
+dependencies = [
+ "readsonance-music",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "readsonance-lab"
 version = "0.1.0"
 dependencies = [
  "readsonance-book",
+ "readsonance-director",
  "readsonance-models",
  "readsonance-music",
  "readsonance-scenes",
