@@ -1,6 +1,7 @@
 /** Opens one fixture in the view alone, and gives the tests what they measure. */
 import { fixtureBackend, FIXTURES } from "../src/lib/backend/fixtures.ts";
 import type { Locator } from "../src/lib/reader/locator.ts";
+import { newSession } from "../src/lib/reader/session.ts";
 import type { ReadingStyle } from "../src/lib/reader/style.ts";
 import { DEFAULT_STYLE } from "../src/lib/reader/style.ts";
 import { SectionText } from "../src/lib/reader/text.ts";
@@ -24,23 +25,37 @@ interface Mistake {
 export class Harness {
   readonly moves: Place[] = [];
   readonly failures: string[] = [];
+  readonly damages: string[] = [];
   #view: BookView | null = null;
   #id = "";
 
-  /** Opens a fixture. */
-  async open(id: string, style: Partial<ReadingStyle> = {}): Promise<void> {
+  /**
+   * Opens a fixture.
+   *
+   * @param id - The fixture.
+   * @param style - Choices that differ from the normal ones.
+   * @param changes - Other content for some files. `null` makes a file fail.
+   */
+  async open(
+    id: string,
+    style: Partial<ReadingStyle> = {},
+    changes: Readonly<Record<string, string | null>> = {},
+  ): Promise<void> {
     this.#view?.close();
     this.#id = id;
+    fixtureBackend.changes.clear();
+    for (const [path, text] of Object.entries(changes)) fixtureBackend.changes.set(path, text);
     this.#view = await BookView.open(this.#container, {
       backend: fixtureBackend,
       id,
-      opened: await fixtureBackend.openBook(id),
+      opened: await fixtureBackend.openBook(id, newSession()),
       style: { ...DEFAULT_STYLE, ...style },
       colors: COLORS,
       events: {
         moved: (place) => this.moves.push(place),
         tapped: () => undefined,
         pressed: () => undefined,
+        damaged: (reason) => this.damages.push(String(reason)),
         failed: (reason) => this.failures.push(String(reason)),
       },
     });

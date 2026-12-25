@@ -11,11 +11,13 @@
   import { AnalysisView } from "../analysis.svelte.ts";
   import type { Backend, BookEntry, Found, OpenedBook } from "../backend/types.ts";
   import { t } from "../i18n/index.svelte.ts";
+  import { Latest } from "../latest.ts";
   import type { Notices } from "../notices.svelte.ts";
   import type { Preferences } from "../preferences.svelte.ts";
   import { pageColors } from "../preferences.svelte.ts";
   import type { Locator } from "../reader/locator.ts";
   import { chapterAt, progressAt } from "../reader/progress.ts";
+  import { newSession } from "../reader/session.ts";
   import type { ReadingStyle } from "../reader/style.ts";
   import { limitNumber, NUMBERS } from "../reader/style.ts";
   import type { Place } from "../reader/view.ts";
@@ -72,16 +74,25 @@
   const analysis = new AnalysisView(backend, explain);
   $effect(() => analysis.follow());
 
+  const places = new Latest<Locator>((locator) => backend.savePlace(book.id, locator), explain);
+
+  /** One notice is enough for all the damaged parts of a book. */
+  function damaged(reason: unknown): void {
+    console.warn(reason);
+    notices.add(t("reader.damaged", { name: book.title ?? t("library.unknownTitle") }));
+  }
+
   function moved(next: Place): void {
     const before = place;
     place = next;
     if (next.jump && before) history = [...history, before.start].slice(-HISTORY_LIMIT);
     if (!next.jump && panel === null) controls = false;
-    backend.savePlace(book.id, next.start).catch(explain);
+    places.set(next.start);
   }
 
   /** Shows the pages while the element is on the screen. */
   function showPages(container: HTMLElement): () => void {
+    const session = newSession();
     let isClosed = false;
     const isCurrent = (): boolean => !isClosed;
     let shown: BookView | null = null;
@@ -90,7 +101,7 @@
       shown = null;
     };
     const start = async (): Promise<void> => {
-      const answer = await backend.openBook(book.id);
+      const answer = await backend.openBook(book.id, session);
       if (!isCurrent()) return;
       opened = answer;
       shown = await BookView.open(container, {
@@ -99,21 +110,25 @@
         opened: answer,
         style: preferences.style,
         colors: pageColors(),
-        events: { moved, tapped, pressed, failed: explain },
+        events: { moved, tapped, pressed, damaged, failed: explain },
       });
       if (isCurrent()) view = shown;
       else closePages();
     };
     untrack(() => {
       start().catch((reason: unknown) => {
+        if (!isCurrent()) {
+          console.warn("The book closed before it was open.", reason);
+          return;
+        }
         explain(reason);
-        if (isCurrent()) onclose();
+        onclose();
       });
     });
     return () => {
       isClosed = true;
       closePages();
-      backend.closeBook().catch(explain);
+      backend.closeBook(session).catch(explain);
     };
   }
 

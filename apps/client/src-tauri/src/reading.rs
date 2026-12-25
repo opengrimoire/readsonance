@@ -35,10 +35,15 @@ pub struct OpenedBook {
     place: Option<Locator>,
 }
 
-/// Opens a book. Only one is open at a time.
+/// Opens a book, and closes the one before. The session is a number that only grows.
 #[tauri::command]
-pub async fn open_book(app: State<'_, App>, id: String) -> Result<OpenedBook, AppError> {
+pub async fn open_book(
+    app: State<'_, App>,
+    id: String,
+    session: u64,
+) -> Result<OpenedBook, AppError> {
     let book = book_id(id)?;
+    app.begin(session)?;
     let contents = app.library.contents(&book).await?;
     let place = app
         .library
@@ -56,8 +61,13 @@ pub async fn open_book(app: State<'_, App>, id: String) -> Result<OpenedBook, Ap
             path,
         })
         .collect();
-    or_log(app.analysis.open(book.clone(), place));
-    app.set_open(Some(OpenArchive { book, archive }))?;
+    let open = OpenArchive {
+        book: book.clone(),
+        archive,
+    };
+    app.finish(session, open, || {
+        or_log(app.analysis.open(book, place));
+    })?;
     Ok(OpenedBook {
         sections: contents.sections,
         chapters: contents.chapters,
@@ -66,11 +76,10 @@ pub async fn open_book(app: State<'_, App>, id: String) -> Result<OpenedBook, Ap
     })
 }
 
-/// Closes the open book.
+/// Closes the book of a session. Nothing happens when a newer one is open.
 #[tauri::command(async)]
-pub fn close_book(app: State<'_, App>) -> Result<(), AppError> {
-    or_log(app.analysis.close());
-    app.set_open(None)
+pub fn close_book(app: State<'_, App>, session: u64) -> Result<(), AppError> {
+    app.close(session, || or_log(app.analysis.close()))
 }
 
 /// A text file of the open book, or nothing when the book does not have it.

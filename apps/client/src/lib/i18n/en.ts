@@ -25,6 +25,7 @@ export const en = {
   "reader.manyResults": "First {count} results",
   "reader.appearance": "Appearance",
   "reader.return": "Return to where you were",
+  "reader.damaged": "Some parts of {name} are damaged and do not appear.",
   "reader.percent": "{percent}%",
 
   "music.title": "Music",

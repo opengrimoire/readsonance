@@ -93,3 +93,42 @@ test("the size of the text also changes a size that the book fixes", async ({ pa
   });
   expect(sizes).toEqual(["24px", "48px"]);
 });
+
+test("a text that scrolls still moves after its first and its last line", async ({ page }) => {
+  await openHarness(page, "alice", { flow: "scroll" });
+  const places = await page.evaluate(async () => {
+    const { harness } = window;
+    const { view } = harness;
+    const seen: (number | undefined)[] = [];
+    await view.goTo({ section: 0, offset: 0, context: 0 });
+    for (let turn = 0; turn < 3; turn += 1) await view.previous();
+    await view.next();
+    await harness.settle();
+    seen.push(view.place?.start.offset);
+    await view.goTo({ section: 2, offset: 1, context: 0 });
+    for (let turn = 0; turn < 60; turn += 1) await view.next();
+    await harness.settle();
+    seen.push(view.place?.start.offset);
+    await view.previous();
+    await harness.settle();
+    seen.push(view.place?.start.offset);
+    return seen;
+  });
+  const [afterStart = 0, atEnd = 0, before = 0] = places;
+  expect(afterStart).toBeGreaterThan(0);
+  expect(before).toBeLessThan(atEnd);
+});
+
+test("a jump during another movement does not give a wrong place", async ({ page }) => {
+  await openHarness(page, "alice");
+  const result = await page.evaluate(async () => {
+    const { harness } = window;
+    const { view } = harness;
+    await view.goTo({ section: 1, offset: 0, context: 0 });
+    await Promise.all([view.next(), view.goTo({ section: 2, offset: 500, context: 0 })]);
+    await harness.settle();
+    const { place } = view;
+    return { place, visible: place && harness.isVisible(place.start) };
+  });
+  expect(result.visible).toBe(true);
+});

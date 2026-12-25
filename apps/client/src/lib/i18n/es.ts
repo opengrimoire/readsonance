@@ -27,6 +27,7 @@ export const es: Catalog = {
   "reader.manyResults": "Primeros {count} resultados",
   "reader.appearance": "Apariencia",
   "reader.return": "Volver a donde estabas",
+  "reader.damaged": "Algunas partes de {name} están dañadas y no aparecen.",
   "reader.percent": "{percent} %",
 
   "music.title": "Música",

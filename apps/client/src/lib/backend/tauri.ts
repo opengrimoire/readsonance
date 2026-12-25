@@ -58,8 +58,8 @@ export const tauriBackend: Backend = {
   },
   openedWith: () => call<AddedFile | null>("opened_with"),
 
-  openBook: (id) => call<OpenedBook>("open_book", { id }),
-  closeBook: () => call<undefined>("close_book"),
+  openBook: (id, session) => call<OpenedBook>("open_book", { id, session }),
+  closeBook: (session) => call<undefined>("close_book", { session }),
   readText: (id, path) => call<string | null>("read_text", { id, path }),
   readFile: (id, path) => callForFile("read_file", { id, path }),
   savePlace: (id, place) => call<undefined>("save_place", { id, place }),

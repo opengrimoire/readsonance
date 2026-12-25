@@ -65,6 +65,8 @@ const ANALYSIS: Readonly<Record<string, AnalysisStatus>> = {
 
 /** The state of the fake library. An address such as `?books=alice,quiroga&place=alice:1:200` sets it. */
 class FixtureBackend implements Backend {
+  /** Other content for some files of the books. `null` makes a file fail. */
+  readonly changes = new Map<string, string | null>();
   readonly #books: string[];
   readonly #opened: string | null;
   readonly #places = new Map<string, Locator>();
@@ -116,6 +118,12 @@ class FixtureBackend implements Backend {
     return book;
   }
 
+  #changed(path: string): string | undefined {
+    const text = this.changes.get(path);
+    if (text === null) throw new Error(`${path} is damaged`);
+    return text;
+  }
+
   async #file(id: string, path: string): Promise<Response | null> {
     const address = filesOf(id).get(path);
     return address === undefined ? null : fetch(address);
@@ -159,10 +167,12 @@ class FixtureBackend implements Backend {
   closeBook = (): Promise<void> => Promise.resolve();
 
   readText = async (id: string, path: string): Promise<string | null> =>
-    (await this.#file(id, path))?.text() ?? null;
+    this.#changed(path) ?? (await this.#file(id, path))?.text() ?? null;
 
   readFile = async (id: string, path: string): Promise<ArrayBuffer | null> =>
-    (await this.#file(id, path))?.arrayBuffer() ?? null;
+    this.#changed(path) === undefined
+      ? ((await this.#file(id, path))?.arrayBuffer() ?? null)
+      : null;
 
   savePlace = (id: string, place: Locator): Promise<void> => {
     this.#places.set(id, place);

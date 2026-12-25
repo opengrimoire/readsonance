@@ -11,7 +11,7 @@ test("a hostile book runs nothing, calls nobody and stays in its frame", async (
   await page.waitForFunction(() => "harness" in window);
   const hasText = await page.evaluate(async () => {
     await window.harness.open("hostile");
-    return (await window.fixtureBackend.openBook("hostile")).sections.map((it) => it.length > 0);
+    return (await window.fixtureBackend.openBook("hostile", 1)).sections.map((it) => it.length > 0);
   });
   const address = page.url();
 

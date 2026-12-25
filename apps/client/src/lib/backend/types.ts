@@ -123,8 +123,15 @@ export interface Backend {
   /** The file that the person opened together with the app. */
   openedWith(): Promise<AddedFile | null>;
 
-  openBook(id: string): Promise<OpenedBook>;
-  closeBook(): Promise<void>;
+  /**
+   * Opens a book, and closes the one before.
+   *
+   * @param id - The book.
+   * @param session - A number from `newSession`. An older one than the last does nothing and fails.
+   */
+  openBook(id: string, session: number): Promise<OpenedBook>;
+  /** Closes the book of a session. Nothing happens when a newer one is open. */
+  closeBook(session: number): Promise<void>;
   readText(id: string, path: string): Promise<string | null>;
   readFile(id: string, path: string): Promise<ArrayBuffer | null>;
   savePlace(id: string, place: Locator): Promise<void>;

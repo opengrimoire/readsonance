@@ -7,11 +7,19 @@ declare module "*/vendor/foliate-js/epub.js" {
     readonly id: string;
     readonly linear: string | null;
     readonly size: number;
-    load(): Promise<string>;
-    unload(): void;
+    /** Gives the address of the page. It is empty when the book does not have it. */
+    load: () => Promise<string | null>;
+    unload: () => void;
     createDocument(): Promise<Document>;
     /** Gives the path in the archive of a link in this section. */
     resolveHref(href: string): string;
+  }
+
+  /** A file that the package lists. */
+  export interface ManifestItem {
+    /** Its path in the archive. */
+    readonly href: string;
+    mediaType: string | null;
   }
 
   /** What the book asks the loader. */
@@ -40,6 +48,7 @@ declare module "*/vendor/foliate-js/epub.js" {
     constructor(loader: EpubLoader);
     init(): Promise<this>;
     readonly sections: readonly EpubSection[];
+    readonly resources: { readonly manifest: readonly ManifestItem[] };
     readonly rendition?: { readonly layout?: string };
     readonly dir?: string;
     readonly transformTarget: EventTarget;
@@ -72,6 +81,14 @@ declare module "*/vendor/foliate-js/paginator.js" {
     prev(distance?: number): Promise<void>;
     next(distance?: number): Promise<void>;
     setStyles(styles: string | readonly [string, string]): void;
+    /** Whether the text scrolls, instead of turning pages. */
+    readonly scrolled: boolean;
+    /** Where the screen starts in the section, in pixels. */
+    readonly start: number;
+    /** Where the screen ends in the section, in pixels. */
+    readonly end: number;
+    /** The size of the section, in pixels. */
+    readonly viewSize: number;
     getContents(): { index: number; doc: Document }[];
     destroy(): void;
   }

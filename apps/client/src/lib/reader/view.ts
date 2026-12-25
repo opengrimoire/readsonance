@@ -20,6 +20,8 @@ const TURN_ZONE = 0.3;
 const WHEEL_PAUSE = 250;
 /** How far an arrow key moves the text when it scrolls, in pixels. */
 const LINE_STEP = 64;
+/** The layout counts the text as complete this near to its end, in pixels. */
+const SCROLL_END = 2;
 
 /** What a person sees now. */
 export interface Place {
@@ -39,6 +41,8 @@ export interface ViewEvents {
   readonly tapped: () => void;
   /** The person pressed a key while the page had the focus. */
   readonly pressed: (event: KeyboardEvent) => void;
+  /** A part of the book does not appear, because its file is damaged or missing. */
+  readonly damaged: (reason: unknown) => void;
   /** Something failed after the book opened. */
   readonly failed: (reason: unknown) => void;
 }
@@ -97,12 +101,18 @@ export class BookView {
    * @param options - The book and how to show it.
    */
   static async open(container: Element, options: ViewOptions): Promise<BookView> {
-    const book = await loadBook(options.backend, options.id, options.opened);
+    const { backend, id, opened, events } = options;
+    const book = await loadBook(backend, id, opened, events.damaged);
     const view = new BookView(options, book);
-    container.replaceChildren(view.#layout);
-    view.#layout.open(book);
-    view.setStyle(options.style, options.colors);
-    await view.goTo(options.opened.place ?? { section: 0, offset: 0, context: 0 });
+    try {
+      container.replaceChildren(view.#layout);
+      view.#layout.open(book);
+      view.setStyle(options.style, options.colors);
+      await view.goTo(opened.place ?? { section: 0, offset: 0, context: 0 });
+    } catch (reason) {
+      view.close();
+      throw reason;
+    }
     return view;
   }
 
@@ -134,12 +144,12 @@ export class BookView {
 
   /** Shows the next page. */
   async next(): Promise<void> {
-    await this.#layout.next();
+    await this.#move(1);
   }
 
   /** Shows the page before. */
   async previous(): Promise<void> {
-    await this.#layout.prev();
+    await this.#move(-1);
   }
 
   /**
@@ -179,13 +189,36 @@ export class BookView {
     this.#book.destroy();
   }
 
+  /** Moves by a page, or by a distance when the text scrolls. */
+  async #move(direction: 1 | -1, distance?: number): Promise<void> {
+    if (this.#isAtEdge(direction)) return;
+    await (direction > 0 ? this.#layout.next(distance) : this.#layout.prev(distance));
+  }
+
+  /**
+   * Whether a text that scrolls has nothing more on one side. The layout would look for a section
+   * that does not exist, and would not move again.
+   */
+  #isAtEdge(direction: 1 | -1): boolean {
+    const layout = this.#layout;
+    if (layout instanceof FixedLayout || !layout.scrolled) return false;
+    const { start, end, viewSize } = layout;
+    if (direction > 0 ? viewSize - end > SCROLL_END : start > 0) return false;
+    const index = layout.getContents()[0]?.index;
+    if (index === undefined) return true;
+    const { sections } = this.#book;
+    const others = direction > 0 ? sections.slice(index + 1) : sections.slice(0, index);
+    return !others.some((section) => section.linear !== "no");
+  }
+
   /** Moves to a place. Says whether the text around it is really there. */
   async #show(locator: Locator): Promise<boolean> {
     const index = this.#sections.toLayout(locator.section) ?? 0;
     // Zero is the context of a place that never had one, such as the start of a new book.
     let isExact = locator.context === 0;
-    this.#target = locator;
-    await this.#layout.goTo({
+    // A layout with pages sets the target below, because it ignores a jump during another movement.
+    if (this.#layout instanceof FixedLayout) this.#target = locator;
+    await this.#jump({
       index,
       anchor: (document) => {
         const text = this.#text(document, index);
@@ -306,8 +339,7 @@ export class BookView {
   scrollLines(lines: number): boolean {
     if (!this.#isScrolled) return false;
     const distance = Math.abs(lines) * LINE_STEP;
-    const move = lines > 0 ? this.#layout.next(distance) : this.#layout.prev(distance);
-    move.catch(this.#options.events.failed);
+    this.#move(lines > 0 ? 1 : -1, distance).catch(this.#options.events.failed);
     return true;
   }
 
@@ -324,8 +356,7 @@ export class BookView {
   }
 
   async #follow(link: Element, index: number): Promise<void> {
-    const href =
-      link.getAttribute("href") ?? link.getAttributeNS("http://www.w3.org/1999/xlink", "href");
+    const href = link.getAttribute("href");
     const section = this.#book.sections[index];
     if (!href || !section) return;
     if (/^https?:/i.test(href)) {
@@ -347,7 +378,16 @@ export class BookView {
       this.#target = text.locator(offset);
       return element ?? 0;
     };
-    await this.#layout.goTo({ index, anchor });
+    await this.#jump({ index, anchor });
+  }
+
+  /** Goes to a place. A later movement must not take its target, also when the jump fails. */
+  async #jump(target: Target): Promise<void> {
+    try {
+      await this.#layout.goTo(target);
+    } finally {
+      this.#target = null;
+    }
   }
 
   #paintMark(): void {
