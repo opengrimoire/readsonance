@@ -4,6 +4,7 @@
 mod analysis;
 mod books;
 mod error;
+mod music;
 mod reading;
 mod settings;
 mod state;
@@ -14,6 +15,7 @@ use readsonance_book::Limits;
 use readsonance_library::{Library, SystemTime};
 use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
 
+use crate::music::Music;
 use crate::state::App;
 
 /// The folder of the library inside the data folder of the app.
@@ -41,7 +43,9 @@ pub fn run() -> Result<(), tauri::Error> {
                 Ok::<_, Box<dyn std::error::Error>>((library, opened_with))
             })?;
             let analysis = analysis::start(tauri.handle(), library.clone())?;
-            tauri.manage(App::new(library, analysis, opened_with));
+            let music = Music::start(tauri.handle(), library.clone(), &analysis);
+            let music = tauri::async_runtime::block_on(music)?;
+            tauri.manage(App::new(library, analysis, music, opened_with));
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -78,6 +82,16 @@ pub fn run() -> Result<(), tauri::Error> {
             reading::resolve_place,
             reading::search_book,
             reading::open_link,
+            music::music_overview,
+            music::choose_music_folder,
+            music::remove_music_folder,
+            music::scan_music,
+            music::scan_status,
+            music::list_tracks,
+            music::track_tags,
+            music::correct_tracks,
+            music::player_view,
+            music::control_player,
             settings::read_setting,
             settings::save_setting,
         ])

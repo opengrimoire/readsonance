@@ -74,7 +74,10 @@
   const analysis = new AnalysisView(backend, "book", explain);
   $effect(() => analysis.follow());
 
-  const places = new Latest<Locator>((locator) => backend.savePlace(book.id, locator), explain);
+  const places = new Latest<Place>(
+    ({ start, end }) => backend.savePlace(book.id, start, end),
+    explain,
+  );
 
   /** One notice is enough for all the damaged parts of a book. */
   function damaged(reason: unknown): void {
@@ -87,7 +90,7 @@
     place = next;
     if (next.jump && before) history = [...history, before.start].slice(-HISTORY_LIMIT);
     if (!next.jump && panel === null) controls = false;
-    places.set(next.start);
+    places.set(next);
   }
 
   /** Shows the pages while the element is on the screen. */

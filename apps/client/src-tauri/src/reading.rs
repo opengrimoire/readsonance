@@ -2,6 +2,7 @@
 
 use readsonance_book::{Archive, BookError, Chapter, Found, Locator};
 use readsonance_library::{Library, SectionEntry};
+use readsonance_playback::Input;
 use serde::Serialize;
 use tauri::ipc::Response;
 use tauri::{AppHandle, State};
@@ -65,7 +66,10 @@ pub async fn open_book(
         book: book.clone(),
         archive,
     };
+    let lengths = contents.sections.iter().map(|section| section.length);
+    let opened = Input::Opened(book.clone(), lengths.collect());
     app.finish(session, open, || {
+        app.music.session.send(opened);
         or_log(app.analysis.open(book, place));
     })?;
     Ok(OpenedBook {
@@ -79,7 +83,10 @@ pub async fn open_book(
 /// Closes the book of a session. Nothing happens when a newer one is open.
 #[tauri::command(async)]
 pub fn close_book(app: State<'_, App>, session: u64) -> Result<(), AppError> {
-    app.close(session, || or_log(app.analysis.close()))
+    app.close(session, || {
+        app.music.session.send(Input::Closed);
+        or_log(app.analysis.close());
+    })
 }
 
 /// A text file of the open book, or nothing when the book does not have it.
@@ -99,10 +106,24 @@ pub fn read_file(app: State<'_, App>, id: String, path: String) -> Result<Respon
     Ok(Response::new(bytes.unwrap_or_default()))
 }
 
-/// Stores where the person is.
+/// Stores where the person is. `end` is the offset after the last text on the screen, in the same
+/// section.
 #[tauri::command]
-pub async fn save_place(app: State<'_, App>, id: String, place: Locator) -> Result<(), AppError> {
+pub async fn save_place(
+    app: State<'_, App>,
+    id: String,
+    place: Locator,
+    end: u32,
+) -> Result<(), AppError> {
     let book = book_id(id)?;
+    app.music.session.send(Input::Shown {
+        book: book.clone(),
+        start: place,
+        end: Locator {
+            offset: end.max(place.offset),
+            ..place
+        },
+    });
     app.library.save_position(&book, &place).await?;
     or_log(app.analysis.moved(book, place));
     Ok(())

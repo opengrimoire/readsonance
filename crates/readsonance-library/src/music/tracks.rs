@@ -4,6 +4,7 @@ use readsonance_music::catalog::TrackId;
 use readsonance_music::folder::{FileProblem, path_in};
 use readsonance_music::vocabulary::Vocals;
 use readsonance_music::{Guess, METHOD, SoundVector, TrackAnalysis, TrackTags, guess};
+use serde::Serialize;
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
@@ -61,7 +62,7 @@ pub struct FailedFile {
 }
 
 /// How much music this device has.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct MusicCount {
     /// The tracks that can play.
     pub tracks: u32,

@@ -3571,7 +3571,10 @@ version = "0.1.0"
 dependencies = [
  "readsonance-analysis",
  "readsonance-book",
+ "readsonance-director",
  "readsonance-library",
+ "readsonance-music",
+ "readsonance-playback",
  "serde",
  "serde_json",
  "tauri",

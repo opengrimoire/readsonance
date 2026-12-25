@@ -66,7 +66,8 @@ enum Command {
     NewMusic,
 }
 
-/// The analysis that runs in the background. It ends when this value is dropped.
+/// The analysis that runs in the background. It ends when the last copy is dropped.
+#[derive(Clone)]
 pub struct Analysis {
     commands: UnboundedSender<Command>,
     book: watch::Receiver<Status>,

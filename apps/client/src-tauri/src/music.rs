@@ -1,0 +1,380 @@
+//! The music of the person: its folders, its tags and the player.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use readsonance_analysis::{Analysis, Status, Subject};
+use readsonance_director::{Source, SourceKind};
+use readsonance_library::{Correction, Library, MusicCount, ScanProgress};
+use readsonance_music::catalog::{TrackId, starter};
+use readsonance_music::folder::FileProblem;
+use readsonance_music::vocabulary::Vocals;
+use readsonance_playback::{Input, Session, SystemOutput, TagsFrom, TagsSummary, View};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_dialog::DialogExt;
+use tokio::sync::{Notify, oneshot, watch};
+
+use crate::error::{AppError, ErrorCode};
+use crate::state::App;
+
+/// The event with a new [`View`] of the player.
+const PLAYER_CHANGED: &str = "player-changed";
+/// The event with a new [`ScanStatus`].
+const SCAN_CHANGED: &str = "scan-changed";
+/// The event that says that the tracks or their tags changed.
+const TRACKS_CHANGED: &str = "tracks-changed";
+/// The window gets each kind of change at most this often, because a scan has thousands.
+const LEAST_STEP: Duration = Duration::from_millis(100);
+
+/// What the scan of the folders does now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", tag = "state")]
+pub enum ScanStatus {
+    /// Nothing.
+    Idle,
+    /// It looks for files that changed, and opens them.
+    Scanning {
+        /// The files that it opened.
+        done: usize,
+        /// The files that it has to open. It is 0 until it knows them.
+        total: usize,
+    },
+    /// It stopped with an error.
+    Failed {
+        /// The technical reason.
+        detail: String,
+    },
+}
+
+/// The music of the app.
+pub struct Music {
+    /// Plays the music.
+    pub session: Session,
+    scan: watch::Receiver<ScanStatus>,
+    scan_wanted: Arc<Notify>,
+}
+
+impl Music {
+    /// Starts the player, and joins it with the analysis and the window.
+    pub async fn start(
+        tauri: &AppHandle,
+        library: Library,
+        analysis: &Analysis,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let (session, run) =
+            Session::start(library.clone(), starter()?, SystemOutput, |_| {}).await?;
+        tauri::async_runtime::spawn(run);
+        follow_analysis(session.clone(), analysis);
+        send_changes(tauri.clone(), session.view(), PLAYER_CHANGED, View::clone);
+        send_changes(tauri.clone(), session.pool(), TRACKS_CHANGED, |_| ());
+
+        let (status, scan) = watch::channel(ScanStatus::Idle);
+        let scan_wanted = Arc::new(Notify::new());
+        scan_wanted.notify_one();
+        let scanner = Scanner {
+            library,
+            session: session.clone(),
+            analysis: analysis.clone(),
+            status,
+            wanted: Arc::clone(&scan_wanted),
+        };
+        tauri::async_runtime::spawn(scanner.run());
+        send_changes(tauri.clone(), scan.clone(), SCAN_CHANGED, ScanStatus::clone);
+        Ok(Self {
+            session,
+            scan,
+            scan_wanted,
+        })
+    }
+}
+
+/// Sends the last value to the window after it changes.
+fn send_changes<Value, Payload>(
+    window: AppHandle,
+    mut values: watch::Receiver<Value>,
+    event: &'static str,
+    read: fn(&Value) -> Payload,
+) where
+    Value: Send + Sync + 'static,
+    Payload: Serialize + Clone + Send + 'static,
+{
+    tauri::async_runtime::spawn(async move {
+        while values.changed().await.is_ok() {
+            let payload = read(&values.borrow_and_update());
+            if let Err(error) = window.emit(event, payload) {
+                eprintln!("The window did not get an event: {error}");
+            }
+            tokio::time::sleep(LEAST_STEP).await;
+        }
+    });
+}
+
+/// Gives the scenes and the tracks that the analysis finds to the player.
+fn follow_analysis(session: Session, analysis: &Analysis) {
+    let mut cues = analysis.cues();
+    let player = session.clone();
+    tauri::async_runtime::spawn(async move {
+        while cues.changed().await.is_ok() {
+            let Some(cues) = cues.borrow_and_update().clone() else {
+                continue;
+            };
+            player.send(Input::Cues {
+                book: cues.book,
+                sheet: cues.sheet,
+                complete: cues.complete,
+            });
+        }
+    });
+    let mut status = analysis.status(Subject::Music);
+    tauri::async_runtime::spawn(async move {
+        while status.changed().await.is_ok() {
+            match *status.borrow_and_update() {
+                Status::Working { .. } | Status::Waiting { .. } => session.music_heard(),
+                Status::Complete => session.music_changed(),
+                _ => {}
+            }
+        }
+    });
+}
+
+/// Scans the folders each time that somebody asks. Only one scan runs at a time.
+struct Scanner {
+    library: Library,
+    session: Session,
+    analysis: Analysis,
+    status: watch::Sender<ScanStatus>,
+    wanted: Arc<Notify>,
+}
+
+impl Scanner {
+    async fn run(self) {
+        loop {
+            self.wanted.notified().await;
+            self.status
+                .send_replace(ScanStatus::Scanning { done: 0, total: 0 });
+            let progress = |ScanProgress { done, total }| {
+                self.status
+                    .send_replace(ScanStatus::Scanning { done, total });
+                // The first files can play before the scan ends.
+                self.session.music_heard();
+            };
+            let status = match self.library.scan_music(progress).await {
+                // A change of the folders stopped it, and also asked for a new one.
+                Ok(scan) if !scan.complete => continue,
+                Ok(scan) => {
+                    if scan.changed {
+                        self.session.music_changed();
+                        crate::analysis::or_log(self.analysis.new_music());
+                    }
+                    ScanStatus::Idle
+                }
+                Err(error) => ScanStatus::Failed {
+                    detail: error.to_string(),
+                },
+            };
+            self.status.send_replace(status);
+        }
+    }
+}
+
+/// A folder with music.
+#[derive(Debug, Serialize)]
+pub struct FolderView {
+    id: i64,
+    path: String,
+}
+
+/// A file that the app cannot play.
+#[derive(Debug, Serialize)]
+pub struct FailedView {
+    path: String,
+    problem: FileProblem,
+}
+
+/// All that the page of the music shows above the tracks.
+#[derive(Debug, Serialize)]
+pub struct MusicOverview {
+    folders: Vec<FolderView>,
+    count: MusicCount,
+    failed: Vec<FailedView>,
+}
+
+/// A track in the list.
+#[derive(Debug, Serialize)]
+pub struct TrackEntry {
+    id: TrackId,
+    title: String,
+    artist: Option<String>,
+    album: Option<String>,
+    number: Option<u32>,
+    vocals: Option<Vocals>,
+    tags_from: Option<TagsFrom>,
+    blocked: bool,
+}
+
+/// What the person does with the player.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case", tag = "action", content = "value")]
+pub enum Control {
+    /// Turns the music on or off.
+    Music(bool),
+    /// Pauses the track.
+    Pause,
+    /// Continues.
+    Resume,
+    /// Asks for another track.
+    Skip,
+    /// Changes the volume, from 0 to 1.
+    Volume(f32),
+    /// Chooses the players.
+    Sources(BTreeSet<SourceKind>),
+}
+
+impl From<Control> for Input {
+    fn from(control: Control) -> Self {
+        match control {
+            Control::Music(on) => Self::Music(on),
+            Control::Pause => Self::Pause,
+            Control::Resume => Self::Resume,
+            Control::Skip => Self::Skip,
+            Control::Volume(volume) => Self::Volume(volume),
+            Control::Sources(wanted) => Self::Wanted(wanted),
+        }
+    }
+}
+
+fn shown(path: &Path) -> String {
+    path.display().to_string()
+}
+
+/// The folders, and how much of the music works.
+#[tauri::command]
+pub async fn music_overview(app: State<'_, App>) -> Result<MusicOverview, AppError> {
+    let folders = app.library.music_folders().await?;
+    let failed = app.library.failed_music().await?;
+    Ok(MusicOverview {
+        folders: folders
+            .into_iter()
+            .map(|folder| FolderView {
+                id: folder.id,
+                path: shown(&folder.path),
+            })
+            .collect(),
+        count: app.library.music_count().await?,
+        failed: failed
+            .into_iter()
+            .map(|file| FailedView {
+                path: shown(&file.path),
+                problem: file.problem,
+            })
+            .collect(),
+    })
+}
+
+/// Lets the person choose a folder with music. Says whether they chose one.
+#[tauri::command]
+pub async fn choose_music_folder(handle: AppHandle, app: State<'_, App>) -> Result<bool, AppError> {
+    let (send, receive) = oneshot::channel();
+    handle.dialog().file().pick_folder(move |folder| {
+        // The receiver only goes away when the app closes.
+        let _ = send.send(folder);
+    });
+    let folder: Option<PathBuf> = receive
+        .await
+        .map_err(|error| AppError::new(ErrorCode::Internal, error))?
+        .and_then(|folder| folder.into_path().ok());
+    let Some(folder) = folder else {
+        return Ok(false);
+    };
+    app.library.add_music_folder(&folder).await?;
+    app.music.scan_wanted.notify_one();
+    Ok(true)
+}
+
+/// Forgets a folder. Its files stay as they are.
+#[tauri::command]
+pub async fn remove_music_folder(app: State<'_, App>, id: i64) -> Result<(), AppError> {
+    app.library.remove_music_folder(id).await?;
+    app.music.scan_wanted.notify_one();
+    app.music.session.music_changed();
+    crate::analysis::or_log(app.analysis.new_music());
+    Ok(())
+}
+
+/// Looks for files that changed.
+#[tauri::command]
+pub fn scan_music(app: State<'_, App>) {
+    app.music.scan_wanted.notify_one();
+}
+
+/// What the scan does now.
+#[tauri::command]
+pub fn scan_status(app: State<'_, App>) -> ScanStatus {
+    app.music.scan.borrow().clone()
+}
+
+/// The tracks with a file on this device.
+#[tauri::command(async)]
+pub fn list_tracks(app: State<'_, App>) -> Vec<TrackEntry> {
+    let pool = Arc::clone(&app.music.session.pool().borrow());
+    pool.tracks()
+        .filter(|track| {
+            let mut sources = track.track.sources.iter();
+            sources.any(|source| matches!(source, Source::File(_)))
+        })
+        .map(|track| TrackEntry {
+            id: track.track.id.clone(),
+            title: track.title.clone(),
+            artist: track.artist.clone(),
+            album: track.album.clone(),
+            number: track.number,
+            vocals: track.track.vocals,
+            tags_from: track.tags_from,
+            blocked: track.said.blocked,
+        })
+        .collect()
+}
+
+/// The tags of some tracks, together.
+#[tauri::command(async)]
+pub fn track_tags(app: State<'_, App>, tracks: Vec<TrackId>) -> TagsSummary {
+    let pool = Arc::clone(&app.music.session.pool().borrow());
+    let tracks: Vec<_> = tracks.iter().filter_map(|id| pool.track(id)).collect();
+    TagsSummary::of(&tracks)
+}
+
+/// Changes what the person says about some tracks.
+#[tauri::command]
+pub async fn correct_tracks(
+    app: State<'_, App>,
+    tracks: Vec<TrackId>,
+    corrections: Vec<Correction>,
+) -> Result<(), AppError> {
+    let pool = Arc::clone(&app.music.session.pool().borrow());
+    // The same track can have an ID in the catalog and another one on this device. A later catalog
+    // can lose the first one, so both get the correction.
+    let every: Vec<TrackId> = tracks
+        .iter()
+        .filter_map(|id| pool.track(id))
+        .flat_map(|track| std::iter::once(&track.track.id).chain(&track.also))
+        .cloned()
+        .collect();
+    app.library.correct_tracks(&every, &corrections).await?;
+    app.music.session.music_changed();
+    Ok(())
+}
+
+/// What the player does now.
+#[tauri::command]
+pub fn player_view(app: State<'_, App>) -> View {
+    app.music.session.view().borrow().clone()
+}
+
+/// Uses the player.
+#[tauri::command]
+pub fn control_player(app: State<'_, App>, control: Control) {
+    app.music.session.send(control.into());
+}

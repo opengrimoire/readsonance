@@ -7,6 +7,7 @@ use readsonance_library::{BookId, Library};
 
 use crate::books::AddedFile;
 use crate::error::{AppError, ErrorCode};
+use crate::music::Music;
 use crate::reading::BookArchive;
 
 /// A book that the reader shows.
@@ -77,6 +78,8 @@ pub struct App {
     pub library: Library,
     /// The analysis of the open book.
     pub analysis: Analysis,
+    /// The music and its player.
+    pub music: Music,
     /// The file that the system asked the app to open.
     pub opened_with: Option<AddedFile>,
     open: Mutex<Sessions<OpenArchive>>,
@@ -84,10 +87,16 @@ pub struct App {
 
 impl App {
     /// Creates the state at the start of the app.
-    pub fn new(library: Library, analysis: Analysis, opened_with: Option<AddedFile>) -> Self {
+    pub fn new(
+        library: Library,
+        analysis: Analysis,
+        music: Music,
+        opened_with: Option<AddedFile>,
+    ) -> Self {
         Self {
             library,
             analysis,
+            music,
             opened_with,
             open: Mutex::new(Sessions::new()),
         }

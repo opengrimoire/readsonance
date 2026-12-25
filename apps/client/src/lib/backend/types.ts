@@ -137,7 +137,14 @@ export interface Backend {
   closeBook(session: number): Promise<void>;
   readText(id: string, path: string): Promise<string | null>;
   readFile(id: string, path: string): Promise<ArrayBuffer | null>;
-  savePlace(id: string, place: Locator): Promise<void>;
+  /**
+   * Stores what the page shows. The music follows it too.
+   *
+   * @param id - The book.
+   * @param place - The first text on the page.
+   * @param end - The offset after the last text on the page, in the same section.
+   */
+  savePlace(id: string, place: Locator, end: number): Promise<void>;
   /** Finds a place in the whole book, when the text of its section changed. */
   resolvePlace(id: string, place: Locator): Promise<Locator | null>;
   search(id: string, query: string): Promise<readonly Found[]>;
