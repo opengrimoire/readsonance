@@ -24,6 +24,11 @@ const MEASURES: usize = 2;
 /// An instrument with less weight is left out. About 7 of 10 above it are right.
 const LEAST_INSTRUMENT: f32 = 0.4;
 
+/// A voice that is stronger than this is a song even in a soundtrack. The lead of an old videogame
+/// sounds a little like a voice: in the open tracks, 41 of 467 without a voice are above 0, and most
+/// of them are below this.
+const CLEAR_VOICE: f32 = 0.06;
+
 /// What one head says about a track.
 #[derive(Clone, Copy)]
 enum Finding {
@@ -71,9 +76,9 @@ pub struct TrackAnalysis {
 }
 
 impl TrackAnalysis {
-    /// Describes the track.
-    pub fn describe(&self) -> TrackTags {
-        describe_vector(self.vector.0.clone(), &self.signal)
+    /// Describes the track. `words` is what its title and its album say about the voice.
+    pub fn describe(&self, words: Option<Vocals>) -> TrackTags {
+        describe_vector(self.vector.0.clone(), &self.signal, words)
     }
 }
 
@@ -127,23 +132,24 @@ fn vector_length() -> usize {
     heads().inputs() - MEASURES
 }
 
-/// Describes a track from the vectors of its windows, which the caller may have kept.
-pub fn describe(windows: &[Vec<f32>], signal: &Signal) -> TrackTags {
+/// Describes a track from the vectors of its windows, which the caller may have kept. `words` is what
+/// its title and its album say about the voice.
+pub fn describe(windows: &[Vec<f32>], signal: &Signal, words: Option<Vocals>) -> TrackTags {
     let vector = SoundVector::from_windows(windows).map_or_else(Vec::new, |vector| vector.0);
-    describe_vector(vector, signal)
+    describe_vector(vector, signal, words)
 }
 
-fn describe_vector(mut input: Vec<f32>, signal: &Signal) -> TrackTags {
+fn describe_vector(mut input: Vec<f32>, signal: &Signal, words: Option<Vocals>) -> TrackTags {
     let mut track = TrackTags {
         tags: Tags::default(),
         instruments: BTreeSet::new(),
-        vocals: Vocals::None,
+        vocals: words.unwrap_or(Vocals::None),
     };
     if input.is_empty() {
         return track;
     }
     input.extend([signal.brightness, signal.mode]);
-    let (mut voice, mut speech) = (false, false);
+    let (mut voice, mut speech) = (0.0, 0.0);
     for (finding, value) in heads().names().zip(heads().apply(&input)) {
         match finding {
             Finding::Tag(Tag::Function(_)) if value < LEAST_FUNCTION => {}
@@ -152,16 +158,29 @@ fn describe_vector(mut input: Vec<f32>, signal: &Signal) -> TrackTags {
                 track.instruments.insert(instrument);
             }
             Finding::Instrument(_) => {}
-            Finding::Voice => voice = value > 0.0,
-            Finding::Speech => speech = value > 0.0,
+            Finding::Voice => voice = value,
+            Finding::Speech => speech = value,
         }
     }
-    track.vocals = match (voice, speech) {
-        (false, _) => Vocals::None,
-        (true, false) => Vocals::Lyrics,
-        (true, true) => Vocals::Speech,
-    };
+    track.vocals = heard_vocals(voice, speech, words);
     track
+}
+
+/// Joins what the app hears with what the words say. A word for a song is clear, and a word for a
+/// soundtrack is only a hint, because a soundtrack can have songs.
+fn heard_vocals(voice: f32, speech: f32, words: Option<Vocals>) -> Vocals {
+    let limit = match words {
+        None => 0.0,
+        Some(Vocals::None) => CLEAR_VOICE,
+        Some(words) => return words,
+    };
+    if voice <= limit {
+        Vocals::None
+    } else if speech > 0.0 {
+        Vocals::Speech
+    } else {
+        Vocals::Lyrics
+    }
 }
 
 #[cfg(test)]
@@ -199,6 +218,20 @@ mod tests {
     }
 
     #[test]
+    fn words_move_the_limit_of_a_voice() {
+        for (voice, speech, words, expected) in [
+            (0.03, -0.1, None, Vocals::Lyrics),
+            (0.03, 0.1, None, Vocals::Speech),
+            (0.03, -0.1, Some(Vocals::None), Vocals::None),
+            (0.2, -0.1, Some(Vocals::None), Vocals::Lyrics),
+            (-0.2, -0.1, Some(Vocals::Lyrics), Vocals::Lyrics),
+            (-0.2, 0.1, None, Vocals::None),
+        ] {
+            assert_eq!(heard_vocals(voice, speech, words), expected);
+        }
+    }
+
+    #[test]
     fn a_track_without_windows_has_no_tags() {
         let signal = Signal {
             loudness: -20.0,
@@ -209,6 +242,6 @@ mod tests {
             curve: Vec::new(),
             peak: 0.5,
         };
-        assert_eq!(describe(&[], &signal).tags, Tags::default());
+        assert_eq!(describe(&[], &signal, None).tags, Tags::default());
     }
 }

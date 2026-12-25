@@ -557,20 +557,8 @@ const WITHOUT_VOICE: &[&str] = &[
 const SONG: &[&str] = &[
     "op",
     "ed",
-    "op1",
-    "op2",
-    "op3",
-    "ed1",
-    "ed2",
-    "ed3",
     "opening",
     "ending",
-    "opening theme",
-    "ending theme",
-    "theme song",
-    "insert song",
-    "image song",
-    "character song",
     "song",
     "songs",
     "vocal",
@@ -586,16 +574,14 @@ const SONG: &[&str] = &[
     "cancion",
     "canciones",
     "letra",
-    "pop",
     "j pop",
     "jpop",
     "k pop",
-    "rock",
-    "metal",
     "hip hop",
     "rap",
     "vocaloid",
     "歌",
+    "うた",
     "ソング",
     "主題歌",
     "シングル",
@@ -603,12 +589,9 @@ const SONG: &[&str] = &[
 ];
 const SPEECH: &[&str] = &[
     "drama",
-    "drama cd",
     "dialogue",
     "dialogues",
-    "talk",
     "interview",
-    "radio",
     "audiobook",
     "audio book",
     "podcast",
@@ -619,11 +602,9 @@ const SPEECH: &[&str] = &[
     "narracion",
     "zadankai",
     "ドラマ",
-    "トーク",
     "座談会",
     "朗読",
     "インタビュー",
-    "ラジオ",
 ];
 const STYLES: &[(Style, &[&str])] = &[
     (
@@ -664,20 +645,18 @@ pub struct Guess {
     pub is_loop: bool,
 }
 
-/// Reads the title, and the texts around it: the album, the genre and the names of the folders.
+/// Reads the title, and the texts around it from the closest to the farthest: the name of the file,
+/// the album, the genre and the folders. The closest text that says something about the voice wins,
+/// because a folder of soundtracks can hold a single, and the genre of a soundtrack can be "pop".
 pub fn guess<'text>(title: &str, around: impl IntoIterator<Item = &'text str>) -> Guess {
     let title = words(title);
-    // The separator keeps an entry from matching the end of one text and the start of the next.
-    let mut all = title.clone();
-    for text in around {
-        all.push('|');
-        all.push_str(&words(text));
-    }
+    let around: Vec<String> = around.into_iter().map(words).collect();
+    let all = || std::iter::once(&title).chain(&around);
     let mut guess = Guess {
-        vocals: vocals(&all),
+        vocals: all().find_map(|text| vocals(text)),
         style: STYLES
             .iter()
-            .find(|(_, entries)| has(&all, entries))
+            .find(|(_, entries)| all().any(|text| has(text, entries)))
             .map(|(style, _)| *style),
         is_loop: has(&title, LOOP),
         ..Guess::default()
@@ -706,16 +685,28 @@ pub fn guess<'text>(title: &str, around: impl IntoIterator<Item = &'text str>) -
     guess
 }
 
-fn vocals(all: &str) -> Option<Vocals> {
-    if has(all, SPEECH) {
-        Some(Vocals::Speech)
-    } else if has(all, WITHOUT_VOICE) {
+fn vocals(text: &str) -> Option<Vocals> {
+    if has(text, WITHOUT_VOICE) {
         Some(Vocals::None)
-    } else if has(all, SONG) {
+    } else if has(text, SPEECH) {
+        Some(Vocals::Speech)
+    } else if has(text, SONG) || text.split(' ').any(is_numbered_theme) {
         Some(Vocals::Lyrics)
     } else {
-        has(all, SOUNDTRACK).then_some(Vocals::None)
+        has(text, SOUNDTRACK).then_some(Vocals::None)
     }
+}
+
+/// Whether a word is the number of an opening or an ending, such as "op2", "ed10" or "ed1v2".
+fn is_numbered_theme(word: &str) -> bool {
+    word.strip_prefix("op")
+        .or_else(|| word.strip_prefix("ed"))
+        .is_some_and(|rest| {
+            rest.starts_with(|first: char| first.is_ascii_digit())
+                && rest
+                    .split('v')
+                    .all(|part| part.bytes().all(|byte| byte.is_ascii_digit()))
+        })
 }
 
 /// The usual mood, energy and tension of the music for a function.
@@ -833,11 +824,26 @@ mod tests {
             ("Opening Theme", "A Tale OST", Some(Vocals::Lyrics)),
             ("Opening (instrumental)", "Single", Some(Vocals::None)),
             ("Drama Part 1", "A Tale OST", Some(Vocals::Speech)),
+            ("Opening 2", "A Tale", Some(Vocals::Lyrics)),
+            ("A Tale OP20", "Music", Some(Vocals::Lyrics)),
+            ("A Tale ED1v2", "Music", Some(Vocals::Lyrics)),
+            ("Opus 2, edo", "Music", None),
+            ("Arrival (instrumental)", "Audio drama", Some(Vocals::None)),
             ("Arrival", "A Tale", None),
             ("Arrival", "Lost", None),
         ] {
             assert_eq!(guess(text, [album]).vocals, expected, "{text}, {album}");
         }
+    }
+
+    #[test]
+    fn the_closest_text_decides_the_voice() {
+        let voice = |around: [&str; 2]| guess("Arrival", around).vocals;
+        assert_eq!(voice(["Original Soundtrack", "J-Pop"]), Some(Vocals::None));
+        assert_eq!(
+            voice(["Arrival - single", "Soundtracks"]),
+            Some(Vocals::Lyrics)
+        );
     }
 
     #[test]

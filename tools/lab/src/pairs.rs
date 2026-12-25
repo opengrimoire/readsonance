@@ -53,7 +53,7 @@ pub fn run(
         .into_iter()
         .filter(|track| SECONDS.contains(&track.seconds))
         .filter_map(|track| {
-            let found = describe(&track.windows, &track.signal);
+            let found = describe(&track.windows, &track.signal, None);
             matches!(found.vocals, Vocals::None | Vocals::Wordless)
                 .then_some((track.id, found.tags))
         })

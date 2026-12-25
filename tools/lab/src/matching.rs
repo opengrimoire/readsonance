@@ -343,7 +343,7 @@ pub fn read_tracks(
                 .ok_or_else(|| format!("{} was not heard", track.id))?;
             Ok(TrackCase {
                 id: track.id,
-                heard: describe(&heard.windows, &heard.signal).tags,
+                heard: describe(&heard.windows, &heard.signal, None).tags,
                 seconds: heard.seconds,
                 reference: track.reference,
             })
