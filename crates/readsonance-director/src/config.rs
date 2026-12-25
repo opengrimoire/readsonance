@@ -28,6 +28,8 @@ pub struct Config {
     pub peak_distance: Duration,
     /// The largest part of a track that can be left out, so that its peak arrives in time.
     pub most_skipped: f32,
+    /// The app never chooses a shorter track, such as a jingle, unless it was made to repeat.
+    pub least_length: Duration,
     /// How long a track sounds before a scene change.
     pub least_play: Duration,
     /// How long before a scene its music can start, when nothing plays.
@@ -67,6 +69,7 @@ impl Default for Config {
             peak_in_time: 0.05,
             peak_distance: Duration::from_secs(20),
             most_skipped: 0.4,
+            least_length: Duration::from_secs(60),
             least_play: Duration::from_secs(90),
             early: Duration::from_secs(15),
             longest_loop: Duration::from_mins(10),

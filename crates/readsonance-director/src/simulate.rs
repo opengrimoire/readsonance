@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use readsonance_book::Locator;
 use readsonance_music::catalog::TrackId;
-use readsonance_music::vocabulary::Tags;
+use readsonance_music::vocabulary::{Tags, Vocals};
 use readsonance_scenes::CueSheet;
 
 use crate::choice::{self, Moment};
@@ -448,7 +448,7 @@ mod tests {
                 ))]
                 .into(),
                 tags: tags(text),
-                vocals: None,
+                vocals: Some(Vocals::None),
                 style: None,
                 soundtrack: None,
                 is_loop: false,

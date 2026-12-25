@@ -3669,8 +3669,10 @@ name = "readsonance-playback"
 version = "0.1.0"
 dependencies = [
  "readsonance-director",
+ "readsonance-library",
  "readsonance-music",
  "rodio",
+ "serde",
  "thiserror 2.0.24",
 ]
 

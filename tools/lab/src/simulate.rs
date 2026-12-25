@@ -6,7 +6,7 @@ use std::time::Duration;
 use readsonance_director::simulate::{Habit, Simulation, rank};
 use readsonance_director::{Config, FileId, Source, Track};
 use readsonance_music::catalog::{CatalogTrack, Link, read_catalog};
-use readsonance_music::vocabulary::Tags;
+use readsonance_music::vocabulary::{Tags, Vocals};
 use readsonance_scenes::cue_sheet;
 
 use crate::books::{BookEntry, Split, load};
@@ -68,7 +68,7 @@ pub fn run(
             .unwrap_or_else(|error| unreachable!("{}: {error}", track.id)),
         sources: [Source::File(FileId(number))].into(),
         tags: track.heard.clone(),
-        vocals: None,
+        vocals: Some(Vocals::None),
         style: None,
         soundtrack: None,
         is_loop: false,

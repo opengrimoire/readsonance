@@ -43,6 +43,15 @@ pub struct Signal {
     pub peak: f32,
 }
 
+impl Signal {
+    /// Where the most intense part is, from 0 to 1, when it stands out. Then the track is on average
+    /// at most half as strong as there. About half of all tracks have such a part.
+    pub fn clear_peak(&self) -> Option<f32> {
+        let mean = self.curve.iter().sum::<f32>() / self.curve.len().max(1) as f32;
+        (mean > 0.0 && mean <= 0.5).then_some(self.peak)
+    }
+}
+
 /// Measures sound block by block.
 pub(super) struct SignalMeter {
     /// Samples in a frame at the rate of the sound. The next frame starts after half of them.

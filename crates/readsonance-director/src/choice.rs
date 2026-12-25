@@ -121,16 +121,21 @@ impl Situation<'_> {
 
     /// Whether the person and the kind of track allow it.
     pub fn is_allowed(&self, track: &Track) -> bool {
+        // A voice that nobody checked can be a song, and words distract from reading.
         let voices = match track.vocals {
             Some(Vocals::Speech) => false,
-            Some(Vocals::Lyrics) => self.choices.lyrics,
-            Some(Vocals::None | Vocals::Wordless) | None => true,
+            Some(Vocals::Lyrics) | None => self.choices.lyrics,
+            Some(Vocals::None | Vocals::Wordless) => true,
         };
+        let is_long = track.is_loop
+            || track
+                .length
+                .is_none_or(|length| length >= self.config.least_length);
         let style = match (self.choices.style, track.style) {
             (Some(wanted), Some(style)) => wanted == style,
             (None, _) | (_, None) => true,
         };
-        voices && style && !self.choices.blocked.contains(&track.id)
+        voices && is_long && style && !self.choices.blocked.contains(&track.id)
     }
 
     /// The track that the person locked here, if it can play.

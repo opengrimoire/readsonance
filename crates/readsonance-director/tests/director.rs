@@ -54,7 +54,7 @@ fn track(name: &str, number: i64, text: &str) -> Track {
         id: id(name),
         sources: [Source::File(FileId(number))].into(),
         tags: tags(text),
-        vocals: None,
+        vocals: Some(Vocals::None),
         style: None,
         soundtrack: None,
         is_loop: false,
@@ -332,12 +332,12 @@ fn a_lock_wins_against_every_rule_except_a_block() {
 #[test]
 fn speech_never_plays_and_songs_only_with_permission() {
     let with = |name, number, vocals| Track {
-        vocals: Some(vocals),
+        vocals,
         ..track(name, number, BATTLE)
     };
     let tracks = vec![
-        with("speech", 1, Vocals::Speech),
-        with("song", 2, Vocals::Lyrics),
+        with("speech", 1, Some(Vocals::Speech)),
+        with("song", 2, Some(Vocals::Lyrics)),
     ];
     let mut test = Test::new(&[BATTLE], tracks);
     assert_eq!(test.silence(), Silence::NoTracks);
@@ -346,6 +346,38 @@ fn speech_never_plays_and_songs_only_with_permission() {
         ..Choices::default()
     }));
     assert!(test.is_playing("song"));
+}
+
+#[test]
+fn a_track_with_an_unknown_voice_waits_until_somebody_checks_it() {
+    let unknown = Track {
+        vocals: None,
+        ..track("unknown", 1, BATTLE)
+    };
+    let mut test = Test::new(&[BATTLE], vec![unknown]);
+    assert_eq!(test.silence(), Silence::NoTracks);
+    test.does(Event::Tracks(vec![track("unknown", 1, BATTLE)]));
+    assert!(test.is_playing("unknown"));
+}
+
+#[test]
+fn a_jingle_plays_only_when_it_repeats_or_when_the_person_asks_for_it() {
+    let jingle = Track {
+        length: Some(seconds(15)),
+        ..track("jingle", 1, BATTLE)
+    };
+    let repeats = Track {
+        is_loop: true,
+        ..jingle.clone()
+    };
+    let mut test = Test::new(&[BATTLE], vec![jingle.clone()]);
+    assert_eq!(test.silence(), Silence::NoTracks);
+    test.does(Event::Choices(Choices {
+        book_lock: Some(id("jingle")),
+        ..Choices::default()
+    }));
+    assert!(test.is_playing("jingle"));
+    assert!(Test::new(&[BATTLE], vec![repeats]).is_playing("jingle"));
 }
 
 #[test]

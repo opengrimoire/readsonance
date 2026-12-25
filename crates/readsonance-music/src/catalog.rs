@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::vocabulary::{Instrument, Tags, Vocals};
+use crate::vocabulary::{Instrument, Style, Tags, Vocals};
 
 /// The most bytes in one line.
 const LONGEST_LINE: usize = 4096;
@@ -284,6 +284,27 @@ pub fn read_catalog(text: &str) -> Result<Vec<CatalogTrack>, CatalogError> {
     Ok(tracks)
 }
 
+/// The tracks that come with the app, with the style of each one.
+///
+/// # Errors
+///
+/// A file of the catalog is not valid. The tests check them, so this does not happen in a release.
+pub fn starter() -> Result<Vec<(Style, CatalogTrack)>, CatalogError> {
+    let files = [
+        (Style::Game, include_str!("../../../catalog/games.jsonl")),
+        (Style::Anime, include_str!("../../../catalog/anime.jsonl")),
+        (
+            Style::Ambient,
+            include_str!("../../../catalog/ambient.jsonl"),
+        ),
+    ];
+    let mut tracks = Vec::new();
+    for (style, text) in files {
+        tracks.extend(read_catalog(text)?.into_iter().map(|track| (style, track)));
+    }
+    Ok(tracks)
+}
+
 fn read_line(
     line: &str,
     count: usize,
@@ -328,7 +349,7 @@ mod tests {
     }
 
     /// The files in `catalog/` at the root of the repository.
-    fn starter() -> Vec<CatalogTrack> {
+    fn every_file() -> Vec<CatalogTrack> {
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../catalog");
         let mut text = String::new();
         for entry in std::fs::read_dir(folder).unwrap() {
@@ -345,7 +366,8 @@ mod tests {
 
     #[test]
     fn the_starter_catalog_covers_every_function() {
-        let tracks = starter();
+        let tracks = every_file();
+        assert_eq!(starter().unwrap().len(), tracks.len());
         for function in Function::ALL {
             let count = tracks
                 .iter()

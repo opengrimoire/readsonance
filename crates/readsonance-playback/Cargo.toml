@@ -10,7 +10,9 @@ publish.workspace = true
 
 [dependencies]
 readsonance-director.workspace = true
+readsonance-library.workspace = true
 readsonance-music.workspace = true
+serde.workspace = true
 thiserror.workspace = true
 
 # On Android, the player of the system plays the files.

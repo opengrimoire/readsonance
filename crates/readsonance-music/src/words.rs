@@ -542,6 +542,42 @@ const SOUNDTRACK: &[&str] = &[
     "劇伴",
     "音楽集",
 ];
+/// Words that an album adds to the name of its game, series or film.
+const ALBUM: &[&str] = &[
+    "the",
+    "of",
+    "from",
+    "original",
+    "official",
+    "complete",
+    "full",
+    "game",
+    "video",
+    "videogame",
+    "tv",
+    "anime",
+    "animation",
+    "series",
+    "film",
+    "movie",
+    "motion",
+    "picture",
+    "music",
+    "sound",
+    "track",
+    "tracks",
+    "version",
+    "score",
+    "ost",
+    "soundtrack",
+    "soundtracks",
+    "bgm",
+    "banda",
+    "sonora",
+    "de",
+    "オリジナル",
+    "サウンドトラック",
+];
 /// These win over the words for a song: the version without the singer.
 const WITHOUT_VOICE: &[&str] = &[
     "instrumental",
@@ -709,6 +745,27 @@ fn is_numbered_theme(word: &str) -> bool {
         })
 }
 
+/// A text in the form that finds the same name in another writing: only its words.
+pub fn name_key(text: &str) -> String {
+    words(text).trim().to_owned()
+}
+
+/// Whether an album is the soundtrack of a work: the name of the work, and nothing more than words
+/// that say "original soundtrack". Another number or subtitle is another work.
+pub fn is_soundtrack_of(album: &str, work: &str) -> bool {
+    let (album, work) = (words(album), words(work));
+    if work.trim().is_empty() {
+        return false;
+    }
+    let Some((before, after)) = album.split_once(work.as_str()) else {
+        return false;
+    };
+    before
+        .split(' ')
+        .chain(after.split(' '))
+        .all(|word| word.is_empty() || ALBUM.contains(&word))
+}
+
 /// The usual mood, energy and tension of the music for a function.
 fn usual(function: Function) -> [f32; 3] {
     match function {
@@ -784,6 +841,27 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    #[test]
+    fn an_album_belongs_to_a_work_only_when_the_rest_says_soundtrack() {
+        let skyrim = "The Elder Scrolls V: Skyrim";
+        for album in [
+            "The Elder Scrolls V: Skyrim",
+            "The Elder Scrolls V Skyrim (Original Game Soundtrack)",
+            "OST - the elder scrolls v - skyrim",
+        ] {
+            assert!(is_soundtrack_of(album, skyrim), "{album}");
+        }
+        for (album, work) in [
+            ("Persona 5 Original Soundtrack", "Persona"),
+            ("NieR:Automata Original Soundtrack", "NieR"),
+            ("Skyrimming OST", "Skyrim"),
+            ("Original Soundtrack", ""),
+        ] {
+            assert!(!is_soundtrack_of(album, work), "{album}");
+        }
+        assert_eq!(name_key("  Café — Del MAR! "), "cafe del mar");
     }
 
     #[test]

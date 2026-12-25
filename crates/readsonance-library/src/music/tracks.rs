@@ -47,8 +47,8 @@ pub struct HeardTrack {
     pub tags: TrackTags,
     /// How loud it feels, in LUFS.
     pub volume: f32,
-    /// Where the most intense part is, in seconds.
-    pub peak: f64,
+    /// Where the most intense part is, in seconds, if one stands out.
+    pub peak: Option<f64>,
 }
 
 /// A music file that the app cannot use.
@@ -222,7 +222,10 @@ fn local_track(row: &SqliteRow, id: String) -> Result<LocalTrack, LibraryError> 
         heard: heard.map(|heard| HeardTrack {
             tags: heard.describe(words.vocals),
             volume: heard.volume,
-            peak: f64::from(heard.signal.peak) * heard.seconds,
+            peak: heard
+                .signal
+                .clear_peak()
+                .map(|peak| f64::from(peak) * heard.seconds),
         }),
         words,
     })
