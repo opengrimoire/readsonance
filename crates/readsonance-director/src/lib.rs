@@ -17,5 +17,5 @@ pub use config::Config;
 pub use director::{
     Change, Command, Director, Event, NowPlaying, PlayId, Signal, Silence, Sound, Status, Trouble,
 };
-pub use fit::{Aspect, Fit, Weights, fit};
+pub use fit::{Aspect, Fit, Level, Weights, fit};
 pub use track::{Choices, FileId, Source, SourceKind, Track};

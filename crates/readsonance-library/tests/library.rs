@@ -12,7 +12,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use readsonance_book::{BookError, Limits, Locator};
-use readsonance_library::{Library, LibraryError, TimeSource};
+use readsonance_library::{BookChoice, BookChoices, BookId, Library, LibraryError, TimeSource};
+use readsonance_music::catalog::TrackId;
+use readsonance_music::vocabulary::Style;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
 const CONTAINER: &str = r#"<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
@@ -229,6 +231,57 @@ async fn keeps_the_choices_of_the_device() {
     library.set_preference("size", &20_u32).await.unwrap();
     assert_eq!(library.preference::<u32>("size").await.unwrap(), Some(20));
     assert_eq!(library.preference::<Vec<u32>>("size").await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn keeps_the_choices_about_the_music_of_a_book() {
+    let folder = Folder::new();
+    let library = open(&folder, ManualTime::default()).await;
+    let book = BookId::try_from("a".repeat(64)).unwrap();
+    let other = BookId::try_from("b".repeat(64)).unwrap();
+    let track = |number: u8| TrackId::try_from(format!("{number:012x}")).unwrap();
+    let choose = async |choice| library.choose_for_book(&book, &choice).await.unwrap();
+    let keep = |start, end, at, number: Option<u8>| BookChoice::SceneLock {
+        start: place(1, start),
+        end: place(1, end),
+        place: at,
+        track: number.map(track),
+    };
+    assert_eq!(
+        library.book_choices(&book).await.unwrap(),
+        BookChoices::default()
+    );
+
+    choose(BookChoice::Style(Some(Style::Anime))).await;
+    choose(BookChoice::Lyrics(true)).await;
+    choose(BookChoice::Lock(Some(track(1)))).await;
+    choose(keep(0, 100, place(1, 40), Some(2))).await;
+    // The top of the page belongs to the scene before.
+    choose(keep(200, 300, place(1, 190), Some(3))).await;
+    let expected = BookChoices {
+        style: Some(Style::Anime),
+        lyrics: true,
+        lock: Some(track(1)),
+        scene_locks: vec![(place(1, 200), track(3)), (place(1, 40), track(2))],
+    };
+    assert_eq!(library.book_choices(&book).await.unwrap(), expected);
+    assert_eq!(
+        library.book_choices(&other).await.unwrap(),
+        BookChoices::default()
+    );
+
+    // The two scenes became one. The new choice takes the place of both.
+    choose(keep(0, 300, place(1, 10), Some(4))).await;
+    let locks = library.book_choices(&book).await.unwrap().scene_locks;
+    assert_eq!(locks, [(place(1, 10), track(4))]);
+    choose(keep(0, 300, place(1, 50), None)).await;
+    choose(BookChoice::Lock(None)).await;
+    choose(BookChoice::Style(None)).await;
+    let left = BookChoices {
+        lyrics: true,
+        ..BookChoices::default()
+    };
+    assert_eq!(library.book_choices(&book).await.unwrap(), left);
 }
 
 #[tokio::test]

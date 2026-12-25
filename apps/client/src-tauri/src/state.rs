@@ -82,6 +82,9 @@ pub struct App {
     pub music: Music,
     /// The file that the system asked the app to open.
     pub opened_with: Option<AddedFile>,
+    /// Held from the moment that the choices of a book change or are read until the player has them,
+    /// so an old answer never replaces a new one.
+    pub choices: tokio::sync::Mutex<()>,
     open: Mutex<Sessions<OpenArchive>>,
 }
 
@@ -98,6 +101,7 @@ impl App {
             analysis,
             music,
             opened_with,
+            choices: tokio::sync::Mutex::new(()),
             open: Mutex::new(Sessions::new()),
         }
     }

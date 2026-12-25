@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
-use crate::changes::{Kind, Writer};
+use crate::changes::{Kind, Writer, read_choice};
 use crate::error::LibraryError;
 use crate::store::Library;
 
@@ -170,9 +170,9 @@ impl Library {
             let tags = &mut choices.claims.tags;
             let value: &str = row.try_get("value")?;
             match row.try_get::<&str, _>("field")? {
-                MOOD => tags.mood = read(value),
-                ENERGY => tags.energy = read(value),
-                TENSION => tags.tension = read(value),
+                MOOD => tags.mood = read_choice(value),
+                ENERGY => tags.energy = read_choice(value),
+                TENSION => tags.tension = read_choice(value),
                 FUNCTIONS => {
                     tags.functions = read_set(value, TagGroup::Functions, &mut choices.empty);
                 }
@@ -180,9 +180,9 @@ impl Library {
                     tags.settings = read_set(value, TagGroup::Settings, &mut choices.empty);
                 }
                 COLORS => tags.colors = read_set(value, TagGroup::Colors, &mut choices.empty),
-                VOCALS => choices.claims.vocals = read(value),
-                STYLE => choices.style = read(value),
-                BLOCKED => choices.blocked = read(value).unwrap_or(false),
+                VOCALS => choices.claims.vocals = read_choice(value),
+                STYLE => choices.style = read_choice(value),
+                BLOCKED => choices.blocked = read_choice(value).unwrap_or(false),
                 _ => {}
             }
         }
@@ -191,17 +191,12 @@ impl Library {
     }
 }
 
-/// A value that another version of the app wrote in another form counts as no choice.
-fn read<T: DeserializeOwned>(value: &str) -> Option<T> {
-    serde_json::from_str::<Option<T>>(value).ok().flatten()
-}
-
 fn read_set<T: DeserializeOwned + Ord>(
     value: &str,
     group: TagGroup,
     empty: &mut BTreeSet<TagGroup>,
 ) -> BTreeMap<T, Amount> {
-    let Some(tags) = read::<BTreeSet<T>>(value) else {
+    let Some(tags) = read_choice::<BTreeSet<T>>(value) else {
         return BTreeMap::new();
     };
     if tags.is_empty() {
@@ -213,7 +208,7 @@ fn read_set<T: DeserializeOwned + Ord>(
 }
 
 /// Stores the texts that find the same track on another device, where it has another ID.
-pub(super) async fn describe(writer: &mut Writer, track: &TrackId) -> Result<(), LibraryError> {
+pub(crate) async fn describe(writer: &mut Writer, track: &TrackId) -> Result<(), LibraryError> {
     let row =
         sqlx::query("SELECT title, artist, album, identity, seconds FROM tracks WHERE id = ?")
             .bind(track.as_str())

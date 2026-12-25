@@ -1,7 +1,7 @@
 //! Commands of an open book.
 
 use readsonance_book::{Archive, BookError, Chapter, Found, Locator};
-use readsonance_library::{Library, SectionEntry};
+use readsonance_library::{BookChoice, Library, SectionEntry};
 use readsonance_playback::Input;
 use serde::Serialize;
 use tauri::ipc::Response;
@@ -67,7 +67,12 @@ pub async fn open_book(
         archive,
     };
     let lengths = contents.sections.iter().map(|section| section.length);
-    let opened = Input::Opened(book.clone(), lengths.collect());
+    let _turn = app.choices.lock().await;
+    let opened = Input::Opened {
+        book: book.clone(),
+        sections: lengths.collect(),
+        choices: app.library.book_choices(&book).await?,
+    };
     app.finish(session, open, || {
         app.music.session.send(opened);
         or_log(app.analysis.open(book, place));
@@ -126,6 +131,21 @@ pub async fn save_place(
     });
     app.library.save_position(&book, &place).await?;
     or_log(app.analysis.moved(book, place));
+    Ok(())
+}
+
+/// Changes what the person wants to hear in a book.
+#[tauri::command]
+pub async fn choose_for_book(
+    app: State<'_, App>,
+    id: String,
+    choice: BookChoice,
+) -> Result<(), AppError> {
+    let book = book_id(id)?;
+    let _turn = app.choices.lock().await;
+    app.library.choose_for_book(&book, &choice).await?;
+    let choices = app.library.book_choices(&book).await?;
+    app.music.session.send(Input::Choices { book, choices });
     Ok(())
 }
 

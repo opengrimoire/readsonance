@@ -27,6 +27,8 @@ pub enum Reason {
     SameSoundtrack,
     /// Its peak arrives with the peak of the scene.
     PeakInTime,
+    /// It does not fit this scene, but no other track fits it better.
+    ToItsEnd,
     /// It was heard a short time ago, and no other track fits.
     OnlyThisFits,
 }

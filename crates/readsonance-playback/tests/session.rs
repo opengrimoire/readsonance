@@ -15,8 +15,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use readsonance_book::{Limits, Locator};
-use readsonance_director::{Choices, Signal, Source, SourceKind, Status};
-use readsonance_library::{BookId, Library, SystemTime};
+use readsonance_director::{Signal, Source, SourceKind, Status};
+use readsonance_library::{BookChoices, BookId, Library, SystemTime};
 use readsonance_music::catalog::{CatalogTrack, TrackId, read_catalog};
 use readsonance_music::vocabulary::Style;
 use readsonance_playback::{Device, Input, Lost, Order, Output, OutputError, Session, Tap, View};
@@ -112,11 +112,14 @@ impl Home {
             .unwrap();
         tokio::spawn(task);
         let book: BookId = "a".repeat(64).try_into().unwrap();
-        session.send(Input::Opened(book.clone(), vec![10_000]));
-        session.send(Input::Choices(Choices {
-            book_lock: Some(track),
-            ..Choices::default()
-        }));
+        session.send(Input::Opened {
+            book: book.clone(),
+            sections: vec![10_000],
+            choices: BookChoices {
+                lock: Some(track),
+                ..BookChoices::default()
+            },
+        });
         session.send(Input::Shown {
             book,
             start: place(0),
@@ -156,7 +159,19 @@ async fn a_file_of_the_person_plays_and_the_choices_stay() {
     session.send(Input::Volume(volume));
     session.send(Input::Wanted([SourceKind::Files].into()));
     until(&session, |view| view.wanted.len() == 1).await;
-    sleep(Duration::from_millis(200)).await;
+    // The choice is stored a moment after the last change.
+    let stored = timeout(DEADLINE, async {
+        while home
+            .library
+            .preference::<serde_json::Value>("player")
+            .await
+            .unwrap()
+            .is_none()
+        {
+            sleep(Duration::from_millis(20)).await;
+        }
+    });
+    stored.await.unwrap();
     drop(session);
 
     let session = home.read().await;

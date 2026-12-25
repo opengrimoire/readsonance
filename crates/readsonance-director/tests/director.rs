@@ -651,6 +651,15 @@ fn no_order_of_events_breaks_the_rules() {
             };
             let status = test.director.status();
             let context = format!("seed {seed}: {before:?}, {event:?} -> {status:?}");
+            if let Status::Playing(play) | Status::Planned(play) | Status::Paused(play) = &status {
+                let chosen = match play.reasons[..] {
+                    [Reason::SceneLock] => test.director.scene_here(test.now).unwrap().1,
+                    [Reason::BookLock] => choices.book_lock.as_ref(),
+                    _ => Some(&play.track),
+                };
+                assert_eq!(chosen, Some(&play.track), "{context}");
+                assert!(!play.reasons.is_empty(), "{context}");
+            }
             if let Some(wake) = test.director.wake(test.now) {
                 assert!(wake > test.now, "{context}");
             }
@@ -705,4 +714,118 @@ fn a_track_that_the_person_locked_needs_no_analysis() {
         ..Choices::default()
     }));
     assert_eq!(test.playing().reasons, [Reason::BookLock]);
+}
+
+#[test]
+fn the_reason_is_always_about_the_scene_that_the_person_reads() {
+    let tracks = vec![track("battle", 1, BATTLE), track("rest", 2, REST)];
+    let mut test = Test::new(&[BATTLE, REST, BATTLE], tracks);
+    test.signal(Signal::Sounding);
+    let of_battle = test.playing().reasons;
+    // The person keeps the track for the book, so it stays in a scene that it does not fit.
+    test.does(Event::Choices(Choices {
+        book_lock: Some(id("battle")),
+        ..Choices::default()
+    }));
+    assert_eq!(test.playing().reasons, [Reason::BookLock]);
+    test.wait(100).read(SCENE);
+    assert!(test.is_playing("battle"));
+    assert_eq!(test.playing().reasons, [Reason::BookLock]);
+    // The choice was the only reason for the track to stay.
+    test.does(Event::Choices(Choices::default()));
+    assert!(test.is_playing("rest"));
+
+    test.signal(Signal::Sounding).wait(100).read(2 * SCENE);
+    assert!(test.is_playing("battle"));
+    // It was heard a short time ago, which is one more thing to say.
+    assert_eq!(test.playing().reasons[0], Reason::OnlyThisFits);
+    assert_eq!(test.playing().reasons[1..], of_battle);
+}
+
+#[test]
+fn a_track_that_goes_on_without_a_fit_says_so() {
+    let tracks = vec![track("walk", 1, WALK)];
+    let mut test = Test::new(&[REST, TRAVEL, BATTLE], tracks);
+    test.signal(Signal::Sounding);
+    let of_rest = test.playing().reasons;
+    test.wait(100).read(SCENE);
+    assert_ne!(test.playing().reasons, of_rest);
+    assert!(matches!(test.playing().reasons[0], Reason::Fits(_)));
+
+    let half = r#"{"mood":0.5,"energy":0.3,"functions":{"combat":1}}"#;
+    let mut test = Test::new(&[REST, half], vec![track("rest", 1, REST)]);
+    test.signal(Signal::Sounding).wait(100).read(SCENE);
+    assert_eq!(test.playing().reasons, [Reason::ToItsEnd]);
+}
+
+#[test]
+fn a_pause_keeps_the_reason_up_to_date() {
+    let tracks = vec![track("one", 1, BATTLE), track("two", 2, BATTLE)];
+    let mut test = Test::new(&[BATTLE], tracks);
+    test.signal(Signal::Sounding);
+    let playing = test.playing();
+    let keep = |track: &TrackId| {
+        Event::Choices(Choices {
+            scene_locks: vec![(place(50), track.clone())],
+            ..Choices::default()
+        })
+    };
+    test.does(Event::Pause).does(keep(&playing.track));
+    assert_eq!(test.playing().reasons, [Reason::SceneLock]);
+    let other = if test.is_playing("one") { "two" } else { "one" };
+    test.does(keep(&id(other)));
+    assert_eq!(test.playing().reasons, playing.reasons);
+}
+
+#[test]
+fn new_tracks_do_not_change_the_reason() {
+    let tracks = vec![track("one", 1, BATTLE)];
+    let mut test = Test::new(&[BATTLE], tracks.clone());
+    test.signal(Signal::Sounding).wait(100);
+    test.signal(Signal::Ended);
+    let before = test.playing().reasons;
+    assert_eq!(before[0], Reason::OnlyThisFits);
+    test.does(Event::Tracks(tracks));
+    assert_eq!(test.playing().reasons, before);
+}
+
+#[test]
+fn a_skip_does_not_restart_the_track_that_the_person_chose() {
+    let tracks = vec![track("one", 1, BATTLE), track("two", 2, BATTLE)];
+    let mut test = Test::new(&[BATTLE], tracks);
+    test.does(Event::Choices(Choices {
+        book_lock: Some(id("one")),
+        ..Choices::default()
+    }));
+    let play = test.playing().play;
+    test.signal(Signal::Sounding).wait(5).does(Event::Skip);
+    assert_eq!(test.commands, []);
+    assert_eq!(test.playing().play, play);
+}
+
+#[test]
+fn a_choice_follows_its_scene_when_the_borders_move() {
+    let tracks = vec![track("one", 1, BATTLE), track("two", 2, BATTLE)];
+    let mut test = Test::new(&[BATTLE, REST], tracks);
+    test.signal(Signal::Sounding);
+    let other = if test.is_playing("one") { "two" } else { "one" };
+    // The choice belongs to the second scene, until the two become one.
+    test.does(Event::Choices(Choices {
+        scene_locks: vec![(place(SCENE + 5), id(other))],
+        ..Choices::default()
+    }));
+    assert!(!test.is_playing(other));
+    let whole = Scene {
+        end: place(2 * SCENE),
+        ..sheet(&[BATTLE]).scenes.remove(0)
+    };
+    test.does(Event::Cues {
+        sheet: CueSheet {
+            scenes: vec![whole],
+            ..sheet(&[])
+        },
+        complete: true,
+    });
+    assert!(test.is_playing(other));
+    assert_eq!(test.playing().reasons, [Reason::SceneLock]);
 }

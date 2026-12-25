@@ -6,8 +6,9 @@ use readsonance_book::Locator;
 use readsonance_director::{
     Change, Choices, Command, Config, Director, Event, PlayId, Signal, Source, SourceKind, Status,
 };
-use readsonance_library::BookId;
+use readsonance_library::{BookChoices, BookId};
 use readsonance_music::catalog::TrackId;
+use readsonance_music::vocabulary::Style;
 use readsonance_scenes::CueSheet;
 use serde::Serialize;
 
@@ -28,8 +29,15 @@ pub enum Input {
     Volume(f32),
     /// The players that the person wants to use.
     Wanted(BTreeSet<SourceKind>),
-    /// A book opened. The numbers are the lengths of its sections, in counted characters.
-    Opened(BookId, Vec<u32>),
+    /// A book opened.
+    Opened {
+        /// The book.
+        book: BookId,
+        /// The lengths of its sections, in counted characters.
+        sections: Vec<u32>,
+        /// What the person chose for it before.
+        choices: BookChoices,
+    },
     /// The book closed.
     Closed,
     /// The scenes of a book that are known now.
@@ -50,8 +58,13 @@ pub enum Input {
         /// The place after the last character.
         end: Locator,
     },
-    /// What the person chose for the open book. The blocked tracks come from the pool.
-    Choices(Choices),
+    /// What the person chose for a book now. The blocked tracks come from the pool.
+    Choices {
+        /// The book.
+        book: BookId,
+        /// All choices for it.
+        choices: BookChoices,
+    },
     /// The tracks that the person has now.
     Pool(Arc<Pool>),
     /// A player came or went.
@@ -105,6 +118,43 @@ pub struct View {
     pub available: BTreeSet<SourceKind>,
     /// The players that the person wants to use.
     pub wanted: BTreeSet<SourceKind>,
+    /// The open book.
+    pub book: Option<BookMusic>,
+}
+
+/// The music of the open book.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct BookMusic {
+    /// The book.
+    pub id: BookId,
+    /// The only style that plays.
+    pub style: Option<Style>,
+    /// Whether songs with words can play.
+    pub lyrics: bool,
+    /// The track that the person keeps for the book.
+    pub lock: Option<Kept>,
+    /// The scene that the person reads, if it is analyzed.
+    pub scene: Option<SceneMusic>,
+}
+
+/// The music of a scene.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SceneMusic {
+    /// Where the scene starts.
+    pub start: Locator,
+    /// Where it ends.
+    pub end: Locator,
+    /// The track that the person keeps for it.
+    pub lock: Option<Kept>,
+}
+
+/// A track that the person keeps for a place.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Kept {
+    /// The track.
+    pub track: TrackId,
+    /// Its title, if this device knows the track.
+    pub title: Option<String>,
 }
 
 /// The names of a track.
@@ -125,7 +175,7 @@ pub struct Conductor {
     director: Director,
     pool: Arc<Pool>,
     book: Option<BookId>,
-    choices: Choices,
+    choices: BookChoices,
     volume: f32,
     available: BTreeSet<SourceKind>,
     wanted: BTreeSet<SourceKind>,
@@ -149,7 +199,7 @@ impl Conductor {
             director: Director::new(config, seed, heard),
             pool: Arc::default(),
             book: None,
-            choices: Choices::default(),
+            choices: BookChoices::default(),
             volume,
             available: BTreeSet::new(),
             wanted,
@@ -211,16 +261,25 @@ impl Conductor {
                 self.available.remove(&kind);
                 self.players()
             }
-            Input::Opened(book, sections) => {
+            Input::Opened {
+                book,
+                sections,
+                choices,
+            } => {
                 self.book = Some(book);
-                Event::Opened(sections)
+                self.choices = choices;
+                // The book first, because the choices are about its places.
+                let commands = self.director.handle(now, Event::Opened(sections));
+                orders.extend(self.route(commands));
+                Event::Choices(self.all_choices())
             }
             Input::Closed => {
                 self.book = None;
+                self.choices = BookChoices::default();
                 Event::Closed
             }
             // A message about the book before this one can be late.
-            Input::Cues { book, .. } | Input::Shown { book, .. }
+            Input::Cues { book, .. } | Input::Shown { book, .. } | Input::Choices { book, .. }
                 if self.book.as_ref() != Some(&book) =>
             {
                 return orders;
@@ -229,7 +288,7 @@ impl Conductor {
                 sheet, complete, ..
             } => Event::Cues { sheet, complete },
             Input::Shown { start, end, .. } => Event::Shown { start, end },
-            Input::Choices(choices) => {
+            Input::Choices { choices, .. } => {
                 self.choices = choices;
                 Event::Choices(self.all_choices())
             }
@@ -272,13 +331,36 @@ impl Conductor {
     }
 
     /// What the interface shows.
-    pub fn view(&self) -> View {
+    pub fn view(&self, now: Duration) -> View {
         View {
             status: self.director.status(),
             track: self.names.as_ref().map(|(_, names)| names.clone()),
             volume: self.volume,
             available: self.available.clone(),
             wanted: self.wanted.clone(),
+            book: self.book.clone().map(|id| self.book_music(id, now)),
+        }
+    }
+
+    fn book_music(&self, id: BookId, now: Duration) -> BookMusic {
+        let kept = |track: &TrackId| Kept {
+            track: track.clone(),
+            title: self.pool.track(track).map(|track| track.title.clone()),
+        };
+        let choices = self.director.choices();
+        BookMusic {
+            id,
+            style: choices.style,
+            lyrics: choices.lyrics,
+            lock: choices.book_lock.as_ref().map(kept),
+            scene: self
+                .director
+                .scene_here(now)
+                .map(|(scene, lock)| SceneMusic {
+                    start: scene.start,
+                    end: scene.end,
+                    lock: lock.map(kept),
+                }),
         }
     }
 
@@ -303,14 +385,15 @@ impl Conductor {
         };
         Choices {
             blocked: self.pool.blocked().clone(),
-            book_lock: self.choices.book_lock.as_ref().map(known),
+            book_lock: self.choices.lock.as_ref().map(known),
             scene_locks: self
                 .choices
                 .scene_locks
                 .iter()
                 .map(|(place, id)| (*place, known(id)))
                 .collect(),
-            ..self.choices.clone()
+            style: self.choices.style,
+            lyrics: self.choices.lyrics,
         }
     }
 

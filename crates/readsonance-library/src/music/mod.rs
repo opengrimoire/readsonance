@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use tokio::sync::{Mutex, MutexGuard};
 
+pub(crate) use corrections::describe;
 pub use corrections::{Correction, TagGroup, TrackChoices};
 pub use folders::MusicFolder;
 pub use hearing::UnheardFile;

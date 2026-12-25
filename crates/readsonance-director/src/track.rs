@@ -74,7 +74,7 @@ pub struct Choices {
     /// The only track of the book.
     pub book_lock: Option<TrackId>,
     /// The track of a scene, by a place inside the scene. A place and not a number, because the
-    /// scenes move while the book is analyzed.
+    /// scenes move while the book is analyzed. The first one wins when two are in one scene.
     pub scene_locks: Vec<(Locator, TrackId)>,
     /// Allows songs with words. Speech never plays.
     pub lyrics: bool,

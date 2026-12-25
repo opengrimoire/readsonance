@@ -8,13 +8,13 @@ use std::time::Duration;
 
 use readsonance_book::Locator;
 use readsonance_music::catalog::{Name, TrackId};
-use readsonance_scenes::CueSheet;
+use readsonance_scenes::{CueSheet, Scene};
 use serde::Serialize;
 
-use crate::Config;
 use crate::choice::{Before, Choice, Moment, Next, Reason, Situation, choose_near_border, rank};
 use crate::reading::{Extent, Reading, Screen};
 use crate::track::{Choices, Source, SourceKind, Track};
+use crate::{Aspect, Config};
 
 /// The number of one play of a track. A message about another play is late, so it is ignored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -189,6 +189,12 @@ impl Play {
         }
     }
 
+    /// The choice of the person that it follows.
+    fn lock(&self) -> Option<Reason> {
+        let first = self.reasons.first().copied();
+        first.filter(|reason| matches!(reason, Reason::SceneLock | Reason::BookLock))
+    }
+
     fn set(&mut self, sound: Sound, now: Duration) {
         self.sounded = self.sounded(now);
         self.sound = sound;
@@ -263,7 +269,7 @@ impl From<&Play> for NowPlaying {
 #[derive(Clone, Debug, Default)]
 struct Cues {
     /// Each scene with its start and its end in characters of the book.
-    scenes: Vec<(u64, u64, readsonance_scenes::Scene)>,
+    scenes: Vec<(u64, u64, Scene)>,
     complete: bool,
 }
 
@@ -337,6 +343,19 @@ impl Director {
             State::Paused(play) => Status::Paused(play.into()),
             State::Unavailable(trouble) => Status::Unavailable { trouble: *trouble },
         }
+    }
+
+    /// What the person chose for the book.
+    pub fn choices(&self) -> &Choices {
+        &self.choices
+    }
+
+    /// The scene that the person reads, and the track that they chose for it, also when it cannot
+    /// play now.
+    pub fn scene_here(&self, now: Duration) -> Option<(&Scene, Option<&TrackId>)> {
+        let index = self.scene(now)?;
+        let (.., scene) = &self.cues.scenes[index];
+        Some((scene, self.scene_lock(index)))
     }
 
     /// Takes something that happened and says what the players must do.
@@ -440,6 +459,7 @@ impl Director {
     }
 
     fn learn(&mut self, sheet: CueSheet, complete: bool, now: Duration) {
+        let lock = self.lock_here(now);
         let before = self.scene_start(now);
         let scenes = sheet
             .scenes
@@ -459,6 +479,10 @@ impl Director {
             && play.scene == before
         {
             play.scene = after;
+        }
+        // The person chose a track for a place that is in this scene since now.
+        if self.lock_here(now).is_some_and(|new| Some(new) != lock) {
+            self.obey(now);
         }
     }
 
@@ -511,6 +535,64 @@ impl Director {
             && self.is_refused(play, now)
         {
             self.follow(now, Change::Person, false);
+        }
+    }
+
+    /// Keeps the reason true when a choice of the person starts or stops to count for this track.
+    fn explain(&mut self, now: Duration) {
+        let (State::Playing(play) | State::Planned(play) | State::Paused(play)) = &self.state
+        else {
+            return;
+        };
+        let lock = self.lock_on(&play.track, now);
+        if play.lock() == lock {
+            return;
+        }
+        let reasons = self.reasons_here(&play.track, now);
+        if let State::Playing(play) | State::Planned(play) | State::Paused(play) = &mut self.state {
+            play.reasons = reasons;
+            // Without the choice, the track must be compared with the scene again.
+            if lock.is_none() {
+                play.scene = None;
+            }
+        }
+    }
+
+    /// The track that the person chose for this place, if it can play.
+    fn lock_here(&self, now: Duration) -> Option<(TrackId, Reason)> {
+        let situation = self.situation(now, self.scene(now), None);
+        let (track, _, reason) = situation.lock()?;
+        Some((track.id.clone(), reason))
+    }
+
+    /// The choice of the person that keeps this track here, if there is one.
+    fn lock_on(&self, track: &TrackId, now: Duration) -> Option<Reason> {
+        let (locked, reason) = self.lock_here(now)?;
+        (locked == *track).then_some(reason)
+    }
+
+    /// How well a track fits the scene that the person reads, and what they share.
+    fn fit_here(&self, track: &TrackId, now: Duration) -> Option<(f32, Vec<Aspect>)> {
+        let (.., scene) = &self.cues.scenes[self.scene(now)?];
+        let moment = Moment {
+            scene: &scene.tags,
+            next: None,
+            peak: None,
+        };
+        let track = self.tracks.get(track)?;
+        Some(rank(&moment, &track.tags, &self.config))
+    }
+
+    /// Why a track that already plays goes on in the scene of this moment.
+    fn reasons_here(&self, track: &TrackId, now: Duration) -> Vec<Reason> {
+        if let Some(lock) = self.lock_on(track, now) {
+            return vec![lock];
+        }
+        match self.fit_here(track, now) {
+            Some((rank, aspects)) if rank >= self.config.least_rank => {
+                aspects.into_iter().map(Reason::Fits).collect()
+            }
+            _ => vec![Reason::ToItsEnd],
         }
     }
 
@@ -570,6 +652,10 @@ impl Director {
 
     fn skip(&mut self, now: Duration) {
         if let State::Playing(play) | State::Planned(play) | State::Paused(play) = &self.state {
+            // The track that the person chose for this place would only start again.
+            if self.lock_on(&play.track, now).is_some() {
+                return;
+            }
             self.skipped.insert(play.track.clone(), now);
             self.follow(now, Change::Person, true);
         }
@@ -682,20 +768,23 @@ impl Director {
         self.scene(now).map(|index| self.cues.scenes[index].0)
     }
 
+    /// The track that the person chose for a scene. The first one wins, if the scene has several.
+    fn scene_lock(&self, scene: usize) -> Option<&TrackId> {
+        let (start, end, _) = &self.cues.scenes[scene];
+        let mut locks = self.choices.scene_locks.iter();
+        let is_here = |place: &Locator| (*start..*end).contains(&self.extent.at(*place));
+        locks
+            .find(|(place, _)| is_here(place))
+            .map(|(_, track)| track)
+    }
+
     fn situation<'a>(
         &'a self,
         now: Duration,
         scene: Option<usize>,
         before: Option<Before<'a>>,
     ) -> Situation<'a> {
-        let scene_lock = scene.and_then(|scene| {
-            let (start, end, _) = &self.cues.scenes[scene];
-            self.choices
-                .scene_locks
-                .iter()
-                .find(|(place, _)| (*start..*end).contains(&self.extent.at(*place)))
-                .map(|(_, track)| track)
-        });
+        let scene_lock = scene.and_then(|scene| self.scene_lock(scene));
         Situation {
             now,
             config: &self.config,
@@ -839,6 +928,7 @@ impl Director {
             self.commands.push(Command::Stop(play.id));
             self.fail(now);
         }
+        self.explain(now);
         match &self.state {
             State::Off | State::Paused(_) | State::Unavailable(_) => {}
             State::Waiting(_) => match self.decide(now, None) {
@@ -854,30 +944,22 @@ impl Director {
 
     /// Changes the track only when the scene changed and the track does not fit the new one.
     fn compare(&mut self, now: Duration, mut play: Play) {
-        let Some(index) = self.scene(now) else {
+        let Some(start) = self.scene_start(now) else {
             return;
         };
-        let (start, _, scene) = &self.cues.scenes[index];
         let is_planned = matches!(self.state, State::Planned(_));
-        if !is_planned && play.scene == Some(*start) {
+        if !is_planned && play.scene == Some(start) {
             return;
         }
-        let situation = self.situation(now, Some(index), None);
-        let moment = Moment {
-            scene: &scene.tags,
-            next: None,
-            peak: None,
-        };
-        let rank = self
-            .tracks
-            .get(&play.track)
-            .map(|track| rank(&moment, &track.tags, &self.config).0);
+        let situation = self.situation(now, self.scene(now), None);
+        let rank = self.fit_here(&play.track, now).map(|(rank, _)| rank);
         let stays = match situation.lock() {
             Some((track, ..)) => track.id == play.track,
             None => rank.is_none_or(|rank| rank >= self.config.least_rank),
         };
         if stays {
-            play.scene = Some(*start);
+            play.scene = Some(start);
+            play.reasons = self.reasons_here(&play.track, now);
             self.state = State::Playing(play);
             return;
         }
@@ -897,7 +979,8 @@ impl Director {
                 self.state = State::Waiting(silence);
             }
             Err(_) => {
-                play.scene = Some(*start);
+                play.scene = Some(start);
+                play.reasons = vec![Reason::ToItsEnd];
                 self.state = State::Playing(play);
             }
         }

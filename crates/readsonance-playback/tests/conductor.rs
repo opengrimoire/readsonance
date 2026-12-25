@@ -13,10 +13,10 @@ use std::time::Duration;
 
 use readsonance_book::Locator;
 use readsonance_director::{Config, PlayId, Signal, Source, SourceKind, Status};
-use readsonance_library::{BookId, LocalTrack, OwnVideo, TrackChoices, Twin};
+use readsonance_library::{BookChoices, BookId, LocalTrack, OwnVideo, TrackChoices, Twin};
 use readsonance_music::catalog::{CatalogTrack, Name, TrackId, VideoId, read_catalog};
 use readsonance_music::vocabulary::Style;
-use readsonance_playback::{Conductor, Input, Order, Pool};
+use readsonance_playback::{Conductor, Input, Kept, Order, Pool, View};
 use readsonance_scenes::{CueSheet, Scene};
 
 const BATTLE: &str =
@@ -99,7 +99,7 @@ impl Test {
         test.does(Input::Pool(Arc::new(pool)));
         test.does(Input::Available(SourceKind::Files, true));
         test.does(Input::Available(SourceKind::Youtube, true));
-        test.does(Input::Opened(book("a"), vec![2 * SCENE]));
+        test.opens("a", 2 * SCENE, BookChoices::default());
         test.does(Input::Cues {
             book: book("a"),
             sheet: sheet(&[BATTLE, REST]),
@@ -107,6 +107,18 @@ impl Test {
         });
         test.does(Input::Music(true));
         test
+    }
+
+    fn opens(&mut self, name: &str, length: u32, choices: BookChoices) -> &mut Self {
+        self.does(Input::Opened {
+            book: book(name),
+            sections: vec![length],
+            choices,
+        })
+    }
+
+    fn view(&self) -> View {
+        self.conductor.view(self.now)
     }
 
     fn does(&mut self, input: Input) -> &mut Self {
@@ -188,7 +200,7 @@ fn a_file_never_stays_after_the_director_stopped() {
     let (mut test, file, video) = Test::from_file_to_video();
     test.does(Input::Heard(video, Signal::Taken));
     assert_eq!(test.orders, [STOP_FILE(file)]);
-    assert_eq!(test.conductor.view().track, None);
+    assert_eq!(test.view().track, None);
 
     let (mut test, file, video) = Test::from_file_to_video();
     test.does(Input::Pause);
@@ -233,10 +245,7 @@ fn the_other_player_goes_on_when_the_person_refuses_one() {
 
     test.does(Input::Pause);
     test.does(Input::Wanted(BTreeSet::new()));
-    assert!(matches!(
-        test.conductor.view().status,
-        Status::Unavailable { .. }
-    ));
+    assert!(matches!(test.view().status, Status::Unavailable { .. }));
     test.wait(100);
     assert_eq!(test.orders, []);
 }
@@ -244,7 +253,7 @@ fn the_other_player_goes_on_when_the_person_refuses_one() {
 #[test]
 fn a_late_message_about_another_book_changes_nothing() {
     let mut test = Test::new();
-    test.does(Input::Opened(book("b"), vec![SCENE]));
+    test.opens("b", SCENE, BookChoices::default());
     test.does(Input::Cues {
         book: book("a"),
         sheet: sheet(&[BATTLE]),
@@ -252,6 +261,88 @@ fn a_late_message_about_another_book_changes_nothing() {
     });
     test.read(0);
     assert_eq!(test.orders, []);
+}
+
+#[test]
+fn each_book_has_its_own_choices() {
+    let id = |name: &str| TrackId::try_from(format!("{name:0<12}")).unwrap();
+    let keep = |name: &str| BookChoices {
+        lock: Some(id(name)),
+        ..BookChoices::default()
+    };
+    let mut test = Test::new();
+    let (first, _) = test.read(0).play();
+    test.does(Input::Heard(first, Signal::Sounding));
+    test.does(Input::Choices {
+        book: book("a"),
+        choices: keep("battle"),
+    });
+    let kept = |test: &Test| test.view().book.unwrap().lock;
+    let battle = Kept {
+        // The person has the file, and the choice was about the track of the catalog.
+        track: kept(&test).unwrap().track,
+        title: Some("battle".to_owned()),
+    };
+    assert_eq!(kept(&test), Some(battle));
+
+    // Another book opens while the music of the first one still plays.
+    test.opens("b", SCENE, keep("rest"));
+    assert_eq!(test.view().book.unwrap().id, book("b"));
+    let is_waiting = |test: &Test| matches!(test.view().status, Status::Waiting { .. });
+    assert!(is_waiting(&test));
+    test.does(Input::Choices {
+        book: book("a"),
+        choices: keep("battle"),
+    });
+    assert_eq!(kept(&test).unwrap().track, id("rest"));
+    test.does(Input::Shown {
+        book: book("b"),
+        start: place(0),
+        end: place(1000),
+    });
+    test.wait(5);
+    assert_eq!(test.play().1.kind(), SourceKind::Youtube);
+
+    test.does(Input::Closed);
+    assert_eq!(test.view().book, None);
+}
+
+#[test]
+fn the_view_has_the_scene_that_the_person_reads() {
+    let id = TrackId::try_from("unknown00000".to_owned()).unwrap();
+    let mut test = Test::new();
+    test.opens(
+        "a",
+        2 * SCENE,
+        BookChoices {
+            scene_locks: vec![(place(SCENE + 9), id.clone())],
+            ..BookChoices::default()
+        },
+    );
+    assert_eq!(test.view().book.unwrap().scene, None);
+    test.does(Input::Cues {
+        book: book("a"),
+        sheet: sheet(&[BATTLE, REST]),
+        complete: true,
+    });
+    test.read(0).wait(5);
+    let scene = test.view().book.unwrap().scene.unwrap();
+    assert_eq!((scene.start, scene.end), (place(0), place(SCENE)));
+    assert_eq!(scene.lock, None);
+    test.does(Input::Shown {
+        book: book("a"),
+        start: place(SCENE + 10),
+        end: place(SCENE + 1010),
+    });
+    test.wait(31);
+    let scene = test.view().book.unwrap().scene.unwrap();
+    assert_eq!(scene.start, place(SCENE));
+    // This device does not have the track, but the choice is still there.
+    let lock = Kept {
+        track: id,
+        title: None,
+    };
+    assert_eq!(scene.lock, Some(lock));
 }
 
 #[test]
@@ -266,7 +357,7 @@ fn a_press_on_play_tries_a_player_that_is_gone() {
 fn the_view_names_the_track_and_the_volume_reaches_both_players() {
     let mut test = Test::new();
     test.read(0);
-    let names = test.conductor.view().track.unwrap();
+    let names = test.view().track.unwrap();
     assert_eq!(names.title, "battle");
     assert_eq!(names.artist.as_deref(), Some("Somebody"));
     test.does(Input::Volume(7.0));
@@ -279,7 +370,7 @@ fn the_view_names_the_track_and_the_volume_reaches_both_players() {
         ]
     );
     test.does(Input::Volume(f32::NAN));
-    assert!((test.conductor.view().volume - 1.0).abs() < f32::EPSILON);
+    assert!((test.view().volume - 1.0).abs() < f32::EPSILON);
 }
 
 fn own_video(twin: Twin) -> OwnVideo {
@@ -326,7 +417,7 @@ fn a_video_stops_when_the_person_removes_it() {
     test.does(own_pool(None));
     let stop = (SourceKind::Youtube, Order::Stop(play));
     assert_eq!(test.orders, [stop]);
-    assert_eq!(test.conductor.view().track, None);
+    assert_eq!(test.view().track, None);
 }
 
 #[test]

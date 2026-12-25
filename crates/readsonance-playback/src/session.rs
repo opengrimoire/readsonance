@@ -20,6 +20,8 @@ use crate::pool::Pool;
 
 /// The least time between two loads of the pool while the analysis finds more and more.
 const CALM: Duration = Duration::from_secs(30);
+/// The volume changes many times while a person moves it, so it is stored a moment later.
+const SETTLED: Duration = Duration::from_millis(500);
 /// The choices of the person about the player, on this device.
 const PLAYER_CHOICE: &str = "player";
 /// When the last tracks were heard, on this device.
@@ -138,7 +140,7 @@ impl Session {
             choice.volume.clamp(0.0, 1.0),
             choice.wanted,
         );
-        let (view, reader) = watch::channel(conductor.view());
+        let (view, reader) = watch::channel(conductor.view(clock.now()));
         let (pool, tracks) = watch::channel(Arc::default());
         let task = Task {
             library,
@@ -152,6 +154,7 @@ impl Session {
             messages: messages.downgrade(),
             playing: None,
             refresh: Refresh::default(),
+            unsaved: None,
         };
         // Until the first sound shows something else, a computer can play files.
         let _ = messages.send(Message::Input(Input::Available(SourceKind::Files, true)));
@@ -286,6 +289,8 @@ struct Task<Youtube> {
     /// The last source that a player got.
     playing: Option<(PlayId, Source)>,
     refresh: Refresh,
+    /// When a new choice about the player must be stored.
+    unsaved: Option<Instant>,
 }
 
 impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
@@ -294,6 +299,7 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
             let wake = self.conductor.wake(self.clock.now());
             let wake = wake.map(|time| self.clock.at(time));
             let refresh = self.refresh.due();
+            let unsaved = self.unsaved;
             tokio::select! {
                 message = messages.recv() => match message {
                     Some(message) => self.take(message).await,
@@ -306,14 +312,18 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
                 () = sleep_until(refresh.unwrap_or_else(Instant::now)), if refresh.is_some() => {
                     self.load();
                 }
+                () = sleep_until(unsaved.unwrap_or_else(Instant::now)), if unsaved.is_some() => {
+                    self.save_choice().await;
+                }
             }
-            let view = self.conductor.view();
+            let view = self.conductor.view(self.clock.now());
             self.view.send_if_modified(|shown| {
                 let is_new = *shown != view;
                 *shown = view;
                 is_new
             });
         }
+        self.save_choice().await;
     }
 
     async fn take(&mut self, message: Message) {
@@ -323,7 +333,7 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
                 let orders = self.conductor.handle(self.clock.now(), input);
                 self.give(orders).await;
                 if is_choice {
-                    self.save_choice().await;
+                    self.unsaved = Some(Instant::now() + SETTLED);
                 }
             }
             Message::Refresh { hurry } => self.refresh.want(hurry),
@@ -426,7 +436,10 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
     }
 
     async fn save_choice(&mut self) {
-        let View { volume, wanted, .. } = self.conductor.view();
+        if self.unsaved.take().is_none() {
+            return;
+        }
+        let View { volume, wanted, .. } = self.conductor.view(self.clock.now());
         let choice = PlayerChoice { volume, wanted };
         if let Err(error) = self.library.set_preference(PLAYER_CHOICE, &choice).await {
             eprintln!("The choice of the player cannot be stored: {error}");

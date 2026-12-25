@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use readsonance_music::vocabulary::{Amount, Color, Function, Setting, Tags};
+use readsonance_music::vocabulary::{Amount, Color, Function, Mood, Setting, Tags};
 use serde::{Deserialize, Serialize};
 
 /// How much each part of the tags counts. A part that the scene or the track does not have does not
@@ -35,16 +35,41 @@ impl Default for Weights {
     }
 }
 
+/// Where a scene is between two opposites, such as still and full of action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    /// In the first third.
+    Low,
+    /// In the middle.
+    Middle,
+    /// In the last third.
+    High,
+}
+
+impl Level {
+    /// `value` goes from 0 to 1.
+    fn of(value: f32) -> Self {
+        if value < 1.0 / 3.0 {
+            Self::Low
+        } else if value > 2.0 / 3.0 {
+            Self::High
+        } else {
+            Self::Middle
+        }
+    }
+}
+
 /// One thing that a scene and a track share or not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind", content = "tag")]
 pub enum Aspect {
     /// From dark to bright.
-    Mood,
+    Mood(Level),
     /// From still to full of action.
-    Energy,
+    Energy(Level),
     /// From safe to threatening.
-    Tension,
+    Tension(Level),
     /// What happens in the scene.
     Function(Function),
     /// Where the scene happens.
@@ -74,34 +99,34 @@ struct Part {
 
 /// Compares the tags of a scene with the tags of a track.
 pub fn fit(scene: &Tags, track: &Tags, weights: &Weights) -> Fit {
-    let level = |aspect, scene: Option<f32>, track: Option<f32>, range: f32, weight| {
+    let level = |aspect: fn(Level) -> Aspect, scene: Option<f32>, track: Option<f32>, weight| {
+        let scene = scene?;
         Some(Part {
-            aspect: Some(aspect),
-            agreement: 1.0 - 2.0 * (scene? - track?).abs() / range,
+            aspect: Some(aspect(Level::of(scene))),
+            agreement: 1.0 - 2.0 * (scene - track?).abs(),
             weight,
         })
     };
     let amount = |value: Option<Amount>| value.map(Amount::get);
+    // The mood goes from -1 to 1, and the rest from 0 to 1.
+    let share = |mood: Option<Mood>| mood.map(|mood| f32::midpoint(f32::from(mood), 1.0));
     let parts: Vec<Part> = [
         level(
             Aspect::Mood,
-            scene.mood.map(f32::from),
-            track.mood.map(f32::from),
-            2.0,
+            share(scene.mood),
+            share(track.mood),
             weights.mood,
         ),
         level(
             Aspect::Energy,
             amount(scene.energy),
             amount(track.energy),
-            1.0,
             weights.energy,
         ),
         level(
             Aspect::Tension,
             amount(scene.tension),
             amount(track.tension),
-            1.0,
             weights.tension,
         ),
         list(
@@ -235,7 +260,10 @@ mod tests {
         let found = fit(&battle(), &track, &Weights::default());
         assert_eq!(
             found.reasons,
-            [Aspect::Function(Function::Combat), Aspect::Energy]
+            [
+                Aspect::Function(Function::Combat),
+                Aspect::Energy(Level::High)
+            ]
         );
     }
 }

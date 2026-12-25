@@ -12,7 +12,8 @@ use crate::store::Library;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
-    /// A book: its title, authors and language, and whether the person removed it.
+    /// A book: its title, authors and language, the choices about its music, and whether the person
+    /// removed it.
     Book,
     /// The place of one device in one book.
     Position,
@@ -136,4 +137,10 @@ pub(crate) fn json_column<T: serde::de::DeserializeOwned>(
     let text: Option<String> = row.try_get(column)?;
     text.map(|text| serde_json::from_str(&text).map_err(|_| LibraryError::Value(column)))
         .transpose()
+}
+
+/// A choice of the person. A value that another version of the app wrote in another form counts as
+/// no choice, so it never stops the rest.
+pub(crate) fn read_choice<T: serde::de::DeserializeOwned>(value: &str) -> Option<T> {
+    serde_json::from_str::<Option<T>>(value).ok().flatten()
 }

@@ -8,6 +8,7 @@
 //! the file that the person added, so two devices that add the same file have the same book.
 
 mod analysis;
+mod book_choices;
 mod books;
 mod changes;
 mod clock;
@@ -18,6 +19,7 @@ mod positions;
 mod preferences;
 mod store;
 
+pub use book_choices::{BookChoice, BookChoices};
 pub use books::{Added, BookEntry, Contents, SectionEntry};
 pub use changes::{Change, Kind};
 pub use clock::{Clock, SystemTime, TimeSource};

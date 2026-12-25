@@ -18,7 +18,9 @@ mod summary;
 mod system;
 mod twins;
 
-pub use conductor::{Conductor, Input, Order, Start, TrackNames, View};
+pub use conductor::{
+    BookMusic, Conductor, Input, Kept, Order, SceneMusic, Start, TrackNames, View,
+};
 pub use engine::{Engine, Fed, Feed, Frame};
 pub use level::gain_for;
 pub use output::{Device, Lost, Output, OutputError, Tap};
