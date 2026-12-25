@@ -12,6 +12,7 @@ mod output;
 mod player;
 mod pool;
 mod session;
+mod summary;
 #[cfg(not(target_os = "android"))]
 mod system;
 
@@ -22,5 +23,6 @@ pub use output::{Device, Lost, Output, OutputError, Tap};
 pub use player::{FilePlayer, Report, Request};
 pub use pool::{Pool, PoolTrack, TagsFrom};
 pub use session::{Reports, Session, SessionError};
+pub use summary::{Part, TagsSummary};
 #[cfg(not(target_os = "android"))]
 pub use system::SystemOutput;

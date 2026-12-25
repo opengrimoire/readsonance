@@ -36,6 +36,17 @@ pub enum Correction {
     Blocked(bool),
 }
 
+/// The tags that a track can have several of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TagGroup {
+    /// The scenes that it fits.
+    Functions,
+    /// The places that it fits.
+    Settings,
+    /// Its periods and cultures.
+    Colors,
+}
+
 /// Everything that a person said about a track.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TrackChoices {
@@ -43,8 +54,55 @@ pub struct TrackChoices {
     pub claims: Claims,
     /// Where it comes from.
     pub style: Option<Style>,
+    /// The groups of tags that the person emptied on purpose, because none of them fits.
+    pub empty: BTreeSet<TagGroup>,
     /// Whether it never plays.
     pub blocked: bool,
+}
+
+impl TrackChoices {
+    /// Whether the person said something about a group, also that none of its tags fits.
+    pub fn says(&self, group: TagGroup) -> bool {
+        let tags = &self.claims.tags;
+        self.empty.contains(&group)
+            || match group {
+                TagGroup::Functions => !tags.functions.is_empty(),
+                TagGroup::Settings => !tags.settings.is_empty(),
+                TagGroup::Colors => !tags.colors.is_empty(),
+            }
+    }
+
+    /// Takes what this one does not say from what the person said about the same track under
+    /// another ID.
+    pub fn fill_from(&mut self, other: &Self) {
+        for group in &other.empty {
+            if !self.says(*group) {
+                self.empty.insert(*group);
+            }
+        }
+        let mut claims = other.claims.clone();
+        for group in &self.empty {
+            clear(&mut claims, *group);
+        }
+        self.claims.fill_from(&claims);
+        self.style = self.style.or(other.style);
+        self.blocked |= other.blocked;
+    }
+
+    /// Takes away the tags of the groups that the person emptied.
+    pub fn clear_empty(&self, claims: &mut Claims) {
+        for group in &self.empty {
+            clear(claims, *group);
+        }
+    }
+}
+
+fn clear(claims: &mut Claims, group: TagGroup) {
+    match group {
+        TagGroup::Functions => claims.tags.functions.clear(),
+        TagGroup::Settings => claims.tags.settings.clear(),
+        TagGroup::Colors => claims.tags.colors.clear(),
+    }
 }
 
 const MOOD: &str = "mood";
@@ -115,9 +173,13 @@ impl Library {
                 MOOD => tags.mood = read(value),
                 ENERGY => tags.energy = read(value),
                 TENSION => tags.tension = read(value),
-                FUNCTIONS => tags.functions = read_set(value),
-                SETTINGS => tags.settings = read_set(value),
-                COLORS => tags.colors = read_set(value),
+                FUNCTIONS => {
+                    tags.functions = read_set(value, TagGroup::Functions, &mut choices.empty);
+                }
+                SETTINGS => {
+                    tags.settings = read_set(value, TagGroup::Settings, &mut choices.empty);
+                }
+                COLORS => tags.colors = read_set(value, TagGroup::Colors, &mut choices.empty),
                 VOCALS => choices.claims.vocals = read(value),
                 STYLE => choices.style = read(value),
                 BLOCKED => choices.blocked = read(value).unwrap_or(false),
@@ -134,10 +196,18 @@ fn read<T: DeserializeOwned>(value: &str) -> Option<T> {
     serde_json::from_str::<Option<T>>(value).ok().flatten()
 }
 
-fn read_set<T: DeserializeOwned + Ord>(value: &str) -> BTreeMap<T, Amount> {
-    read::<BTreeSet<T>>(value)
-        .unwrap_or_default()
-        .into_iter()
+fn read_set<T: DeserializeOwned + Ord>(
+    value: &str,
+    group: TagGroup,
+    empty: &mut BTreeSet<TagGroup>,
+) -> BTreeMap<T, Amount> {
+    let Some(tags) = read::<BTreeSet<T>>(value) else {
+        return BTreeMap::new();
+    };
+    if tags.is_empty() {
+        empty.insert(group);
+    }
+    tags.into_iter()
         .map(|tag| (tag, Amount::clamped(1.0)))
         .collect()
 }

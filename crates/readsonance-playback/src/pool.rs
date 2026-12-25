@@ -39,6 +39,8 @@ pub struct PoolTrack {
     pub tags_from: Option<TagsFrom>,
     /// The other IDs of the same track. A choice of the person counts for all of them.
     pub also: Vec<TrackId>,
+    /// What the person said about it.
+    pub said: TrackChoices,
 }
 
 /// All tracks that the person has, from the files of this device and the catalog.
@@ -117,11 +119,14 @@ impl Pool {
             .map(|file| file.id.clone())
             .filter(|other| *other != id)
             .collect();
-        let chosen: Vec<&TrackChoices> = std::iter::once(&id)
+        let mut said = TrackChoices::default();
+        for choices in std::iter::once(&id)
             .chain(&also)
             .filter_map(|id| choices.get(id))
-            .collect();
-        let (claims, tags_from) = known(&chosen, entry.map(|(_, track)| track), files);
+        {
+            said.fill_from(choices);
+        }
+        let (claims, tags_from) = known(&said, entry.map(|(_, track)| track), files);
         let first = files.first();
         let work = entry.and_then(|(_, track)| track.work.as_ref());
         let album = work
@@ -133,7 +138,7 @@ impl Pool {
             let volumes = file.files.iter().map(|file| (FileId(*file), heard.volume));
             self.volumes.extend(volumes);
         }
-        if chosen.iter().any(|choices| choices.blocked) {
+        if said.blocked {
             self.blocked.insert(id.clone());
         }
         for other in &also {
@@ -158,9 +163,8 @@ impl Pool {
                 sources,
                 tags: claims.tags,
                 vocals: claims.vocals,
-                style: chosen
-                    .iter()
-                    .find_map(|choices| choices.style)
+                style: said
+                    .style
                     .or(entry.map(|(style, _)| *style))
                     .or_else(|| files.iter().find_map(|file| file.words.style)),
                 soundtrack: album.as_deref().and_then(Name::cleaned),
@@ -171,6 +175,7 @@ impl Pool {
                     .find_map(|file| in_seconds(file.heard.as_ref()?.peak?)),
             },
             album,
+            said,
         };
         self.tracks.insert(id, track);
     }
@@ -188,11 +193,11 @@ fn sources(entry: Option<&CatalogTrack>, files: &[LocalTrack]) -> BTreeSet<Sourc
 
 /// What is known about a track. For each part, the most trusted origin wins.
 fn known(
-    chosen: &[&TrackChoices],
+    said: &TrackChoices,
     entry: Option<&CatalogTrack>,
     files: &[LocalTrack],
 ) -> (Claims, Option<TagsFrom>) {
-    let said = |origin| entry.and_then(|track| track.claims.get(&origin)).cloned();
+    let recorded = |origin| entry.and_then(|track| track.claims.get(&origin)).cloned();
     let heard = files.iter().filter_map(|file| {
         let tags = &file.heard.as_ref()?.tags;
         Some(Claims {
@@ -206,17 +211,15 @@ fn known(
         vocals: file.words.vocals,
         ..Claims::default()
     });
-    let by_trust = chosen
-        .iter()
-        .map(|choices| choices.claims.clone())
-        .chain(said(Origin::Person))
+    let by_trust = std::iter::once(said.claims.clone())
+        .chain(recorded(Origin::Person))
         .map(|claims| (TagsFrom::Person, claims))
         .chain(
             heard
-                .chain(said(Origin::Analysis))
+                .chain(recorded(Origin::Analysis))
                 .map(|claims| (TagsFrom::Sound, claims)),
         )
-        .chain(said(Origin::Assistant).map(|claims| (TagsFrom::Assistant, claims)))
+        .chain(recorded(Origin::Assistant).map(|claims| (TagsFrom::Assistant, claims)))
         .chain(words.map(|claims| (TagsFrom::Words, claims)));
     let mut known = Claims::default();
     let mut from = None;
@@ -226,6 +229,7 @@ fn known(
         }
         known.fill_from(&claims);
     }
+    said.clear_empty(&mut known);
     (known, from)
 }
 
@@ -287,11 +291,12 @@ impl Index {
 mod tests {
     #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 
-    use readsonance_library::HeardTrack;
+    use readsonance_library::{HeardTrack, TagGroup};
     use readsonance_music::vocabulary::{Function, Mood, Vocals};
     use readsonance_music::{TrackTags, guess};
 
     use super::*;
+    use crate::TagsSummary;
 
     const CATALOG: &str = r#"{"id":"aaaaaaaaaaaa","musicbrainz":"4ffe6e4f-2e78-48e2-8124-b0f442021b63","title":"Quiet Town","artist":"Somebody","work":"The Long Road","links":[{"youtube":"AAAAAAAAAAA"}],"claims":{"assistant":{"tags":{"mood":0.5,"settings":{"town":1.0},"functions":{"rest":1.0}},"vocals":"none"}}}
 {"id":"bbbbbbbbbbbb","title":"Quiet Town","artist":"Another","work":"The Short Road","links":[{"youtube":"BBBBBBBBBBB"}],"claims":{"assistant":{"tags":{"mood":0.1},"vocals":"none"}}}"#;
@@ -398,6 +403,43 @@ mod tests {
         assert!(pool.is_blocked(&id("mine")));
     }
 
+    #[test]
+    fn a_person_can_say_that_no_place_fits() {
+        let track = file("mine", 7, "Quiet Town", "The Long Road");
+        let choices = TrackChoices {
+            empty: [TagGroup::Settings].into(),
+            ..TrackChoices::default()
+        };
+        let pool = Pool::new(&catalog(), vec![track], &[(id("mine"), choices)].into());
+        let known = pool.track(&id("mine")).unwrap();
+        assert!(known.track.tags.settings.is_empty());
+        assert_eq!(known.track.tags.main_function(), Some(Function::Rest));
+
+        let summary = TagsSummary::of(&[known]);
+        assert!(summary.settings.chosen && summary.settings.value.is_empty());
+        assert!(!summary.functions.chosen);
+        assert_eq!(summary.functions.value, [Function::Rest].into());
+    }
+
+    #[test]
+    fn an_album_shows_what_its_tracks_have_in_common() {
+        let mut tracks = vec![
+            file("one", 1, "Boss Battle", "Some Game Original Soundtrack"),
+            file("two", 2, "Prelude", "Some Game Original Soundtrack"),
+        ];
+        for (track, mood) in tracks.iter_mut().zip([-0.8, -0.2]) {
+            track.heard = Some(heard(mood));
+        }
+        let mut choices = TrackChoices::default();
+        choices.claims.tags.mood = Some(Mood::clamped(-0.8));
+        let pool = Pool::new(&[], tracks, &[(id("one"), choices)].into());
+        let summary = TagsSummary::of(&pool.tracks().collect::<Vec<_>>());
+        assert_eq!(summary.mood.value, Some(Mood::clamped(-0.5)));
+        assert!(!summary.mood.chosen, "the person said it about one of them");
+        assert_eq!(summary.style.value, Some(Style::Game));
+        assert_eq!(summary.vocals.value, Some(Vocals::None));
+        assert_eq!(TagsSummary::of(&[]).vocals.value, None);
+    }
     #[test]
     fn a_file_without_an_analysis_has_what_its_words_say() {
         let tracks = vec![

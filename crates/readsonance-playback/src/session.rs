@@ -58,6 +58,7 @@ enum Message {
 pub struct Session {
     messages: UnboundedSender<Message>,
     view: watch::Receiver<View>,
+    pool: watch::Receiver<Arc<Pool>>,
 }
 
 /// Lets the player of the browser answer.
@@ -122,6 +123,7 @@ impl Session {
             choice.wanted,
         );
         let (view, reader) = watch::channel(conductor.view());
+        let (pool, tracks) = watch::channel(Arc::default());
         let task = Task {
             library,
             catalog: Arc::new(catalog),
@@ -130,6 +132,7 @@ impl Session {
             youtube,
             clock,
             view,
+            pool,
             messages: messages.downgrade(),
             playing: None,
             refresh: Refresh::default(),
@@ -140,6 +143,7 @@ impl Session {
         let session = Self {
             messages,
             view: reader,
+            pool: tracks,
         };
         Ok((session, task.run(waiting)))
     }
@@ -162,6 +166,11 @@ impl Session {
     /// What plays, now and after each change.
     pub fn view(&self) -> watch::Receiver<View> {
         self.view.clone()
+    }
+
+    /// All tracks of the person, now and after each change.
+    pub fn pool(&self) -> watch::Receiver<Arc<Pool>> {
+        self.pool.clone()
     }
 
     /// The way back for the player of the browser. It does not keep the session alive.
@@ -256,6 +265,7 @@ struct Task<Youtube> {
     youtube: Youtube,
     clock: Clock,
     view: watch::Sender<View>,
+    pool: watch::Sender<Arc<Pool>>,
     messages: tokio::sync::mpsc::WeakUnboundedSender<Message>,
     /// The last file that the player got.
     playing: Option<(PlayId, FileId)>,
@@ -305,7 +315,9 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
                 self.refresh.is_loading = false;
                 match result {
                     Ok(pool) => {
-                        let input = Input::Pool(Arc::new(pool));
+                        let pool = Arc::new(pool);
+                        self.pool.send_replace(Arc::clone(&pool));
+                        let input = Input::Pool(pool);
                         let orders = self.conductor.handle(self.clock.now(), input);
                         self.give(orders).await;
                     }
