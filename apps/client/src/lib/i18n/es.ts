@@ -312,6 +312,7 @@ export const es: Catalog = {
   "error.file": "La app no puede leer {name}.",
   "error.browser": "La app no puede conectarse con el navegador.",
   "error.too-many-videos": "No caben más videos. Elimina algunos primero.",
+  "error.address": "Esa no es la dirección de un dispositivo. Se parece a 192.168.1.20:41733.",
   "error.unknown-book": "Este libro ya no está en la biblioteca.",
   "error.request": "La app no puede hacer eso.",
   "error.internal": "Algo falló en la app.",

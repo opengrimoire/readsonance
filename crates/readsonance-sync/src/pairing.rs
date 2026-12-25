@@ -179,7 +179,7 @@ struct Invitation {
 pub(crate) struct Invitations(Mutex<Option<Invitation>>);
 
 /// A new code, in its two forms.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Shown {
     /// For a person who types it.
     pub text: String,

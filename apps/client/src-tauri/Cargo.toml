@@ -28,6 +28,7 @@ readsonance-library.workspace = true
 readsonance-music.workspace = true
 readsonance-playback.workspace = true
 readsonance-scenes.workspace = true
+readsonance-sync.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri.workspace = true

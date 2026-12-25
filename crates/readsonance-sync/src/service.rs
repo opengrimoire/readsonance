@@ -102,7 +102,7 @@ impl From<&SyncError> for Trouble {
 }
 
 /// Another device, for the person.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Device {
     /// The device.
     pub id: DeviceId,
@@ -117,10 +117,12 @@ pub struct Device {
 }
 
 /// The code that this device shows.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Invitation {
     /// The code.
     pub code: Shown,
+    /// Where this device listens, for a network that does not let devices find each other.
+    pub addresses: Vec<SocketAddr>,
     /// When it stops working, in milliseconds since 1970.
     pub ends: u64,
     /// The command that opens the firewall, if this system needs one.
@@ -128,7 +130,8 @@ pub struct Invitation {
 }
 
 /// What came of the code of another device.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", tag = "state", content = "trouble")]
 pub enum Pairing {
     /// Nothing happens.
     #[default]
@@ -140,7 +143,7 @@ pub enum Pairing {
 }
 
 /// A book that comes from another device.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Download {
     /// The bytes that are here.
     pub here: u64,
@@ -151,7 +154,7 @@ pub struct Download {
 }
 
 /// What the person sees about their devices.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct View {
     /// The name of this device.
     pub name: String,
@@ -612,6 +615,7 @@ impl Service {
             .open(self.local.identity.fingerprint(), &sockets)?;
         self.state.invitation = Some(Invitation {
             code,
+            addresses: sockets,
             ends: self.local.library.now() + CODE_LIFE.as_secs() * 1000,
             firewall: firewall_command(port, &addresses),
         });

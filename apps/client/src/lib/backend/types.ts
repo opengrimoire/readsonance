@@ -1,6 +1,7 @@
 import type { Locator } from "../reader/locator.ts";
-import type { BookChoice, Control, Player } from "./player.ts";
+import type { BookChoice, Control, Stage } from "./player.ts";
 import type { BookCharacters, CharacterTrack } from "./characters.ts";
+import type { BookElsewhere, DevicesState, PlaceElsewhere } from "./devices.ts";
 import type { BookScenes, SceneDetails, SceneTrack } from "./scenes.ts";
 import type { Correction, TagsSummary, Vocals } from "./tags.ts";
 
@@ -23,6 +24,7 @@ export const ERROR_CODES = [
   "file",
   "browser",
   "too-many-videos",
+  "address",
   "unknown-book",
   "request",
   "internal",
@@ -82,6 +84,8 @@ export interface OpenedBook {
   readonly files: readonly { readonly path: string; readonly size: number }[];
   /** The last place on this device. */
   readonly place: Locator | null;
+  /** A newer place on another device, when it is further. */
+  readonly elsewhere: PlaceElsewhere | null;
 }
 
 /** A result of the search. */
@@ -289,10 +293,19 @@ export interface Backend {
   /** Tells when the tracks or their tags changed. */
   onTracksChanged(listener: () => void): Promise<Unsubscribe>;
 
-  /** What the player does now. */
-  player(): Promise<Player>;
+  /** What plays now, and where. */
+  stage(): Promise<Stage>;
   controlPlayer(control: Control): Promise<void>;
-  onPlayerChanged(listener: (player: Player) => void): Promise<Unsubscribe>;
+  onStageChanged(listener: (stage: Stage) => void): Promise<Unsubscribe>;
+  /**
+   * Plays the music of the open book on another device.
+   *
+   * @param device - The other device.
+   * @param replaces - Whether the person knows that it plays for another one.
+   */
+  playOn(device: string, replaces: boolean): Promise<void>;
+  /** Plays the music on this device again. */
+  playHere(): Promise<void>;
   /** Changes what the person wants to hear in a book. */
   chooseForBook(id: string, choice: BookChoice): Promise<void>;
   /** The scenes of the open book, or `null` before the player knows the book. */
@@ -337,6 +350,41 @@ export interface Backend {
   setTwin(video: string, twin: string | null): Promise<void>;
   /** Tells when the person added a new video in the browser. */
   onVideoAdded(listener: () => void): Promise<Unsubscribe>;
+
+  devices(): Promise<DevicesState>;
+  onDevicesChanged(listener: (state: DevicesState) => void): Promise<Unsubscribe>;
+  /** Shows a code to pair another device. */
+  inviteDevice(): Promise<void>;
+  /** Hides the code, which then stops working. */
+  stopInviting(): Promise<void>;
+  /**
+   * Pairs with the device that shows a code. The state of the devices says what came of it.
+   *
+   * @param code - The code.
+   * @param address - Where the other device listens, or `null` to look for it.
+   */
+  pairDevice(code: string, address: string | null): Promise<void>;
+  /** Stops trusting a device. */
+  removeDevice(id: string): Promise<void>;
+  /** Gives this device another name. */
+  renameDevice(name: string): Promise<void>;
+  /** Exchanges with every device now. */
+  lookForDevices(): Promise<void>;
+
+  /** The books that are only on other devices, the newest first. */
+  booksElsewhere(): Promise<readonly BookElsewhere[]>;
+  /** Brings a book from another device. */
+  fetchBook(id: string): Promise<void>;
+  stopFetching(id: string): Promise<void>;
+  /** Tells which books changed because of another device. */
+  onBooksChanged(listener: (books: readonly string[]) => void): Promise<Unsubscribe>;
+  /**
+   * The place where the person read last on another device, if it is newer and further.
+   *
+   * @param id - The book.
+   * @param end - The last place on the screen.
+   */
+  placeElsewhere(id: string, end: Locator): Promise<PlaceElsewhere | null>;
 
   /** Reads choices. The caller checks them, because an older version can have written them. */
   readSetting(name: SettingName): Promise<unknown>;

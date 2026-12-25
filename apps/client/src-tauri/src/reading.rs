@@ -2,7 +2,7 @@
 
 use readsonance_book::{Archive, BookError, Chapter, Found, Locator};
 use readsonance_library::{BookChoice, BookTheme, Library, MOST_THEME_TRACKS, SectionEntry};
-use readsonance_playback::Input;
+use readsonance_sync::Read;
 use serde::Serialize;
 use tauri::ipc::Response;
 use tauri::{AppHandle, State};
@@ -12,6 +12,7 @@ use url::Url;
 use crate::analysis::or_log;
 use crate::books::book_id;
 use crate::characters::find_characters;
+use crate::devices::{PlaceElsewhere, elsewhere, own_place};
 use crate::error::{AppError, ErrorCode};
 use crate::state::{App, OpenArchive};
 
@@ -35,6 +36,8 @@ pub struct OpenedBook {
     files: Vec<FileEntry>,
     /// The last place on this device.
     place: Option<Locator>,
+    /// The last place on another device, if it is further and more recent.
+    elsewhere: Option<PlaceElsewhere>,
 }
 
 /// Opens a book, and closes the one before. The session is a number that only grows.
@@ -48,13 +51,8 @@ pub async fn open_book(
     let book = book_id(id)?;
     app.begin(session)?;
     let contents = app.library.contents(&book).await?;
-    let place = app
-        .library
-        .positions(&book)
-        .await?
-        .into_iter()
-        .find(|position| position.device == *app.library.device())
-        .map(|position| position.locator);
+    let place = own_place(&app.library, &book).await?;
+    let elsewhere = elsewhere(&app, &book, place.as_ref()).await?;
     let mut archive = app.library.archive(&book)?;
     let files = archive
         .names()
@@ -69,22 +67,23 @@ pub async fn open_book(
         archive,
     };
     let lengths = contents.sections.iter().map(|section| section.length);
-    let _turn = app.choices.lock().await;
-    let opened = Input::Opened {
+    let opened = Read::Opened {
         book: book.clone(),
         sections: lengths.collect(),
-        choices: app.library.book_choices(&book).await?,
     };
     app.finish(session, open, || {
-        app.music.session.send(opened);
+        app.music.stage.read(opened);
         or_log(app.analysis.open(book.clone(), place));
     })?;
+    // The interface asks for the scenes at once.
+    app.music.stage.settle().await;
     find_characters(handle, book);
     Ok(OpenedBook {
         sections: contents.sections,
         chapters: contents.chapters,
         files,
         place,
+        elsewhere,
     })
 }
 
@@ -92,7 +91,7 @@ pub async fn open_book(
 #[tauri::command(async)]
 pub fn close_book(app: State<'_, App>, session: u64) -> Result<(), AppError> {
     app.close(session, || {
-        app.music.session.send(Input::Closed);
+        app.music.stage.read(Read::Closed);
         or_log(app.analysis.close());
     })
 }
@@ -124,7 +123,7 @@ pub async fn save_place(
     end: u32,
 ) -> Result<(), AppError> {
     let book = book_id(id)?;
-    app.music.session.send(Input::Shown {
+    app.music.stage.read(Read::Shown {
         book: book.clone(),
         start: place,
         end: Locator {
@@ -148,10 +147,8 @@ pub async fn choose_for_book(
     if has_long_theme(&choice) {
         return Err(AppError::new(ErrorCode::Request, "the theme is too long"));
     }
-    let _turn = app.choices.lock().await;
     app.library.choose_for_book(&book, &choice).await?;
-    let choices = app.library.book_choices(&book).await?;
-    app.music.session.send(Input::Choices { book, choices });
+    app.music.stage.choose(book).await;
     Ok(())
 }
 

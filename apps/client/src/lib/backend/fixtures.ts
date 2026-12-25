@@ -1,5 +1,6 @@
 import type { Locator } from "../reader/locator.ts";
 import { progressAt } from "../reader/progress.ts";
+import { FIXTURE_INVITATION, FixtureDevices } from "./devices-fixture.ts";
 import type { FixtureVideo } from "./music-fixtures.ts";
 import {
   entryOf,
@@ -10,6 +11,7 @@ import {
   UNKNOWN,
 } from "./music-fixtures.ts";
 import { FixturePlayer } from "./player-fixture.ts";
+import type { PlaceElsewhere } from "./devices.ts";
 import type { Correction, TagsSummary } from "./tags.ts";
 import type {
   AddedFile,
@@ -117,11 +119,16 @@ class FixtureBackend implements Backend {
   readonly #said = new Map<string, readonly Correction[]>();
   #videos: readonly FixtureVideo[];
   readonly #onVideo = new Set<() => void>();
+  readonly #onBooks = new Set<(books: readonly string[]) => void>();
   readonly #onOpened = new Set<() => void>();
   readonly #onTracks = new Set<() => void>();
   readonly #onAnalysis = new Map<Subject, (status: AnalysisStatus) => void>();
   /** The player. The tests change its state. */
   readonly music: FixturePlayer;
+  /** The other devices. The tests change their state. */
+  readonly others: FixtureDevices;
+  /** Where the person read last on another device. */
+  elsewhere: PlaceElsewhere | null = null;
   /** What the reader asked for. The tests read it. */
   readonly links: string[] = [];
 
@@ -148,7 +155,16 @@ class FixtureBackend implements Backend {
     const isEmpty = options.get("music") === "none";
     this.#folders = isEmpty ? [] : [...FIXTURE_FOLDERS];
     this.#videos = isEmpty ? [] : FIXTURE_VIDEOS;
-    this.music = new FixturePlayer(options.get("player"), (track) => this.#isBlocked(track));
+    this.music = new FixturePlayer(options.get("player"), options.get("where"), (track) =>
+      this.#isBlocked(track),
+    );
+    this.others = new FixtureDevices(options.get("devices"));
+    const further = options.get("further")?.split(":");
+    if (further) {
+      const [section, offset] = further;
+      const there = { section: Number(section), offset: Number(offset), context: 0 };
+      this.elsewhere = { device: "Phone", place: there };
+    }
     if (options.get("scan") === "running") this.#scan = { state: "scanning", done: 40, total: 212 };
   }
 
@@ -234,7 +250,13 @@ class FixtureBackend implements Backend {
     const { sections, chapters } = this.#expected(id);
     this.music.open(id, sections, this.placeOf(id) ?? { section: 0, offset: 0, context: 0 });
     const files = [...filesOf(id).keys()].map((path) => ({ path, size: 1 }));
-    return Promise.resolve({ sections, chapters, files, place: this.placeOf(id) });
+    return Promise.resolve({
+      sections,
+      chapters,
+      files,
+      place: this.placeOf(id),
+      elsewhere: this.elsewhere,
+    });
   };
 
   closeBook = (): Promise<void> => {
@@ -339,15 +361,25 @@ class FixtureBackend implements Backend {
     return tagsOf([this.#said.get(track) ?? []]).blocked;
   }
 
-  player: Backend["player"] = () => Promise.resolve(this.music.player);
+  stage: Backend["stage"] = () => Promise.resolve(this.music.stage);
 
   controlPlayer: Backend["controlPlayer"] = (control) => {
     this.music.control(control);
     return Promise.resolve();
   };
 
-  onPlayerChanged: Backend["onPlayerChanged"] = (listener) =>
+  onStageChanged: Backend["onStageChanged"] = (listener) =>
     Promise.resolve(this.music.listen(listener));
+
+  playOn: Backend["playOn"] = (device) => {
+    this.music.playAt({ state: "there", device, is_connected: true });
+    return Promise.resolve();
+  };
+
+  playHere = (): Promise<void> => {
+    this.music.playAt({ state: "here", notice: null });
+    return Promise.resolve();
+  };
 
   chooseForBook: Backend["chooseForBook"] = (id, choice) => {
     this.music.choose(id, choice);
@@ -358,8 +390,10 @@ class FixtureBackend implements Backend {
 
   sceneDetails: Backend["sceneDetails"] = (_id, place) => {
     const { status } = this.music.player;
-    const playing = "track" in status ? status : null;
-    return Promise.resolve(this.music.scenes?.details(place, playing) ?? null);
+    const isElsewhere = this.music.stage.place.state === "there";
+    const playing = "track" in status && !isElsewhere ? status : null;
+    const scene = this.music.scenes?.details(place, playing) ?? null;
+    return Promise.resolve(scene && isElsewhere ? { ...scene, track: null, reasons: [] } : scene);
   };
 
   sceneTracks: Backend["sceneTracks"] = (_id, place, query) =>
@@ -468,6 +502,73 @@ class FixtureBackend implements Backend {
     this.#videos = this.#videos.map((own) => (own.video === video ? { ...own, ...change } : own));
     this.#tellTracks();
     return Promise.resolve();
+  }
+
+  devices: Backend["devices"] = () => Promise.resolve(this.others.state);
+
+  onDevicesChanged: Backend["onDevicesChanged"] = (listener) =>
+    Promise.resolve(this.others.listen(listener));
+
+  inviteDevice = (): Promise<void> => {
+    this.others.tell({ invitation: FIXTURE_INVITATION });
+    return Promise.resolve();
+  };
+
+  stopInviting = (): Promise<void> => {
+    this.others.tell({ invitation: null });
+    return Promise.resolve();
+  };
+
+  pairDevice: Backend["pairDevice"] = (code, address) => {
+    this.others.pairings.push({ code, address });
+    this.others.tell({ pairing: { state: "searching" } });
+    return Promise.resolve();
+  };
+
+  removeDevice = (id: string): Promise<void> => {
+    this.others.tell({ devices: this.others.state.devices.filter((own) => own.id !== id) });
+    return Promise.resolve();
+  };
+
+  renameDevice = (name: string): Promise<void> => {
+    this.others.tell({ name });
+    return Promise.resolve();
+  };
+
+  lookForDevices = (): Promise<void> => Promise.resolve();
+
+  booksElsewhere: Backend["booksElsewhere"] = () => Promise.resolve(this.others.elsewhere);
+
+  fetchBook = (id: string): Promise<void> => {
+    this.others.download(id, { here: 0, bytes: 0, trouble: null });
+    return Promise.resolve();
+  };
+
+  stopFetching = (id: string): Promise<void> => {
+    this.others.download(id, null);
+    return Promise.resolve();
+  };
+
+  onBooksChanged: Backend["onBooksChanged"] = (listener) => {
+    this.#onBooks.add(listener);
+    return Promise.resolve(() => {
+      this.#onBooks.delete(listener);
+    });
+  };
+
+  placeElsewhere: Backend["placeElsewhere"] = () => Promise.resolve(this.elsewhere);
+
+  /** Ends a download, as the other device does. */
+  bringBook(id: string): void {
+    this.#books.unshift(id);
+    this.others.elsewhere = this.others.elsewhere.filter((book) => book.id !== id);
+    this.others.download(id, null);
+    this.tellBooks([id]);
+  }
+
+  /** Says that another device changed some books. */
+  tellBooks(ids: readonly string[]): void {
+    for (const listener of this.#onBooks) listener(ids);
   }
 
   readSetting = (name: SettingName): Promise<unknown> =>

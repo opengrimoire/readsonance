@@ -102,4 +102,26 @@ impl Library {
         }
         Ok(positions)
     }
+
+    /// The place where the person read last on another device, if it is after `end` and more recent
+    /// than the place on this one.
+    ///
+    /// # Errors
+    ///
+    /// The database fails.
+    pub async fn place_elsewhere(
+        &self,
+        book: &BookId,
+        end: Option<&Locator>,
+    ) -> Result<Option<Position>, LibraryError> {
+        let positions = self.positions(book).await?;
+        // The most recent places come first.
+        let mut recent = positions
+            .into_iter()
+            .take_while(|position| position.device != self.device);
+        let is_after = |place: &Locator| {
+            end.is_none_or(|end| (place.section, place.offset) > (end.section, end.offset))
+        };
+        Ok(recent.find(|position| is_after(&position.locator)))
+    }
 }

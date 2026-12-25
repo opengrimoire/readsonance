@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use readsonance_library::{BookId, Library};
+use readsonance_library::{BookElsewhere, BookId, Library};
 use serde::Serialize;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -63,6 +63,12 @@ pub async fn list_books(app: State<'_, App>) -> Result<Vec<BookView>, AppError> 
             cover: book.cover,
         })
         .collect())
+}
+
+/// The books that are only on another device.
+#[tauri::command]
+pub async fn books_elsewhere(app: State<'_, App>) -> Result<Vec<BookElsewhere>, AppError> {
+    Ok(app.library.books_elsewhere().await?)
 }
 
 /// Lets the person choose files and adds them. The result is empty when they choose nothing.

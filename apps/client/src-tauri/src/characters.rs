@@ -2,8 +2,9 @@
 
 use readsonance_book::Locator;
 use readsonance_library::BookId;
-use readsonance_playback::{BookCharacters, CharacterTrack, Input};
+use readsonance_playback::{BookCharacters, CharacterTrack};
 use readsonance_scenes::characters;
+use readsonance_sync::Read;
 use tauri::{AppHandle, Manager, State};
 
 use crate::books::book_id;
@@ -27,9 +28,7 @@ pub fn find_characters(handle: AppHandle, book: BookId) {
                 None
             }
         };
-        app.music
-            .session
-            .send(Input::Characters { book, characters });
+        app.music.stage.read(Read::Characters { book, characters });
     });
 }
 
@@ -39,7 +38,7 @@ pub async fn book_characters(
     app: State<'_, App>,
     id: String,
 ) -> Result<Option<BookCharacters>, AppError> {
-    let Some(scenes) = app.music.session.scenes(&book_id(id)?).await else {
+    let Some(scenes) = app.music.stage.scenes(&book_id(id)?).await else {
         return Ok(None);
     };
     in_background(&app.library, move |_| Ok(Some(scenes.characters()))).await
@@ -57,7 +56,7 @@ pub async fn character_tracks(
     if query.len() > MAX_QUERY_BYTES {
         return Err(AppError::new(ErrorCode::Request, "the search is too long"));
     }
-    let Some(scenes) = app.music.session.scenes(&book_id(id)?).await else {
+    let Some(scenes) = app.music.stage.scenes(&book_id(id)?).await else {
         return Ok(Vec::new());
     };
     in_background(&app.library, move |_| {

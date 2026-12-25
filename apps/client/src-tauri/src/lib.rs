@@ -4,6 +4,7 @@
 mod analysis;
 mod books;
 mod characters;
+mod devices;
 mod error;
 mod music;
 mod reading;
@@ -63,9 +64,17 @@ pub fn run() -> Result<(), tauri::Error> {
                 Ok::<_, Box<dyn std::error::Error>>((library, opened_with))
             })?;
             let analysis = analysis::start(tauri.handle(), library.clone())?;
-            let music = Music::start(tauri.handle(), library.clone(), &analysis);
-            let music = tauri::async_runtime::block_on(music)?;
-            tauri.manage(App::new(library, analysis, music, opened_with));
+            let handle = tauri.handle();
+            let (app, events) = tauri::async_runtime::block_on(async {
+                let (devices, events, calls) = devices::start(handle, library.clone()).await?;
+                let around = devices.clone();
+                let music = Music::start(handle, library.clone(), &analysis, around, calls).await?;
+                let app = App::new(library, analysis, music, devices, opened_with);
+                devices::delete_removed(&app).await;
+                Ok::<_, Box<dyn std::error::Error>>((app, events))
+            })?;
+            tauri.manage(app);
+            devices::follow(handle, events);
             #[cfg(desktop)]
             books::follow_starts(tauri.handle(), first);
             // The window comes last, because it uses all of this at once.
@@ -75,8 +84,13 @@ pub fn run() -> Result<(), tauri::Error> {
             Ok(())
         })
         .on_window_event(|window, event| {
-            let WindowEvent::DragDrop(event) = event else {
-                return;
+            let event = match event {
+                WindowEvent::DragDrop(event) => event,
+                // The person came back, maybe after they used another device.
+                WindowEvent::Focused(true) => {
+                    return window.state::<App>().devices.look();
+                }
+                _ => return,
             };
             let over = match event {
                 DragDropEvent::Enter { .. } => true,
@@ -93,6 +107,7 @@ pub fn run() -> Result<(), tauri::Error> {
         })
         .invoke_handler(tauri::generate_handler![
             books::list_books,
+            books::books_elsewhere,
             books::choose_books,
             books::remove_book,
             books::book_cover,
@@ -109,6 +124,18 @@ pub fn run() -> Result<(), tauri::Error> {
             reading::resolve_place,
             reading::search_book,
             reading::open_link,
+            devices::devices_view,
+            devices::invite_device,
+            devices::stop_inviting,
+            devices::pair_device,
+            devices::remove_device,
+            devices::rename_device,
+            devices::look_for_devices,
+            devices::fetch_book,
+            devices::stop_fetching,
+            devices::place_elsewhere,
+            devices::play_on,
+            devices::play_here,
             characters::book_characters,
             characters::character_tracks,
             scenes::book_scenes,

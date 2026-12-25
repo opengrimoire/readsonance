@@ -3,6 +3,7 @@
 use std::fs::File;
 use std::path::PathBuf;
 
+use serde::Serialize;
 use sqlx::Row;
 
 use crate::books::{ADDED, AUTHORS, BOOKS, REMOVED, TITLE};
@@ -16,7 +17,7 @@ use crate::store::Library;
 const ARRIVING: &str = ".arriving";
 
 /// A book of the person whose file is not on this device.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct BookElsewhere {
     /// The ID.
     pub id: BookId,

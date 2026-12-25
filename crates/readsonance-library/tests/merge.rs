@@ -447,6 +447,44 @@ async fn a_device_with_a_wrong_time_recovers() {
 }
 
 #[tokio::test]
+async fn the_last_place_on_another_device_is_found_only_when_it_is_new_and_further() {
+    let devices = [
+        Device::new("elsewhere", "one").await,
+        Device::new("elsewhere", "two").await,
+    ];
+    trust_each_other(&devices).await;
+    let [one, two] = &devices;
+    let read = async |device: &Device, minute: u64, offset| {
+        device
+            .time
+            .store(START + minute * 60_000, Ordering::Relaxed);
+        let saved = device.library.save_position(&book(0), &place(offset)).await;
+        saved.unwrap();
+    };
+    let elsewhere = async |end: Option<u32>| {
+        let end = end.map(place);
+        let found = two.library.place_elsewhere(&book(0), end.as_ref()).await;
+        found.unwrap().map(|position| position.locator.offset)
+    };
+    assert_eq!(elsewhere(None).await, None);
+
+    read(one, 1, 50).await;
+    two.read(one).await;
+    assert_eq!(elsewhere(None).await, Some(50));
+
+    // The person went on here after that.
+    read(two, 2, 10).await;
+    assert_eq!(elsewhere(Some(12)).await, None);
+
+    read(one, 3, 80).await;
+    two.read(one).await;
+    assert_eq!(elsewhere(Some(12)).await, Some(80));
+    // It is already on the screen, or before it.
+    assert_eq!(elsewhere(Some(80)).await, None);
+    assert_eq!(elsewhere(Some(90)).await, None);
+}
+
+#[tokio::test]
 async fn one_recording_is_one_track_on_every_device() {
     let devices = [
         Device::new("tracks", "one").await,

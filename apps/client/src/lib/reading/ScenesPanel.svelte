@@ -48,6 +48,7 @@
       music?.scene?.start,
       player.player.status.state,
       player.track?.play,
+      player.isElsewhere,
     ]),
   );
   $effect(() => {
@@ -92,7 +93,13 @@
 <div class="panel">
   {#if plan && plan.scenes.length > 0}
     <div>
-      <SceneLine scenes={plan.scenes} here={plan.here} chosen={index} onchoose={view.choose} />
+      <SceneLine
+        scenes={plan.scenes}
+        here={plan.here}
+        chosen={index}
+        knowsMusic={!player.isElsewhere}
+        onchoose={view.choose}
+      />
     </div>
   {/if}
 
@@ -136,13 +143,13 @@
     </section>
 
     <section aria-label={t("music.title")}>
-      {#if scene.track}
+      {#if scene.track && !player.isElsewhere}
         <div>
           <p class="title">{scene.track.title}</p>
           {#if names.length > 0}<p class="soft">{names.join(" · ")}</p>{/if}
         </div>
         <p class="why">{explainReasons(scene.reasons, scene.theme)}</p>
-      {:else}
+      {:else if !player.isElsewhere}
         <p class="why">{t("scenes.noMusic")}</p>
       {/if}
       {#if scene.lock && !isLockUsed}

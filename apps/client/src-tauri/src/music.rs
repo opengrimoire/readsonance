@@ -11,7 +11,8 @@ use readsonance_library::{Correction, Library, MusicCount, ScanProgress};
 use readsonance_music::catalog::{TrackId, starter};
 use readsonance_music::folder::FileProblem;
 use readsonance_music::vocabulary::Vocals;
-use readsonance_playback::{Input, Pool, Session, SystemOutput, TagsFrom, TagsSummary, View};
+use readsonance_playback::{Pool, Session, SystemOutput, TagsFrom, TagsSummary};
+use readsonance_sync::{Calls, Devices, Press, Read, Stage, StageView, Times};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
@@ -22,7 +23,7 @@ use crate::state::App;
 use crate::videos::{self, NamedTrack};
 use crate::youtube::{CHANGED, Youtube};
 
-/// The event with a new [`View`] of the player.
+/// The event with a new [`StageView`].
 const PLAYER_CHANGED: &str = "player-changed";
 /// The event with a new [`ScanStatus`].
 const SCAN_CHANGED: &str = "scan-changed";
@@ -53,8 +54,10 @@ pub enum ScanStatus {
 
 /// The music of the app.
 pub struct Music {
-    /// Plays the music.
+    /// Plays the music of this device.
     pub session: Session,
+    /// Decides on which device the music plays. All that the person reads and presses goes here.
+    pub stage: Stage,
     /// The way to YouTube, on a system where it can work.
     pub youtube: Option<Youtube>,
     scan: watch::Receiver<ScanStatus>,
@@ -67,6 +70,8 @@ impl Music {
         tauri: &AppHandle,
         library: Library,
         analysis: &Analysis,
+        devices: Devices,
+        calls: Calls,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         // Local music plays also when the way to the browser does not work.
         let link = Youtube::start(tauri, library.clone()).unwrap_or_else(|error| {
@@ -94,8 +99,24 @@ impl Music {
             );
             send_changes(tauri.clone(), youtube.status(), CHANGED, |status| *status);
         }
-        follow_analysis(session.clone(), analysis);
-        send_changes(tauri.clone(), session.view(), PLAYER_CHANGED, View::clone);
+        let tab = youtube.clone();
+        let open_tab = move || open_tab(tab.clone());
+        let (stage, run) = Stage::start(
+            session.clone(),
+            library.clone(),
+            devices,
+            calls,
+            open_tab,
+            Times::default(),
+        );
+        tauri::async_runtime::spawn(run);
+        follow_analysis(session.clone(), stage.clone(), analysis);
+        send_changes(
+            tauri.clone(),
+            stage.view(),
+            PLAYER_CHANGED,
+            StageView::clone,
+        );
         send_changes(tauri.clone(), session.pool(), TRACKS_CHANGED, |_| ());
 
         let (status, scan) = watch::channel(ScanStatus::Idle);
@@ -112,6 +133,7 @@ impl Music {
         send_changes(tauri.clone(), scan.clone(), SCAN_CHANGED, ScanStatus::clone);
         Ok(Self {
             session,
+            stage,
             youtube,
             scan,
             scan_wanted,
@@ -120,7 +142,7 @@ impl Music {
 }
 
 /// Sends the last value to the window after it changes.
-fn send_changes<Value, Payload>(
+pub fn send_changes<Value, Payload>(
     window: AppHandle,
     mut values: watch::Receiver<Value>,
     event: &'static str,
@@ -140,16 +162,25 @@ fn send_changes<Value, Payload>(
     });
 }
 
+/// Opens the tab of YouTube, because the person asked for it on another device.
+fn open_tab(youtube: Option<Youtube>) {
+    tauri::async_runtime::spawn(async move {
+        let Some(youtube) = youtube else { return };
+        if let Err(error) = youtube.begin().await {
+            eprintln!("The tab of YouTube cannot be opened: {error:?}");
+        }
+    });
+}
+
 /// Gives the scenes and the tracks that the analysis finds to the player.
-fn follow_analysis(session: Session, analysis: &Analysis) {
+fn follow_analysis(session: Session, stage: Stage, analysis: &Analysis) {
     let mut cues = analysis.cues();
-    let player = session.clone();
     tauri::async_runtime::spawn(async move {
         while cues.changed().await.is_ok() {
             let Some(cues) = cues.borrow_and_update().clone() else {
                 continue;
             };
-            player.send(Input::Cues {
+            stage.read(Read::Cues {
                 book: cues.book,
                 sheet: cues.sheet,
                 complete: cues.complete,
@@ -261,20 +292,6 @@ pub enum Control {
     Sources(BTreeSet<SourceKind>),
     /// Plays this track now.
     Listen(TrackId),
-}
-
-impl From<Control> for Input {
-    fn from(control: Control) -> Self {
-        match control {
-            Control::Music(on) => Self::Music(on),
-            Control::Pause => Self::Pause,
-            Control::Resume => Self::Resume,
-            Control::Skip => Self::Skip,
-            Control::Volume(volume) => Self::Volume(volume),
-            Control::Sources(wanted) => Self::Wanted(wanted),
-            Control::Listen(track) => Self::Listen(track),
-        }
-    }
 }
 
 fn shown(path: &Path) -> String {
@@ -416,16 +433,25 @@ pub async fn correct_tracks(
     Ok(())
 }
 
-/// What the player does now.
+/// What plays now, and where.
 #[tauri::command]
-pub fn player_view(app: State<'_, App>) -> View {
-    app.music.session.view().borrow().clone()
+pub fn player_view(app: State<'_, App>) -> StageView {
+    app.music.stage.view().borrow().clone()
 }
 
 /// Uses the player.
 #[tauri::command]
 pub fn control_player(app: State<'_, App>, control: Control) {
-    app.music.session.send(control.into());
+    let press = match control {
+        Control::Music(on) => Press::Music(on),
+        Control::Pause => Press::Pause,
+        Control::Resume => Press::Resume,
+        Control::Skip => Press::Skip,
+        Control::Volume(volume) => Press::Volume(volume),
+        Control::Sources(wanted) => Press::Sources(wanted),
+        Control::Listen(track) => return app.music.stage.listen(track),
+    };
+    app.music.stage.press(press);
 }
 
 #[cfg(test)]

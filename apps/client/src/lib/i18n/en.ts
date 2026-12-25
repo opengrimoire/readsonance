@@ -307,6 +307,7 @@ export const en = {
   "error.file": "The app cannot read {name}.",
   "error.browser": "The app cannot connect with the browser.",
   "error.too-many-videos": "There is no room for more videos. Remove some first.",
+  "error.address": "That is not an address of a device. It looks like 192.168.1.20:41733.",
   "error.unknown-book": "This book is no longer in the library.",
   "error.request": "The app cannot do that.",
   "error.internal": "Something failed in the app.",

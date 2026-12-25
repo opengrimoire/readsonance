@@ -1,4 +1,4 @@
-import type { Control, NowPlaying, Player } from "./backend/player.ts";
+import type { Control, MusicPlace, NowPlaying, Player, Stage } from "./backend/player.ts";
 import type { Backend } from "./backend/types.ts";
 
 const SILENT: Player = {
@@ -10,12 +10,13 @@ const SILENT: Player = {
   wanted: [],
   book: null,
 };
+const QUIET: Stage = { player: SILENT, place: { state: "here", notice: null } };
 
 /** What the interface knows about the music that plays. */
 export class PlayerView {
   readonly #backend: Backend;
   readonly #fail: (reason: unknown) => void;
-  #player = $state.raw<Player>(SILENT);
+  #stage = $state.raw<Stage>(QUIET);
 
   /**
    * @param backend - Where the player runs.
@@ -28,24 +29,34 @@ export class PlayerView {
 
   /** What the player says now. */
   get player(): Player {
-    return this.#player;
+    return this.#stage.player;
+  }
+
+  /** Where the music plays. */
+  get place(): MusicPlace {
+    return this.#stage.place;
+  }
+
+  /** Whether another device plays the music of the open book. */
+  get isElsewhere(): boolean {
+    return this.place.state === "there";
   }
 
   /** The track that plays or is paused. */
   get track(): NowPlaying | null {
-    return "track" in this.#player.status ? this.#player.status : null;
+    return "track" in this.player.status ? this.player.status : null;
   }
 
   /** Follows the changes until the caller stops it. */
   follow(): () => void {
     let isFollowing = true;
-    const show = (player: Player): void => {
-      if (isFollowing) this.#player = player;
+    const show = (stage: Stage): void => {
+      if (isFollowing) this.#stage = stage;
     };
-    const changes = this.#backend.onPlayerChanged(show);
+    const changes = this.#backend.onStageChanged(show);
     // The first state comes after the subscription, so no change is lost between them.
     changes
-      .then(() => this.#backend.player())
+      .then(() => this.#backend.stage())
       .then(show)
       .catch(this.#fail);
     return () => {

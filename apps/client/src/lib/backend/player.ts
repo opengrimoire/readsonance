@@ -1,3 +1,4 @@
+import type { DeviceTrouble } from "./devices.ts";
 import type { Locator } from "../reader/locator.ts";
 import type {
   Color,
@@ -111,6 +112,30 @@ export interface Player {
   /** The players that the person wants to use. */
   readonly wanted: readonly SourceKind[];
   readonly book: BookMusic | null;
+}
+
+/** Why the music does not play on the other device any more. */
+export type ReturnReason =
+  /** It plays for another one, which the person can replace. */
+  | { readonly kind: "busy" | "lost" | "taken" }
+  | { readonly kind: "failed"; readonly trouble: DeviceTrouble };
+
+/** Where the music of the open book plays. A device is its ID. */
+export type MusicPlace =
+  | {
+      readonly state: "here";
+      readonly notice: { readonly device: string; readonly why: ReturnReason } | null;
+    }
+  | { readonly state: "joining"; readonly device: string }
+  /** The other device plays. */
+  | { readonly state: "there"; readonly device: string; readonly is_connected: boolean }
+  /** This device plays for a book on the other one. */
+  | { readonly state: "serving"; readonly device: string; readonly is_connected: boolean };
+
+/** What plays, and where. */
+export interface Stage {
+  readonly player: Player;
+  readonly place: MusicPlace;
 }
 
 /** What the person does with the player. */

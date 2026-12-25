@@ -9,6 +9,7 @@ use readsonance_browser::{
 };
 use readsonance_library::{Library, LibraryError};
 use readsonance_playback::{FromTab, Order as Wanted, Session, order_for_tab};
+use readsonance_sync::{Place, Press};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
@@ -226,7 +227,7 @@ impl Youtube {
     }
 
     /// Opens the tab of a new session. The person asked for it with a button.
-    async fn begin(&self) -> Result<(), AppError> {
+    pub async fn begin(&self) -> Result<(), AppError> {
         let choice = self.choice().await?;
         let kind = choice
             .ok_or_else(|| AppError::new(ErrorCode::Request, "no browser is chosen"))?
@@ -312,9 +313,14 @@ pub async fn choose_browser(app: State<'_, App>, kind: Kind) -> Result<(), AppEr
     of(&app)?.choose(kind).await
 }
 
-/// Opens the tab of a new session.
+/// Opens the tab of a new session, on the device that plays.
 #[tauri::command]
 pub async fn start_youtube(app: State<'_, App>) -> Result<(), AppError> {
+    let is_there = matches!(app.music.stage.view().borrow().place, Place::There { .. });
+    if is_there {
+        app.music.stage.press(Press::Youtube);
+        return Ok(());
+    }
     of(&app)?.begin().await
 }
 

@@ -4,11 +4,13 @@ import { FIXTURE_TRACKS } from "./music-fixtures.ts";
 import type {
   BookChoice,
   Control,
+  MusicPlace,
   NowPlaying,
   Player,
   PlayerStatus,
   Reason,
   Sound,
+  Stage,
 } from "./player.ts";
 import type { FixtureSections } from "./scenes-fixture.ts";
 import { FixtureScenes, keptOf } from "./scenes-fixture.ts";
@@ -47,6 +49,16 @@ const STATES: Readonly<Record<string, PlayerStatus>> = {
   lost: { state: "unavailable", trouble: "lost" },
 };
 
+/** The places of the music that `?where=` can choose. */
+const PLACES: Readonly<Record<string, MusicPlace>> = {
+  joining: { state: "joining", device: "desk" },
+  there: { state: "there", device: "desk", is_connected: true },
+  broken: { state: "there", device: "desk", is_connected: false },
+  serving: { state: "serving", device: "phone", is_connected: true },
+  busy: { state: "here", notice: { device: "desk", why: { kind: "busy" } } },
+  lost: { state: "here", notice: { device: "desk", why: { kind: "lost" } } },
+};
+
 /** Something that looks like the player, without any sound. */
 export class FixturePlayer {
   /** The scenes of the open book. */
@@ -56,14 +68,17 @@ export class FixturePlayer {
   /** Where the person reads. */
   place: Locator | null = null;
   #player: Player;
-  readonly #listeners = new Set<(player: Player) => void>();
+  #where: MusicPlace;
+  readonly #listeners = new Set<(stage: Stage) => void>();
   readonly #isBlocked: (track: string) => boolean;
 
   /**
    * @param state - The name of the first state.
+   * @param where - The name of the first place of the music.
    * @param isBlocked - Whether the person never wants to hear a track.
    */
-  constructor(state: string | null, isBlocked: (track: string) => boolean) {
+  constructor(state: string | null, where: string | null, isBlocked: (track: string) => boolean) {
+    this.#where = PLACES[where ?? ""] ?? { state: "here", notice: null };
     this.#isBlocked = isBlocked;
     this.#player = {
       status: STATES[state ?? ""] ?? { state: "off" },
@@ -83,6 +98,11 @@ export class FixturePlayer {
     return { ...this.#player, track: track ?? null };
   }
 
+  /** What plays, and where. */
+  get stage(): Stage {
+    return { player: this.player, place: this.#where };
+  }
+
   /**
    * Changes a part of the state, as the real player does.
    *
@@ -90,11 +110,21 @@ export class FixturePlayer {
    */
   tell(change: Partial<Player>): void {
     this.#player = { ...this.#player, ...change };
-    for (const listener of this.#listeners) listener(this.player);
+    this.#publish();
+  }
+
+  /** @param where - Where the music plays from now on. */
+  playAt(where: MusicPlace): void {
+    this.#where = where;
+    this.#publish();
+  }
+
+  #publish(): void {
+    for (const listener of this.#listeners) listener(this.stage);
   }
 
   /** @param listener - Gets every new state until the caller stops it. */
-  listen(listener: (player: Player) => void): () => void {
+  listen(listener: (stage: Stage) => void): () => void {
     this.#listeners.add(listener);
     return () => {
       this.#listeners.delete(listener);

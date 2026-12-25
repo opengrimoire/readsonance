@@ -4,6 +4,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use readsonance_analysis::Analysis;
 use readsonance_library::{BookId, Library};
+use readsonance_sync::Devices;
 
 use crate::books::AddedFile;
 use crate::error::{AppError, ErrorCode};
@@ -80,11 +81,10 @@ pub struct App {
     pub analysis: Analysis,
     /// The music and its player.
     pub music: Music,
+    /// The other devices of the person.
+    pub devices: Devices,
     /// The file that the system asked the app to open, until the interface takes it.
     opened_with: Mutex<Option<AddedFile>>,
-    /// Held from the moment that the choices of a book change or are read until the player has them,
-    /// so an old answer never replaces a new one.
-    pub choices: tokio::sync::Mutex<()>,
     open: Mutex<Sessions<OpenArchive>>,
 }
 
@@ -94,14 +94,15 @@ impl App {
         library: Library,
         analysis: Analysis,
         music: Music,
+        devices: Devices,
         opened_with: Option<AddedFile>,
     ) -> Self {
         Self {
             library,
             analysis,
             music,
+            devices,
             opened_with: Mutex::new(opened_with),
-            choices: tokio::sync::Mutex::new(()),
             open: Mutex::new(Sessions::new()),
         }
     }
@@ -148,6 +149,13 @@ impl App {
             then();
         }
         Ok(())
+    }
+
+    /// The book that the reader shows.
+    pub fn open_book(&self) -> Option<BookId> {
+        // A command that stopped in the middle left no book to protect.
+        let sessions = self.lock().ok()?;
+        sessions.open.as_ref().map(|open| open.book.clone())
     }
 
     /// Uses the archive of the open book.

@@ -7,12 +7,14 @@
     scenes: readonly PlannedScene[];
     /** The number of the scene that the person reads. */
     here: number | null;
+    /** Whether this device knows which scenes have music. */
+    knowsMusic: boolean;
     /** The number of the scene that the panel shows. */
     chosen: number | null;
     onchoose: (index: number) => void;
   }
 
-  const { scenes, here, chosen, onchoose }: Props = $props();
+  const { scenes, here, chosen, knowsMusic, onchoose }: Props = $props();
 
   /** The width of a bar for each word, in pixels. */
   const WIDTH_PER_WORD = 0.03;
@@ -35,7 +37,7 @@
       t("scenes.number", { number: index + 1 }),
       mood && t(`tags.mood.${mood}`),
       energy && t(`tags.energy.${energy}`),
-      scene.has_music ? null : t("scenes.noMusic"),
+      knowsMusic && !scene.has_music ? t("scenes.noMusic") : null,
       scene.is_kept ? t("scenes.kept") : null,
       index === here ? t("scenes.here") : null,
       scene.start ? null : t("scenes.ahead"),
@@ -105,7 +107,7 @@
     >
       {#if scene.is_kept}<i></i>{/if}
       <span
-        class={{ silent: !scene.has_music }}
+        class={{ silent: knowsMusic && !scene.has_music }}
         style:height="{heightOf(scene) * 100}%"
         style:--brightness="{brightnessOf(scene) * 100}%"
       ></span>

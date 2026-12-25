@@ -3,6 +3,7 @@
 use readsonance_book::Locator;
 use readsonance_director::BookPlan;
 use readsonance_playback::{SceneDetails, SceneTrack};
+use readsonance_sync::Place;
 use serde::Serialize;
 use tauri::State;
 
@@ -28,7 +29,7 @@ pub struct SceneView {
 /// Every scene of the open book. Nothing, before the player knows the book.
 #[tauri::command]
 pub async fn book_scenes(app: State<'_, App>, id: String) -> Result<Option<BookPlan>, AppError> {
-    let Some(scenes) = app.music.session.scenes(&book_id(id)?).await else {
+    let Some(scenes) = app.music.stage.scenes(&book_id(id)?).await else {
         return Ok(None);
     };
     in_background(&app.library, move |_| Ok(Some(scenes.all()))).await
@@ -42,13 +43,19 @@ pub async fn scene_details(
     place: Locator,
 ) -> Result<Option<SceneView>, AppError> {
     let book = book_id(id)?;
-    let Some(scenes) = app.music.session.scenes(&book).await else {
+    let is_here = !matches!(app.music.stage.view().borrow().place, Place::There { .. });
+    let Some(scenes) = app.music.stage.scenes(&book).await else {
         return Ok(None);
     };
     in_background(&app.library, move |library| {
-        let Some(scene) = scenes.details(place) else {
+        let Some(mut scene) = scenes.details(place) else {
             return Ok(None);
         };
+        if !is_here {
+            // Only the device that plays knows its own tracks.
+            scene.track = None;
+            scene.reasons = Vec::new();
+        }
         let text = library.text(&book)?;
         let (section, offset) = scene.middle;
         Ok(Some(SceneView {
@@ -72,7 +79,7 @@ pub async fn scene_tracks(
     if query.len() > MAX_QUERY_BYTES {
         return Err(AppError::new(ErrorCode::Request, "the search is too long"));
     }
-    let Some(scenes) = app.music.session.scenes(&book_id(id)?).await else {
+    let Some(scenes) = app.music.stage.scenes(&book_id(id)?).await else {
         return Ok(Vec::new());
     };
     in_background(&app.library, move |_| {

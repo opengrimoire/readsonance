@@ -22,6 +22,8 @@ pub enum ErrorCode {
     UnknownBook,
     /// The browser of the person cannot be set up or opened.
     Browser,
+    /// The text is not an address of a device.
+    Address,
     /// The interface sent something that is not valid.
     Request,
     /// Something inside the app failed.

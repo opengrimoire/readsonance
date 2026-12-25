@@ -2,8 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 import type { Locator } from "../reader/locator.ts";
-import type { Player } from "./player.ts";
 import type { BookCharacters, CharacterTrack } from "./characters.ts";
+import type { BookElsewhere, DevicesState, PlaceElsewhere } from "./devices.ts";
+import type { Stage } from "./player.ts";
 import type { BookScenes, SceneDetails, SceneTrack } from "./scenes.ts";
 import type { TagsSummary } from "./tags.ts";
 import type {
@@ -110,12 +111,14 @@ export const tauriBackend: Backend = {
       listener();
     }),
 
-  player: () => call<Player>("player_view"),
+  stage: () => call<Stage>("player_view"),
   controlPlayer: (control) => call<undefined>("control_player", { control }),
-  onPlayerChanged: (listener): Promise<Unsubscribe> =>
-    listen<Player>("player-changed", (event) => {
+  onStageChanged: (listener): Promise<Unsubscribe> =>
+    listen<Stage>("player-changed", (event) => {
       listener(event.payload);
     }),
+  playOn: (id, replaces) => call<undefined>("play_on", { id, replaces }),
+  playHere: () => call<undefined>("play_here"),
   chooseForBook: (id, choice) => call<undefined>("choose_for_book", { id, choice }),
   bookScenes: (id) => call<BookScenes | null>("book_scenes", { id }),
   sceneDetails: (id, place) => call<SceneDetails | null>("scene_details", { id, place }),
@@ -142,6 +145,27 @@ export const tauriBackend: Backend = {
     listen("video-added", () => {
       listener();
     }),
+
+  devices: () => call<DevicesState>("devices_view"),
+  onDevicesChanged: (listener): Promise<Unsubscribe> =>
+    listen<DevicesState>("devices-changed", (event) => {
+      listener(event.payload);
+    }),
+  inviteDevice: () => call<undefined>("invite_device"),
+  stopInviting: () => call<undefined>("stop_inviting"),
+  pairDevice: (code, address) => call<undefined>("pair_device", { code, address }),
+  removeDevice: (id) => call<undefined>("remove_device", { id }),
+  renameDevice: (name) => call<undefined>("rename_device", { name }),
+  lookForDevices: () => call<undefined>("look_for_devices"),
+
+  booksElsewhere: () => call<BookElsewhere[]>("books_elsewhere"),
+  fetchBook: (id) => call<undefined>("fetch_book", { id }),
+  stopFetching: (id) => call<undefined>("stop_fetching", { id }),
+  onBooksChanged: (listener): Promise<Unsubscribe> =>
+    listen<string[]>("books-changed", (event) => {
+      listener(event.payload);
+    }),
+  placeElsewhere: (id, end) => call<PlaceElsewhere | null>("place_elsewhere", { id, end }),
 
   readSetting: (name: SettingName) => call<unknown>("read_setting", { name }),
   saveSetting: (name, value) => call<undefined>("save_setting", { name, value }),
