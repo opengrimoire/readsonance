@@ -1,0 +1,117 @@
+import type { Locator } from "../reader/locator.ts";
+import type { Color, LevelName, SceneFunction, Setting, Step, Style } from "./tags.ts";
+
+/** Where the music can play. */
+export type SourceKind = "files" | "youtube";
+
+/** Something that a track shares with a scene. */
+export type Aspect =
+  | { readonly kind: LevelName; readonly tag: Step }
+  | { readonly kind: "function"; readonly tag: SceneFunction }
+  | { readonly kind: "setting"; readonly tag: Setting }
+  | { readonly kind: "color"; readonly tag: Color };
+
+/** Why a track plays. */
+export type Reason =
+  | {
+      readonly why:
+        | "scene-lock"
+        | "book-lock"
+        | "loop"
+        | "same-soundtrack"
+        | "peak-in-time"
+        | "to-its-end"
+        | "only-this-fits";
+    }
+  | { readonly why: "fits"; readonly what: Aspect };
+
+/** What the player does with a track. `holding` is an ad or a slow network. */
+export type Sound = "starting" | "sounding" | "holding" | "blocked";
+
+/** Why there is no music, when it can start by itself. */
+export type Silence = "reading" | "analysis" | "no-fit" | "no-tracks" | "idle";
+
+/** Why there is no music until the person does something. */
+export type Trouble = "taken" | "lost" | "failing";
+
+/** The track of the moment. */
+export interface NowPlaying {
+  readonly play: number;
+  /** The ID of the track. */
+  readonly track: string;
+  readonly source: { readonly file: number } | { readonly youtube: string };
+  /** The most important one first. */
+  readonly reasons: readonly Reason[];
+  readonly sound: Sound;
+}
+
+/** What the player does. In `planned`, the scene changed and another track follows soon. */
+export type PlayerStatus =
+  | { readonly state: "off" }
+  | { readonly state: "waiting"; readonly silence: Silence }
+  | ({ readonly state: "playing" | "planned" | "paused" } & NowPlaying)
+  | { readonly state: "unavailable"; readonly trouble: Trouble };
+
+/** A track that the person keeps for a scene or a book. */
+export interface Kept {
+  readonly track: string;
+  /** `null` when this device does not know the track. */
+  readonly title: string | null;
+}
+
+/** The music of the open book. */
+export interface BookMusic {
+  readonly id: string;
+  /** The only style that plays, or `null` for all. */
+  readonly style: Style | null;
+  /** Whether songs with words can play. */
+  readonly lyrics: boolean;
+  readonly lock: Kept | null;
+  /** The scene that the person reads, or `null` before its analysis. */
+  readonly scene: {
+    readonly start: Locator;
+    readonly end: Locator;
+    readonly lock: Kept | null;
+  } | null;
+}
+
+/** All that the player says. */
+export interface Player {
+  readonly status: PlayerStatus;
+  /** The names of the track that plays or is paused. */
+  readonly track: {
+    readonly title: string;
+    readonly artist: string | null;
+    readonly album: string | null;
+  } | null;
+  /** From 0 to 1. */
+  readonly volume: number;
+  /** The players that work now. */
+  readonly available: readonly SourceKind[];
+  /** The players that the person wants to use. */
+  readonly wanted: readonly SourceKind[];
+  readonly book: BookMusic | null;
+}
+
+/** What the person does with the player. */
+export type Control =
+  | { readonly action: "pause" | "resume" | "skip" }
+  | { readonly action: "music"; readonly value: boolean }
+  | { readonly action: "volume"; readonly value: number }
+  | { readonly action: "sources"; readonly value: readonly SourceKind[] };
+
+/** What the person wants to hear in a book. A lock of `null` keeps no track. */
+export type BookChoice =
+  | { readonly field: "style"; readonly value: Style | null }
+  | { readonly field: "lyrics"; readonly value: boolean }
+  | { readonly field: "lock"; readonly value: string | null }
+  | {
+      readonly field: "scene-lock";
+      readonly value: {
+        readonly start: Locator;
+        readonly end: Locator;
+        /** Where the person reads. The lock stays there when the borders of the scene move. */
+        readonly place: Locator;
+        readonly track: string | null;
+      };
+    };

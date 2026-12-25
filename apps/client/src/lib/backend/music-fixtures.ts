@@ -1,6 +1,6 @@
 /** Invented music for the tests and the screenshots. No file belongs to it. */
 import type { Correction, TagsSummary } from "./tags.ts";
-import type { MusicFolder, NewVideo, TrackEntry, TwinTrack, VideoEntry } from "./types.ts";
+import type { MusicFolder, NewVideo, TrackEntry, TrackNames, VideoEntry } from "./types.ts";
 
 /** The folders of an invented person. */
 export const FIXTURE_FOLDERS: readonly MusicFolder[] = [
@@ -114,7 +114,7 @@ export const FIXTURE_VIDEOS: readonly FixtureVideo[] = [
   },
 ];
 
-function twinOf(id: string | null | undefined): TwinTrack | null {
+function twinOf(id: string | null | undefined): TrackNames | null {
   return FIXTURE_TRACKS.find((track) => track.id === id) ?? null;
 }
 

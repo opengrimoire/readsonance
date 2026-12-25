@@ -17,16 +17,16 @@ use crate::state::App;
 /// The event that says that the person added a new video in the browser.
 const VIDEO_ADDED: &str = "video-added";
 
-/// A track that has, or can have, the same recording as a video.
+/// A track of any source, by its names.
 #[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct TwinView {
+pub struct NamedTrack {
     id: TrackId,
     title: String,
     artist: Option<String>,
     album: Option<String>,
 }
 
-impl From<&PoolTrack> for TwinView {
+impl From<&PoolTrack> for NamedTrack {
     fn from(track: &PoolTrack) -> Self {
         Self {
             id: track.track.id.clone(),
@@ -48,9 +48,9 @@ pub struct VideoEntry {
     needs_tags: bool,
     blocked: bool,
     /// The track with the same recording, when the person said so.
-    twin: Option<TwinView>,
+    twin: Option<NamedTrack>,
     /// A track that is probably the same. The person did not answer yet.
-    offer: Option<TwinView>,
+    offer: Option<NamedTrack>,
 }
 
 /// A video that the person wrote.
@@ -69,7 +69,7 @@ fn entries(videos: Vec<OwnVideo>, pool: &Pool) -> Vec<VideoEntry> {
             // A video that is new can wait a moment for its place in the pool.
             let track = pool.track(&own.id);
             let twin = match &own.twin {
-                Twin::Track(id) => pool.track(id).map(TwinView::from),
+                Twin::Track(id) => pool.track(id).map(NamedTrack::from),
                 Twin::Unknown | Twin::Nobody => None,
             };
             let is_alone = track.is_none_or(PoolTrack::is_only_video);
@@ -84,7 +84,7 @@ fn entries(videos: Vec<OwnVideo>, pool: &Pool) -> Vec<VideoEntry> {
                 needs_tags: track.is_none_or(PoolTrack::needs_tags),
                 blocked: track.is_some_and(|track| track.said.blocked),
                 twin,
-                offer: offer.map(TwinView::from),
+                offer: offer.map(NamedTrack::from),
             }
         })
         .collect()

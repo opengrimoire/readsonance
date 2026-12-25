@@ -92,6 +92,7 @@ pub fn run() -> Result<(), tauri::Error> {
             music::scan_music,
             music::scan_status,
             music::list_tracks,
+            music::list_blocked,
             music::track_tags,
             music::correct_tracks,
             music::player_view,

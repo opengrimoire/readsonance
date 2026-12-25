@@ -1,7 +1,7 @@
 <script lang="ts">
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
 
-  import type { Backend, NewVideo, TwinTrack, VideoEntry } from "../backend/types.ts";
+  import type { Backend, NewVideo, TrackNames, VideoEntry } from "../backend/types.ts";
   import { t } from "../i18n/index.svelte.ts";
   import Button from "../ui/Button.svelte";
   import AddVideos from "./AddVideos.svelte";
@@ -54,7 +54,7 @@
     backend.setTwin(entry.video, twin).catch(onfail);
   }
 
-  function nameOf(track: TwinTrack): string {
+  function nameOf(track: TrackNames): string {
     return [track.title, track.album ?? track.artist].filter((name) => name !== null).join(", ");
   }
 

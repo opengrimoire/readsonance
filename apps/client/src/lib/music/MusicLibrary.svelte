@@ -14,6 +14,7 @@
     MusicOverview,
     ScanStatus,
     TrackEntry,
+    TrackNames,
     VideoEntry,
   } from "../backend/types.ts";
   import { t } from "../i18n/index.svelte.ts";
@@ -51,6 +52,7 @@
   let overview = $state.raw<MusicOverview | null>(null);
   let tracks = $state.raw<readonly TrackEntry[]>([]);
   let videos = $state.raw<readonly VideoEntry[]>([]);
+  let blocked = $state.raw<readonly TrackNames[]>([]);
   let scan = $state.raw<ScanStatus>({ state: "idle" });
   let query = $state("");
   let toRemove = $state.raw<MusicFolder | null>(null);
@@ -77,10 +79,11 @@
 
   // A scan changes the tracks many times, and a large list takes a moment.
   const refresh = new Latest<object>(async () => {
-    [overview, tracks, videos] = await Promise.all([
+    [overview, tracks, videos, blocked] = await Promise.all([
       backend.musicOverview(),
       backend.listTracks(),
       backend.listVideos(),
+      backend.listBlocked(),
     ]);
   }, explain);
 
@@ -151,6 +154,32 @@
       }}
       onfail={explain}
     />
+  {/if}
+  {#if blocked.length > 0}
+    <details>
+      <summary>{t("tracks.blockedList", { count: blocked.length })}</summary>
+      <ul>
+        {#each blocked as track (track.id)}
+          <li>
+            <span>
+              {[track.title, track.artist].filter((name) => name !== null).join(", ")}
+            </span>
+            <button
+              type="button"
+              class="link"
+              aria-label={`${t("tracks.unblock")}: ${track.title}`}
+              onclick={() => {
+                backend
+                  .correctTracks([track.id], [{ field: "blocked", value: false }])
+                  .catch(explain);
+              }}
+            >
+              {t("tracks.unblock")}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </details>
   {/if}
 {/snippet}
 

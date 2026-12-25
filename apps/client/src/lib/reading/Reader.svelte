@@ -13,6 +13,7 @@
   import { t } from "../i18n/index.svelte.ts";
   import { Latest } from "../latest.ts";
   import type { Notices } from "../notices.svelte.ts";
+  import { PlayerView } from "../player.svelte.ts";
   import type { Preferences } from "../preferences.svelte.ts";
   import { pageColors } from "../preferences.svelte.ts";
   import type { Locator } from "../reader/locator.ts";
@@ -23,10 +24,12 @@
   import type { Place } from "../reader/view.ts";
   import { BookView } from "../reader/view.ts";
   import IconButton from "../ui/IconButton.svelte";
+  import { YoutubeView } from "../youtube.svelte.ts";
   import Appearance from "./Appearance.svelte";
   import Contents from "./Contents.svelte";
   import ModelCard from "./ModelCard.svelte";
-  import AnalysisState from "../ui/AnalysisState.svelte";
+  import MusicLine from "./MusicLine.svelte";
+  import MusicPanel from "./MusicPanel.svelte";
   import Search from "./Search.svelte";
 
   interface Props {
@@ -35,9 +38,11 @@
     notices: Notices;
     book: BookEntry;
     onclose: () => void;
+    /** Opens the page with the music of the person. */
+    onmusic: () => void;
   }
 
-  const { backend, preferences, notices, book, onclose }: Props = $props();
+  const { backend, preferences, notices, book, onclose, onmusic }: Props = $props();
 
   type Panel = keyof typeof PANELS;
 
@@ -73,6 +78,17 @@
   // svelte-ignore state_referenced_locally
   const analysis = new AnalysisView(backend, "book", explain);
   $effect(() => analysis.follow());
+
+  // svelte-ignore state_referenced_locally
+  const player = new PlayerView(backend, explain);
+  $effect(() => player.follow());
+
+  // svelte-ignore state_referenced_locally
+  const youtube = new YoutubeView(backend, explain);
+  $effect(() => youtube.follow());
+
+  /** The player can still have the book from before for a moment. */
+  const music = $derived(player.player.book?.id === book.id ? player.player.book : null);
 
   const places = new Latest<Place>(
     ({ start, end }) => backend.savePlace(book.id, start, end),
@@ -257,16 +273,27 @@
 
   <div class={["pages", preferences.style.flow]} {@attach showPages}></div>
 
-  <footer>
-    <span class="chapter">{opened?.chapters[chapter]?.title ?? ""}</span>
+  <footer class={{ sounding: player.player.status.state !== "off" }}>
+    {#if !controls || player.player.status.state === "off"}
+      <span class="chapter">{opened?.chapters[chapter]?.title ?? ""}</span>
+    {/if}
+    {#if controls}
+      <MusicLine
+        {player}
+        onopen={() => {
+          show("music");
+        }}
+      />
+    {/if}
     {#if history.length > 0 && controls}
       <button
         type="button"
+        aria-label={t("reader.return")}
         onclick={() => {
           goBack().catch(explain);
         }}
       >
-        <Undo size={16} />{t("reader.return")}
+        <Undo size={16} /><span>{t("reader.return")}</span>
       </button>
     {/if}
     <span class="percent">{percent === null ? "" : t("reader.percent", { percent })}</span>
@@ -302,7 +329,16 @@
             onfail={explain}
           />
         {:else if panel === "music"}
-          <div class="analysis"><AnalysisState subject="book" {analysis} /></div>
+          <MusicPanel
+            {backend}
+            {player}
+            {youtube}
+            {analysis}
+            {music}
+            place={place?.start ?? null}
+            {onmusic}
+            onfail={explain}
+          />
         {:else}
           <Appearance style={preferences.style} onchange={changeStyle} />
         {/if}
@@ -424,16 +460,17 @@
     font-size: 16px;
   }
 
-  .analysis {
-    padding: 4px 20px 20px;
-  }
-
   aside > div {
     min-height: 0;
     overflow-y: auto;
   }
 
   @media (max-width: 560px) {
+    /* The music needs the space of the words. */
+    .sounding button span {
+      display: none;
+    }
+
     aside {
       top: auto;
       bottom: 0;

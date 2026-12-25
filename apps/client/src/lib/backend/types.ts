@@ -1,4 +1,5 @@
 import type { Locator } from "../reader/locator.ts";
+import type { BookChoice, Control, Player } from "./player.ts";
 import type { Correction, TagsSummary, Vocals } from "./tags.ts";
 
 /** A book in the library. */
@@ -151,8 +152,8 @@ export interface TrackEntry {
   readonly blocked: boolean;
 }
 
-/** A track that has, or can have, the same recording as a video. */
-export interface TwinTrack {
+/** A track of any source, by its names. */
+export interface TrackNames {
   readonly id: string;
   readonly title: string;
   readonly artist: string | null;
@@ -172,9 +173,9 @@ export interface VideoEntry {
   /** The person said that it never plays. */
   readonly blocked: boolean;
   /** The track with the same recording, when the person said so. */
-  readonly twin: TwinTrack | null;
+  readonly twin: TrackNames | null;
   /** A track that is probably the same. The person did not answer yet. */
-  readonly offer: TwinTrack | null;
+  readonly offer: TrackNames | null;
 }
 
 /** A video that the person wants to add. */
@@ -278,9 +279,18 @@ export interface Backend {
   listTracks(): Promise<readonly TrackEntry[]>;
   /** The tags of a track, or what several tracks have in common. */
   trackTags(tracks: readonly string[]): Promise<TagsSummary>;
+  /** The tracks that the person never wants to hear. */
+  listBlocked(): Promise<readonly TrackNames[]>;
   correctTracks(tracks: readonly string[], corrections: readonly Correction[]): Promise<void>;
   /** Tells when the tracks or their tags changed. */
   onTracksChanged(listener: () => void): Promise<Unsubscribe>;
+
+  /** What the player does now. */
+  player(): Promise<Player>;
+  controlPlayer(control: Control): Promise<void>;
+  onPlayerChanged(listener: (player: Player) => void): Promise<Unsubscribe>;
+  /** Changes what the person wants to hear in a book. */
+  chooseForBook(id: string, choice: BookChoice): Promise<void>;
 
   /** What the setup of YouTube shows, or `null` where it cannot work, such as on a phone. */
   youtubeOverview(): Promise<YoutubeOverview | null>;

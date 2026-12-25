@@ -1,0 +1,428 @@
+<script lang="ts">
+  import Pause from "@lucide/svelte/icons/pause";
+  import Play from "@lucide/svelte/icons/play";
+  import Power from "@lucide/svelte/icons/power";
+  import SkipForward from "@lucide/svelte/icons/skip-forward";
+  import Volume from "@lucide/svelte/icons/volume-2";
+
+  import type { AnalysisView } from "../analysis.svelte.ts";
+  import type { BookChoice, BookMusic, Kept, SourceKind } from "../backend/player.ts";
+  import { STYLES } from "../backend/tags.ts";
+  import type { Backend } from "../backend/types.ts";
+  import { t } from "../i18n/index.svelte.ts";
+  import { explainPlayer, isLocked } from "../music/reasons.ts";
+  import YoutubeSetup from "../music/YoutubeSetup.svelte";
+  import type { PlayerView } from "../player.svelte.ts";
+  import type { Locator } from "../reader/locator.ts";
+  import { isBefore } from "../reader/progress.ts";
+  import AnalysisState from "../ui/AnalysisState.svelte";
+  import Button from "../ui/Button.svelte";
+  import Chips from "../ui/Chips.svelte";
+  import Choice from "../ui/Choice.svelte";
+  import IconButton from "../ui/IconButton.svelte";
+  import type { YoutubeView } from "../youtube.svelte.ts";
+
+  interface Props {
+    backend: Backend;
+    player: PlayerView;
+    youtube: YoutubeView;
+    analysis: AnalysisView;
+    /** The music of the open book, or `null` before the player knows the book. */
+    music: BookMusic | null;
+    /** Where the person reads. */
+    place: Locator | null;
+    /** Opens the page with the music of the person. */
+    onmusic: () => void;
+    onfail: (reason: unknown) => void;
+  }
+
+  const { backend, player, youtube, analysis, music, place, onmusic, onfail }: Props = $props();
+
+  const SOURCES: readonly SourceKind[] = ["files", "youtube"];
+
+  /** A track that the person never wants to hear again, with the choices that had it. */
+  interface Blocked {
+    readonly track: string;
+    readonly title: string;
+    readonly choices: readonly BookChoice[];
+  }
+
+  let blocked = $state.raw<Blocked | null>(null);
+  /** The volume while the person moves the control. */
+  let dragged = $state<number | null>(null);
+
+  const now = $derived(player.player);
+  const track = $derived(player.track);
+  const isPaused = $derived(now.status.state === "paused");
+  const volume = $derived(dragged ?? now.volume);
+  const usesYoutube = $derived(now.wanted.includes("youtube"));
+  const cannotPlay = $derived(
+    now.status.state === "waiting" &&
+      (now.status.silence === "no-tracks" || now.status.silence === "no-fit"),
+  );
+
+  function choose(choice: BookChoice): void {
+    if (music) backend.chooseForBook(music.id, choice).catch(onfail);
+  }
+
+  /** The choice that keeps a track for the scene, or releases it. */
+  function forScene(id: string | null): BookChoice | null {
+    const scene = music?.scene;
+    if (!scene) return null;
+    const { start, end } = scene;
+    // The person can look at another page before the player follows.
+    const isInside = place !== null && !isBefore(place, start) && isBefore(place, end);
+    return {
+      field: "scene-lock",
+      value: { start, end, place: isInside ? place : start, track: id },
+    };
+  }
+
+  function keepForScene(id: string | null): void {
+    const choice = forScene(id);
+    if (choice) choose(choice);
+  }
+
+  function keepForBook(id: string | null): void {
+    choose({ field: "lock", value: id });
+  }
+
+  async function block(): Promise<void> {
+    if (!track || !now.track) return;
+    const id = track.track;
+    const scene = music?.scene?.lock?.track === id ? forScene(id) : null;
+    const choices: BookChoice[] = scene ? [scene] : [];
+    if (music?.lock?.track === id) choices.push({ field: "lock", value: id });
+    blocked = { track: id, title: now.track.title, choices };
+    if (scene) keepForScene(null);
+    if (choices.some(({ field }) => field === "lock")) keepForBook(null);
+    await backend.correctTracks([id], [{ field: "blocked", value: true }]);
+  }
+
+  async function undo(): Promise<void> {
+    if (!blocked) return;
+    const { track: id, choices } = blocked;
+    blocked = null;
+    await backend.correctTracks([id], [{ field: "blocked", value: false }]);
+    choices.forEach(choose);
+  }
+</script>
+
+{#snippet keep(
+  kept: Kept | null,
+  label: string,
+  other: "player.keptScene" | "player.keptBook",
+  set: (id: string | null) => void,
+)}
+  {#if kept && kept.track !== track?.track}
+    <div class="row">
+      <span>{t(other, { title: kept.title ?? t("player.keptUnknown") })}</span>
+      <button
+        type="button"
+        class="link"
+        onclick={() => {
+          set(null);
+        }}
+      >
+        {t("player.release")}
+      </button>
+    </div>
+  {:else if track}
+    <label class="row">
+      <span>{label}</span>
+      <input
+        type="checkbox"
+        checked={kept !== null}
+        onchange={(event) => {
+          set(event.currentTarget.checked ? track.track : null);
+        }}
+      />
+    </label>
+  {/if}
+{/snippet}
+
+<div class="panel">
+  <section class="now">
+    {#if now.status.state === "off"}
+      <Button
+        kind="main"
+        onclick={() => {
+          player.control({ action: "music", value: true });
+        }}
+      >
+        <Play size={18} />{t("player.play")}
+      </Button>
+    {:else}
+      {#if track && now.track}
+        <div>
+          <p class="title">{now.track.title}</p>
+          {#if now.track.artist ?? now.track.album}
+            <p class="soft">
+              {[now.track.artist, now.track.album].filter((name) => name !== null).join(" · ")}
+            </p>
+          {/if}
+          <p class="soft">
+            {t("youtube" in track.source ? "player.fromYoutube" : "player.fromFile")}
+          </p>
+        </div>
+      {/if}
+      <p class="why" role="status">{explainPlayer(now)}</p>
+      <div class="buttons">
+        {#if track}
+          <IconButton
+            icon={isPaused ? Play : Pause}
+            label={t(isPaused ? "player.resume" : "player.pause")}
+            onclick={() => {
+              player.control({ action: isPaused ? "resume" : "pause" });
+            }}
+          />
+          <IconButton
+            icon={SkipForward}
+            label={t("player.skip")}
+            disabled={isLocked(track.reasons)}
+            onclick={() => {
+              player.control({ action: "skip" });
+            }}
+          />
+        {:else if now.status.state === "unavailable"}
+          <Button
+            kind="main"
+            onclick={() => {
+              player.control({ action: "music", value: true });
+            }}
+          >
+            {t("player.continue")}
+          </Button>
+        {:else if cannotPlay && music?.style}
+          <Button
+            kind="main"
+            onclick={() => {
+              choose({ field: "style", value: null });
+            }}
+          >
+            {t("player.anyStyle")}
+          </Button>
+        {:else if cannotPlay}
+          <Button onclick={onmusic}>{t("player.addMusic")}</Button>
+        {/if}
+        <span class="end">
+          <IconButton
+            icon={Power}
+            label={t("player.off")}
+            onclick={() => {
+              player.control({ action: "music", value: false });
+            }}
+          />
+        </span>
+      </div>
+      {#if track}
+        <div class="volume">
+          <Volume size={18} />
+          <input
+            type="range"
+            min="0"
+            max="100"
+            aria-label={t("player.volume")}
+            value={Math.round(volume * 100)}
+            oninput={(event) => {
+              dragged = event.currentTarget.valueAsNumber / 100;
+              player.control({ action: "volume", value: dragged });
+            }}
+            onchange={() => {
+              dragged = null;
+            }}
+          />
+        </div>
+      {/if}
+    {/if}
+  </section>
+
+  {#if music && (track || music.lock || music.scene?.lock || blocked)}
+    <section class="choices">
+      {#if music.scene}
+        {@render keep(music.scene.lock, t("player.keepScene"), "player.keptScene", keepForScene)}
+      {/if}
+      {@render keep(music.lock, t("player.keepBook"), "player.keptBook", keepForBook)}
+      {#if blocked}
+        <div class="row">
+          <span>{t("player.blocked", { title: blocked.title })}</span>
+          <button
+            type="button"
+            class="link"
+            onclick={() => {
+              undo().catch(onfail);
+            }}
+          >
+            {t("player.undo")}
+          </button>
+        </div>
+      {/if}
+      {#if track}
+        <button
+          type="button"
+          class="link danger"
+          onclick={() => {
+            block().catch(onfail);
+          }}
+        >
+          {t("player.block")}
+        </button>
+      {/if}
+    </section>
+  {/if}
+
+  {#if !["idle", "complete"].includes(analysis.status.state)}
+    <AnalysisState subject="book" {analysis} />
+  {/if}
+
+  {#if music}
+    <Choice
+      label={t("player.style")}
+      options={STYLES.map((value) => ({ value, label: t(`tags.style.${value}`) }))}
+      value={music.style}
+      onchange={(value) => {
+        choose({ field: "style", value });
+      }}
+      onreset={music.style === null
+        ? undefined
+        : () => {
+            choose({ field: "style", value: null });
+          }}
+    />
+    <label class="row">
+      <span>{t("player.lyrics")}</span>
+      <input
+        type="checkbox"
+        checked={music.lyrics}
+        onchange={(event) => {
+          choose({ field: "lyrics", value: event.currentTarget.checked });
+        }}
+      />
+    </label>
+  {/if}
+
+  {#if youtube.overview}
+    <Chips
+      label={t("player.sources")}
+      options={SOURCES.map((value) => ({ value, label: t(`player.sources.${value}`) }))}
+      values={now.wanted}
+      onchange={(value) => {
+        player.control({ action: "sources", value });
+      }}
+    />
+    {#if usesYoutube && youtube.status !== "connected"}
+      <div class="setup"><YoutubeSetup {youtube} {onfail} /></div>
+    {/if}
+  {/if}
+
+  <Button onclick={onmusic}>{t("player.yourMusic")}</Button>
+</div>
+
+<style>
+  .panel {
+    display: grid;
+    gap: 18px;
+    padding: 4px 20px 20px;
+  }
+
+  section {
+    display: grid;
+    gap: 12px;
+  }
+
+  .choices {
+    gap: 0;
+  }
+
+  p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .title {
+    font-weight: 600;
+  }
+
+  .soft {
+    color: var(--text-soft);
+    font-size: 13px;
+  }
+
+  .why {
+    font-size: 14px;
+  }
+
+  .buttons {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    /* The icons start where the text starts. */
+    margin-left: -10px;
+  }
+
+  .buttons > :global(button:not([aria-label])) {
+    margin-left: 10px;
+  }
+
+  .end {
+    margin: 0 -10px 0 auto;
+  }
+
+  .volume {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--text-soft);
+  }
+
+  input[type="range"] {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--accent);
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: var(--control);
+    font-size: 14px;
+  }
+
+  .row span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  label.row {
+    cursor: pointer;
+  }
+
+  input[type="checkbox"] {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+
+  .link {
+    flex: none;
+    justify-self: start;
+    min-height: var(--control);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font-size: 14px;
+  }
+
+  .danger {
+    color: var(--danger);
+  }
+
+  .setup > :global(section) {
+    margin: 0;
+  }
+</style>

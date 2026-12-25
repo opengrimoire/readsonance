@@ -19,7 +19,7 @@ use tokio::sync::{Notify, oneshot, watch};
 
 use crate::error::{AppError, ErrorCode};
 use crate::state::App;
-use crate::videos;
+use crate::videos::{self, NamedTrack};
 use crate::youtube::{CHANGED, Youtube};
 
 /// The event with a new [`View`] of the player.
@@ -364,6 +364,15 @@ pub fn list_tracks(app: State<'_, App>) -> Vec<TrackEntry> {
             blocked: track.said.blocked,
         })
         .collect()
+}
+
+/// The tracks that the person never wants to hear, also the ones without a file.
+#[tauri::command(async)]
+pub fn list_blocked(app: State<'_, App>) -> Vec<NamedTrack> {
+    let pool = Arc::clone(&app.music.session.pool().borrow());
+    let mut blocked: Vec<_> = pool.tracks().filter(|track| track.said.blocked).collect();
+    blocked.sort_by_cached_key(|track| track.title.to_lowercase());
+    blocked.into_iter().map(NamedTrack::from).collect()
 }
 
 /// The tags of some tracks, together.

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 import type { Locator } from "../reader/locator.ts";
+import type { Player } from "./player.ts";
 import type { TagsSummary } from "./tags.ts";
 import type {
   AddedFile,
@@ -15,6 +16,7 @@ import type {
   SettingName,
   Subject,
   TrackEntry,
+  TrackNames,
   Unsubscribe,
   VideoEntry,
   YoutubeOverview,
@@ -93,6 +95,7 @@ export const tauriBackend: Backend = {
       listener(event.payload);
     }),
   listTracks: () => call<TrackEntry[]>("list_tracks"),
+  listBlocked: () => call<TrackNames[]>("list_blocked"),
   trackTags: (tracks) => call<TagsSummary>("track_tags", { tracks }),
   correctTracks: (tracks, corrections) =>
     call<undefined>("correct_tracks", { tracks, corrections }),
@@ -100,6 +103,14 @@ export const tauriBackend: Backend = {
     listen("tracks-changed", () => {
       listener();
     }),
+
+  player: () => call<Player>("player_view"),
+  controlPlayer: (control) => call<undefined>("control_player", { control }),
+  onPlayerChanged: (listener): Promise<Unsubscribe> =>
+    listen<Player>("player-changed", (event) => {
+      listener(event.payload);
+    }),
+  chooseForBook: (id, choice) => call<undefined>("choose_for_book", { id, choice }),
 
   youtubeOverview: () => call<YoutubeOverview | null>("youtube_overview"),
   chooseBrowser: (kind) => call<undefined>("choose_browser", { kind }),

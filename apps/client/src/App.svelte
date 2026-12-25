@@ -15,8 +15,9 @@
   const preferences = new Preferences(backend);
   const notices = new Notices();
 
-  /** The book on the screen, or `null` for the library. */
+  /** The book that is open, or `null` for the library. */
   let reading = $state.raw<BookEntry | null>(null);
+  /** The page with the music goes in front of the book, and back returns to the book. */
   let showsMusic = $state(false);
 
   async function openFile(file: AddedFile | null): Promise<void> {
@@ -52,7 +53,15 @@
   });
 </script>
 
-{#if reading}
+{#if showsMusic}
+  <MusicLibrary
+    {backend}
+    {notices}
+    onclose={() => {
+      showsMusic = false;
+    }}
+  />
+{:else if reading}
   <Reader
     {backend}
     {preferences}
@@ -61,13 +70,8 @@
     onclose={() => {
       reading = null;
     }}
-  />
-{:else if showsMusic}
-  <MusicLibrary
-    {backend}
-    {notices}
-    onclose={() => {
-      showsMusic = false;
+    onmusic={() => {
+      showsMusic = true;
     }}
   />
 {:else}

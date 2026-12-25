@@ -85,6 +85,44 @@ const SCREENS: readonly Screen[] = [
     options: { ...READING, analysis: "failed" },
     prepare: openPanel("music.title"),
   },
+  { name: "reader-player-line", options: { ...READING, player: "playing", youtube: "ready" } },
+  {
+    name: "reader-player-return",
+    options: { ...READING, player: "playing" },
+    async prepare(page, texts) {
+      await openPanel("reader.contents")(page, texts);
+      await page.locator("aside li button").nth(2).click();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("button", { name: texts["reader.return"] })).toBeVisible();
+    },
+  },
+  {
+    name: "reader-player",
+    options: { ...READING, player: "playing", youtube: "ready" },
+    prepare: openPanel("music.title"),
+  },
+  {
+    name: "reader-player-setup",
+    options: { ...READING, player: "no-tracks" },
+    async prepare(page, texts) {
+      await openPanel("music.title")(page, texts);
+      await page.getByRole("button", { name: texts["youtube.setup"] }).click();
+      await page.getByRole("radio", { name: "Brave" }).check();
+    },
+  },
+  {
+    name: "reader-player-lost",
+    options: { ...READING, player: "taken", youtube: "ready" },
+    async prepare(page, texts) {
+      await openPanel("music.title")(page, texts);
+      await page.evaluate(() => {
+        window.fixtureBackend.music.choose("alice", {
+          field: "lock",
+          value: "Quiet rooms/Room one",
+        });
+      });
+    },
+  },
   {
     name: "music",
     options: {},

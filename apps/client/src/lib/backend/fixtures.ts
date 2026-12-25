@@ -9,6 +9,7 @@ import {
   tagsOf,
   UNKNOWN,
 } from "./music-fixtures.ts";
+import { FixturePlayer } from "./player-fixture.ts";
 import type { Correction, TagsSummary } from "./tags.ts";
 import type {
   AddedFile,
@@ -23,6 +24,7 @@ import type {
   SettingName,
   Subject,
   TrackEntry,
+  TrackNames,
   VideoEntry,
   YoutubeOverview,
   YoutubeStatus,
@@ -117,6 +119,8 @@ class FixtureBackend implements Backend {
   readonly #onVideo = new Set<() => void>();
   readonly #onTracks = new Set<() => void>();
   readonly #onAnalysis = new Map<Subject, (status: AnalysisStatus) => void>();
+  /** The player. The tests change its state. */
+  readonly music: FixturePlayer;
   /** What the reader asked for. The tests read it. */
   readonly links: string[] = [];
 
@@ -143,6 +147,7 @@ class FixtureBackend implements Backend {
     const isEmpty = options.get("music") === "none";
     this.#folders = isEmpty ? [] : [...FIXTURE_FOLDERS];
     this.#videos = isEmpty ? [] : FIXTURE_VIDEOS;
+    this.music = new FixturePlayer(options.get("player"), (track) => this.#isBlocked(track));
     if (options.get("scan") === "running") this.#scan = { state: "scanning", done: 40, total: 212 };
   }
 
@@ -212,11 +217,15 @@ class FixtureBackend implements Backend {
 
   openBook: Backend["openBook"] = async (id) => {
     const { sections, chapters } = this.#expected(id);
+    this.music.open(id, this.placeOf(id)?.section ?? 0);
     const files = [...filesOf(id).keys()].map((path) => ({ path, size: 1 }));
     return Promise.resolve({ sections, chapters, files, place: this.placeOf(id) });
   };
 
-  closeBook = (): Promise<void> => Promise.resolve();
+  closeBook = (): Promise<void> => {
+    this.music.tell({ book: null });
+    return Promise.resolve();
+  };
 
   readText = async (id: string, path: string): Promise<string | null> =>
     this.#changed(path) ?? (await this.#file(id, path))?.text() ?? null;
@@ -300,9 +309,39 @@ class FixtureBackend implements Backend {
     return Promise.resolve(tagsOf(said, isVideo ? UNKNOWN : undefined));
   };
 
+  listBlocked = (): Promise<readonly TrackNames[]> => {
+    const videos = this.#videos.map((video) => ({
+      id: video.video,
+      title: video.title,
+      artist: null,
+      album: null,
+    }));
+    return Promise.resolve([...FIXTURE_TRACKS, ...videos].filter(({ id }) => this.#isBlocked(id)));
+  };
+
+  #isBlocked(track: string): boolean {
+    return tagsOf([this.#said.get(track) ?? []]).blocked;
+  }
+
+  player: Backend["player"] = () => Promise.resolve(this.music.player);
+
+  controlPlayer: Backend["controlPlayer"] = (control) => {
+    this.music.control(control);
+    return Promise.resolve();
+  };
+
+  onPlayerChanged: Backend["onPlayerChanged"] = (listener) =>
+    Promise.resolve(this.music.listen(listener));
+
+  chooseForBook: Backend["chooseForBook"] = (id, choice) => {
+    this.music.choose(id, choice);
+    return Promise.resolve();
+  };
+
   correctTracks: Backend["correctTracks"] = (tracks, corrections) => {
     for (const id of tracks) this.#said.set(id, [...(this.#said.get(id) ?? []), ...corrections]);
     this.#tellTracks();
+    this.music.leaveBlocked();
     return Promise.resolve();
   };
 
