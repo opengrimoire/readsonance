@@ -7,6 +7,7 @@
     reason = "a test stops at the first surprise"
 )]
 
+use std::collections::BTreeMap;
 use std::fs::{copy, create_dir_all, remove_dir_all, remove_file};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,10 +15,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use readsonance_book::{Limits, Locator};
-use readsonance_director::{Choices, SourceKind, Status};
+use readsonance_director::{Choices, Signal, Source, SourceKind, Status};
 use readsonance_library::{BookId, Library, SystemTime};
-use readsonance_music::catalog::TrackId;
-use readsonance_playback::{Device, Input, Lost, Output, OutputError, Session, Tap, View};
+use readsonance_music::catalog::{CatalogTrack, TrackId, read_catalog};
+use readsonance_music::vocabulary::Style;
+use readsonance_playback::{Device, Input, Lost, Order, Output, OutputError, Session, Tap, View};
+use tokio::sync::mpsc::unbounded_channel;
 use tokio::time::{sleep, timeout};
 
 /// Long enough for a very busy computer.
@@ -93,16 +96,25 @@ impl Home {
         }
     }
 
-    /// Starts a session and reads the first page of a book.
+    /// Starts a session and reads the first page of a book, with one track in every scene.
     async fn read(&self) -> Session {
-        let (session, task) = Session::start(self.library.clone(), Vec::new(), QuietOutput, |_| {})
+        self.read_with(Vec::new(), self.track.clone(), |_| {}).await
+    }
+
+    async fn read_with(
+        &self,
+        catalog: Vec<(Style, CatalogTrack)>,
+        track: TrackId,
+        youtube: impl FnMut(Order) + Send + 'static,
+    ) -> Session {
+        let (session, task) = Session::start(self.library.clone(), catalog, QuietOutput, youtube)
             .await
             .unwrap();
         tokio::spawn(task);
         let book: BookId = "a".repeat(64).try_into().unwrap();
         session.send(Input::Opened(book.clone(), vec![10_000]));
         session.send(Input::Choices(Choices {
-            book_lock: Some(self.track.clone()),
+            book_lock: Some(track),
             ..Choices::default()
         }));
         session.send(Input::Shown {
@@ -171,4 +183,71 @@ async fn a_file_that_is_gone_ends_in_a_clear_state() {
     // One file is not enough to give up.
     let is_waiting = |view: &View| matches!(view.status, Status::Waiting { .. });
     until(&session, is_waiting).await;
+}
+
+const VIDEO: &str = r#"{"id":"video0000000","title":"Rest","artist":"Somebody","links":[{"youtube":"AAAAAAAAAAA"}],"claims":{"assistant":{"tags":{"mood":0.7,"energy":0.1},"vocals":"none"}}}"#;
+
+fn has_video(session: &Session) -> bool {
+    let pool = session.pool().borrow().clone();
+    pool.tracks()
+        .any(|track| track.track.sources.iter().any(is_video))
+}
+
+fn is_video(source: &Source) -> bool {
+    matches!(source, Source::Youtube(_))
+}
+
+#[tokio::test]
+async fn a_video_that_is_not_available_stays_away_for_some_weeks() {
+    let home = Home::new("unavailable").await;
+    let catalog = vec![(Style::Game, read_catalog(VIDEO).unwrap().remove(0))];
+    let track = catalog[0].1.id.clone();
+    let (orders, mut given) = unbounded_channel();
+    let session = home
+        .read_with(catalog.clone(), track.clone(), move |order| {
+            let _ = orders.send(order);
+        })
+        .await;
+    let reports = session.reports();
+    reports.send(Input::Available(SourceKind::Youtube, true));
+    let play = timeout(DEADLINE, async {
+        loop {
+            if let Order::Play(start) = given.recv().await.unwrap() {
+                return start.play;
+            }
+        }
+    });
+    let play = play.await.unwrap();
+    assert!(has_video(&session));
+
+    // Another failure does not mean that the video is gone.
+    reports.send(Input::Heard(play, Signal::Failed));
+    let stored = home.library.preference("unavailable-videos").await.unwrap();
+    assert_eq!(stored, None::<BTreeMap<String, u64>>);
+    reports.unavailable(play);
+    let mut pools = session.pool();
+    let is_gone = pools.wait_for(|pool| {
+        let mut tracks = pool.tracks();
+        !tracks.any(|track| track.track.sources.iter().any(is_video))
+    });
+    timeout(DEADLINE, is_gone).await.unwrap().unwrap();
+    drop(session);
+
+    // The app remembers it, until enough time passed.
+    let mut stored: BTreeMap<String, u64> = home
+        .library
+        .preference("unavailable-videos")
+        .await
+        .unwrap()
+        .unwrap();
+    *stored.get_mut("AAAAAAAAAAA").unwrap() -= 31 * 24 * 60 * 60;
+    home.library
+        .set_preference("unavailable-videos", &stored)
+        .await
+        .unwrap();
+    let session = home.read_with(catalog, track, |_| {}).await;
+    let mut pools = session.pool();
+    let is_back = pools.wait_for(|pool| pool.tracks().len() > 0);
+    timeout(DEADLINE, is_back).await.unwrap().unwrap();
+    assert!(has_video(&session));
 }

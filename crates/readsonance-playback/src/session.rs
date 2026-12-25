@@ -3,9 +3,9 @@ use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
-use readsonance_director::{Config, FileId, PlayId, Source, SourceKind};
+use readsonance_director::{Config, PlayId, Signal, Source, SourceKind};
 use readsonance_library::{Library, LibraryError};
-use readsonance_music::catalog::{CatalogTrack, TrackId};
+use readsonance_music::catalog::{CatalogTrack, TrackId, VideoId};
 use readsonance_music::folder::FileProblem;
 use readsonance_music::vocabulary::Style;
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,10 @@ const PLAYER_CHOICE: &str = "player";
 const HEARD: &str = "heard-tracks";
 /// Enough to remember some days of reading.
 const MOST_HEARD: usize = 500;
+/// The videos that YouTube did not play for this person, and when.
+const UNAVAILABLE: &str = "unavailable-videos";
+/// How long the app does not try such a video again. Some of them come back.
+const UNAVAILABLE_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// What the person chose about the player.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -51,6 +55,8 @@ enum Message {
     },
     Loaded(Result<Pool, LibraryError>),
     Broken(PlayId, FileProblem),
+    /// YouTube says that it does not play this video for this person.
+    Unavailable(PlayId),
 }
 
 /// Plays music for the open book. It ends when the last copy is dropped.
@@ -68,9 +74,19 @@ pub struct Reports(tokio::sync::mpsc::WeakUnboundedSender<Message>);
 impl Reports {
     /// Tells the session. Nothing happens when it is over.
     pub fn send(&self, input: Input) {
+        self.tell(Message::Input(input));
+    }
+
+    /// The video of a play is not available for this person. The app does not try it again for some
+    /// weeks. A video that fails for another reason is a [`Signal::Failed`].
+    pub fn unavailable(&self, play: PlayId) {
+        self.tell(Message::Unavailable(play));
+    }
+
+    fn tell(&self, message: Message) {
         if let Some(messages) = self.0.upgrade() {
             // The session ended at this moment, so nobody needs the answer.
-            let _ = messages.send(Message::Input(input));
+            let _ = messages.send(message);
         }
     }
 }
@@ -267,8 +283,8 @@ struct Task<Youtube> {
     view: watch::Sender<View>,
     pool: watch::Sender<Arc<Pool>>,
     messages: tokio::sync::mpsc::WeakUnboundedSender<Message>,
-    /// The last file that the player got.
-    playing: Option<(PlayId, FileId)>,
+    /// The last source that a player got.
+    playing: Option<(PlayId, Source)>,
     refresh: Refresh,
 }
 
@@ -325,7 +341,7 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
                 }
             }
             Message::Broken(play, problem) => {
-                let Some((_, file)) = self.playing.filter(|(playing, _)| *playing == play) else {
+                let Some(Source::File(file)) = self.source_of(play) else {
                     return;
                 };
                 if let Err(error) = self.library.save_file_problem(file.0, problem).await {
@@ -333,16 +349,34 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
                 }
                 self.refresh.want(false);
             }
+            Message::Unavailable(play) => {
+                let Some(Source::Youtube(video)) = self.source_of(play) else {
+                    return;
+                };
+                if let Err(error) = self.save_unavailable(video.clone()).await {
+                    eprintln!("A video that is not available cannot be stored: {error}");
+                }
+                self.refresh.want(true);
+                let input = Input::Heard(play, Signal::Failed);
+                let orders = self.conductor.handle(self.clock.now(), input);
+                self.give(orders).await;
+            }
         }
+    }
+
+    fn source_of(&self, play: PlayId) -> Option<&Source> {
+        let (playing, source) = self.playing.as_ref()?;
+        (*playing == play).then_some(source)
     }
 
     /// Reads the tracks in another task, because a large library takes a moment.
     fn load(&mut self) {
         self.refresh.begin();
         let (library, catalog) = (self.library.clone(), Arc::clone(&self.catalog));
+        let now = self.clock.now();
         let messages = self.messages.clone();
         tokio::spawn(async move {
-            let result = pool(library, catalog).await;
+            let result = pool(library, catalog, now).await;
             if let Some(messages) = messages.upgrade() {
                 let _ = messages.send(Message::Loaded(result));
             }
@@ -351,6 +385,10 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
 
     async fn give(&mut self, orders: Vec<(SourceKind, Order)>) {
         for (kind, order) in orders {
+            let is_play = matches!(order, Order::Play(_));
+            if let Order::Play(start) = &order {
+                self.playing = Some((start.play, start.source.clone()));
+            }
             match (kind, order) {
                 (SourceKind::Files, Order::Play(start)) => self.play_file(start).await,
                 (SourceKind::Files, Order::Pause(play)) => self.files.pause(play),
@@ -360,6 +398,9 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
                 (SourceKind::Files, Order::Check) => self.files.check_output(),
                 (SourceKind::Youtube, order) => (self.youtube)(order),
             }
+            if is_play {
+                self.save_heard().await;
+            }
         }
     }
 
@@ -367,7 +408,6 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
         let Source::File(file) = start.source else {
             return;
         };
-        self.playing = Some((start.play, file));
         // A path that is gone still goes to the player, which says that it does not work.
         let path = match self.library.music_file(file.0).await {
             Ok(path) => path.unwrap_or_default(),
@@ -383,7 +423,6 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
             volume: start.volume,
             change: start.change,
         });
-        self.save_heard().await;
     }
 
     async fn save_choice(&mut self) {
@@ -392,6 +431,13 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
         if let Err(error) = self.library.set_preference(PLAYER_CHOICE, &choice).await {
             eprintln!("The choice of the player cannot be stored: {error}");
         }
+    }
+
+    async fn save_unavailable(&mut self, video: VideoId) -> Result<(), LibraryError> {
+        let now = self.clock.now();
+        let mut videos = unavailable(&self.library, now).await?;
+        videos.insert(video, now.as_secs());
+        self.library.set_preference(UNAVAILABLE, &videos).await
     }
 
     async fn save_heard(&mut self) {
@@ -410,14 +456,28 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
     }
 }
 
+/// The videos that did not play a short time ago.
+async fn unavailable(
+    library: &Library,
+    now: Duration,
+) -> Result<BTreeMap<VideoId, u64>, LibraryError> {
+    let stored: Option<BTreeMap<VideoId, u64>> = library.preference(UNAVAILABLE).await?;
+    let mut videos = stored.unwrap_or_default();
+    videos.retain(|_, since| now.saturating_sub(Duration::from_secs(*since)) < UNAVAILABLE_FOR);
+    Ok(videos)
+}
+
 /// Every track that can play now.
 async fn pool(
     library: Library,
     catalog: Arc<Vec<(Style, CatalogTrack)>>,
+    now: Duration,
 ) -> Result<Pool, LibraryError> {
     let (local, choices) = (
         library.local_tracks().await?,
         library.track_choices().await?,
     );
-    Ok(Pool::new(&catalog, local, &choices))
+    let mut pool = Pool::new(&catalog, local, &choices);
+    pool.leave_out(&unavailable(&library, now).await?);
+    Ok(pool)
 }

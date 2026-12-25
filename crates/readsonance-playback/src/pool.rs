@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use readsonance_director::{FileId, Source, Track};
 use readsonance_library::{LocalTrack, TrackChoices};
-use readsonance_music::catalog::{CatalogTrack, Claims, Link, Name, Origin, TrackId};
+use readsonance_music::catalog::{CatalogTrack, Claims, Link, Name, Origin, TrackId, VideoId};
 use readsonance_music::vocabulary::{Style, Tags};
 use readsonance_music::{is_soundtrack_of, name_key};
 use serde::Serialize;
@@ -85,6 +85,16 @@ impl Pool {
     /// The track with an ID, also with another ID of the same track.
     pub fn track(&self, id: &TrackId) -> Option<&PoolTrack> {
         self.tracks.get(self.names.get(id).unwrap_or(id))
+    }
+
+    /// Takes some videos away from their tracks.
+    pub(crate) fn leave_out<Since>(&mut self, videos: &BTreeMap<VideoId, Since>) {
+        for track in self.tracks.values_mut() {
+            track.track.sources.retain(|source| match source {
+                Source::File(_) => true,
+                Source::Youtube(video) => !videos.contains_key(video),
+            });
+        }
     }
 
     /// Every track.
