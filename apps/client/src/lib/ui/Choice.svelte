@@ -46,7 +46,7 @@
   label {
     position: relative;
     flex: 1 1 80px;
-    min-width: 0;
+    max-width: 100%;
   }
 
   input {
@@ -66,7 +66,7 @@
     padding: 7px 10px;
     border-radius: 6px;
     text-align: center;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   input:checked + span {

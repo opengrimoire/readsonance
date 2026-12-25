@@ -186,6 +186,15 @@ test("gives this device back to its own book", async ({ page }) => {
   await expect(music.getByRole("button", { name: "Scenes of the book" })).toBeVisible();
 });
 
+test("offers one button for the music while this device plays for another one", async ({
+  page,
+}) => {
+  await openBook(page, "devices=paired&where=serving");
+  const music = await openMusic(page);
+  await expect(music.getByRole("button", { name: "Use it for this book" })).toBeVisible();
+  await expect(music.getByRole("button", { name: "Play music" })).toHaveCount(0);
+});
+
 test("asks before it goes to the place of another device", async ({ page }) => {
   await openBook(page, "devices=paired&further=2:3000");
   await expect(question(page)).toBeVisible();

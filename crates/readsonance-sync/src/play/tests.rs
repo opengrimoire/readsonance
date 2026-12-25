@@ -517,7 +517,7 @@ async fn an_app_that_ends_loses_the_music() {
     phone.kill().await;
     let phone = phone_home.start().await;
     phone.reads().await;
-    phone.stage.play_on(device, false).unwrap();
+    phone.stage.play_on(device.clone(), false).unwrap();
     phone
         .sees(|view| matches!(view.place, Place::There { .. }))
         .await;
@@ -532,6 +532,12 @@ async fn an_app_that_ends_loses_the_music() {
     let computer = computer_home.start().await;
     sleep(TIMES.lost).await;
     assert_eq!(computer.plays().len(), 0);
+
+    // Trying it again brings back the music that played, without another press.
+    phone.stage.play_on(device, false).unwrap();
+    phone.plays_there().await;
+    assert!(computer.sounds());
+    assert_eq!(phone.plays().len(), 0);
 }
 
 #[tokio::test]

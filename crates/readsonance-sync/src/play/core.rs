@@ -252,8 +252,10 @@ impl Core {
             }
             State::There { view, .. } => view.as_deref().is_some_and(is_on),
             State::Joining { is_on, .. } => *is_on,
+            // The connection was lost while that device played, and the person tries it again.
+            State::Here(Some(notice)) => notice.why == Why::Lost,
             // The music of this device says it when the other one answers.
-            State::Serving { .. } | State::Here(_) => false,
+            State::Serving { .. } | State::Here(None) => false,
         };
         self.leave(End::Taken);
         let line = self.call(&device, true);

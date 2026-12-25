@@ -189,7 +189,7 @@
 
   <section class="now">
     {#if now.status.state === "off"}
-      {#if !hasNotice}
+      {#if !hasNotice && !isServing}
         <Button
           kind="main"
           disabled={!canPress}
