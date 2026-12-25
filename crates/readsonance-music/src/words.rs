@@ -729,7 +729,7 @@ fn usual(function: Function) -> [f32; 3] {
 }
 
 /// Lowercase words without accents, with one space around each one.
-fn words(text: &str) -> String {
+pub(crate) fn words(text: &str) -> String {
     let mut words = String::from(" ");
     let simple = text
         .nfkd()

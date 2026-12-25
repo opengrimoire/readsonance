@@ -3462,6 +3462,7 @@ name = "readsonance-library"
 version = "0.1.0"
 dependencies = [
  "readsonance-book",
+ "readsonance-music",
  "serde",
  "serde_json",
  "sha2",

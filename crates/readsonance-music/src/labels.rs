@@ -4,6 +4,7 @@ use symphonia::core::formats::FormatReader;
 use symphonia::core::meta::{RawTag, RawValue, StandardTag, Tag};
 
 use crate::catalog::{Isrc, Name, RecordingId};
+use crate::words::words;
 
 /// A shorter text in the place of the lyrics is only a note, such as "Instrumental".
 const LEAST_LYRICS: usize = 100;
@@ -52,6 +53,23 @@ impl Labels {
         }
         labels.artist = labels.artist.or(album_artist);
         labels
+    }
+
+    /// A text that is the same in two files of one recording, such as a FLAC and an MP3. The
+    /// length has to agree too. A title alone is not enough, because many albums have a "Prologue".
+    pub fn identity(&self) -> Option<String> {
+        let title = self.title.as_ref()?;
+        if self.album.is_none() && self.artist.is_none() {
+            return None;
+        }
+        let text = |name: &Option<Name>| name.as_ref().map(|name| words(name.as_str()));
+        let parts = [
+            Some(words(title.as_str())),
+            text(&self.album),
+            text(&self.artist),
+            self.number.map(|number| number.to_string()),
+        ];
+        Some(parts.map(Option::unwrap_or_default).join("|"))
     }
 
     fn add(&mut self, tag: &StandardTag) {

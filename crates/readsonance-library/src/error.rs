@@ -29,6 +29,9 @@ pub enum LibraryError {
         /// The limit in bytes.
         limit: u64,
     },
+    /// The path of the folder is not valid text, so the database cannot keep it.
+    #[error("the path of the folder is not valid text")]
+    FolderName,
     /// The library has no such book on this device.
     #[error("the book is not on this device")]
     UnknownBook,

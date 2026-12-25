@@ -7,6 +7,7 @@ use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
+use crate::catalog::{Name, VideoId};
 use crate::sound::SoundError;
 
 /// The most files in one folder of a person.
@@ -189,4 +190,78 @@ fn modified(about: &Metadata) -> i64 {
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .and_then(|time| i64::try_from(time.as_millis()).ok())
         .unwrap_or(0)
+}
+
+/// A title from the name of a file, without its number and without the ID of a video that programs
+/// for downloads add.
+pub fn title_of(path: &str) -> Option<Name> {
+    let name = path.rsplit('/').next()?;
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    let without_id = stem
+        .strip_suffix(']')
+        .and_then(|text| text.rsplit_once(" ["))
+        .filter(|(_, id)| VideoId::try_from((*id).to_owned()).is_ok())
+        .map_or(stem, |(title, _)| title);
+    let rest = without_id.trim_start_matches(|character: char| character.is_ascii_digit());
+    let digits = without_id.len() - rest.len();
+    let title = rest.trim_start_matches([' ', '.', '-', '_', ')']);
+    // "07 Prologue" and "7. Prologue" start with a number, and "1000 words" does not.
+    let has_number =
+        (1..=3).contains(&digits) && (digits == 2 || !rest.starts_with(' ')) && rest != title;
+    let title = if has_number && !title.is_empty() {
+        title
+    } else {
+        without_id
+    };
+    Name::cleaned(title)
+}
+
+/// An album from the folder of a file. A folder for one disc is a part of the album around it.
+pub fn album_of(path: &str) -> Option<Name> {
+    path.rsplit('/')
+        .skip(1)
+        .find(|folder| !is_disc(folder))
+        .and_then(Name::cleaned)
+}
+
+fn is_disc(folder: &str) -> bool {
+    let name = folder.to_lowercase();
+    ["disc", "disk", "cd", "disco"].iter().any(|word| {
+        name.strip_prefix(word).is_some_and(|rest| {
+            let number = rest.trim_start_matches([' ', '-', '_', '.']);
+            !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_name_gives_a_title() {
+        for (path, title) in [
+            ("Album/07 Prologue.flac", "Prologue"),
+            ("7. Prologue.mp3", "Prologue"),
+            ("101 - The road.mp3", "The road"),
+            ("1000 words.mp3", "1000 words"),
+            ("7 seasons.mp3", "7 seasons"),
+            ("12.mp3", "12"),
+            ("The sea [dQw4w9_-gXc].webm", "The sea"),
+            ("The sea [live].webm", "The sea [live]"),
+            ("no extension", "no extension"),
+        ] {
+            assert_eq!(title_of(path).unwrap().as_str(), title, "{path}");
+        }
+        assert_eq!(title_of(" .mp3"), None);
+    }
+
+    #[test]
+    fn a_folder_gives_an_album() {
+        let album = |path| album_of(path).map(String::from);
+        assert_eq!(album("Games/The sea/Disc 2/one.mp3").unwrap(), "The sea");
+        assert_eq!(album("CD1/one.mp3"), None);
+        assert_eq!(album("Discovery/one.mp3").unwrap(), "Discovery");
+        assert_eq!(album("one.mp3"), None);
+    }
 }

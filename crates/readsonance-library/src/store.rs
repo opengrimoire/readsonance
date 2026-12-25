@@ -9,6 +9,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 use crate::clock::TimeSource;
 use crate::error::LibraryError;
 use crate::id::DeviceId;
+use crate::music::MusicGate;
 
 const DATABASE: &str = "library.db";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -25,6 +26,7 @@ pub struct Library {
     pub(crate) time: Arc<dyn TimeSource>,
     /// Only one command at a time changes the files of the books.
     pub(crate) files: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) music: Arc<MusicGate>,
 }
 
 impl Library {
@@ -63,6 +65,7 @@ impl Library {
             limits,
             time: Arc::new(time),
             files: Arc::default(),
+            music: Arc::default(),
         };
         library.remove_unfinished_copies()?;
         Ok(library)

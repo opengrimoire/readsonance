@@ -61,7 +61,7 @@ impl From<LibraryError> for AppError {
     fn from(error: LibraryError) -> Self {
         let code = match error {
             LibraryError::Book(error) => return error.into(),
-            LibraryError::Io { .. } => ErrorCode::File,
+            LibraryError::Io { .. } | LibraryError::FolderName => ErrorCode::File,
             LibraryError::TooLarge { .. } => ErrorCode::TooLarge,
             LibraryError::UnknownBook => ErrorCode::UnknownBook,
             LibraryError::Database(_)

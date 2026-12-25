@@ -168,6 +168,29 @@ pub struct Claims {
     pub vocals: Option<Vocals>,
 }
 
+impl Claims {
+    /// Takes the dimensions that this one does not say from a less trusted one.
+    pub fn fill_from(&mut self, other: &Self) {
+        let (tags, more) = (&mut self.tags, &other.tags);
+        tags.mood = tags.mood.or(more.mood);
+        tags.energy = tags.energy.or(more.energy);
+        tags.tension = tags.tension.or(more.tension);
+        if tags.functions.is_empty() {
+            tags.functions.clone_from(&more.functions);
+        }
+        if tags.settings.is_empty() {
+            tags.settings.clone_from(&more.settings);
+        }
+        if tags.colors.is_empty() {
+            tags.colors.clone_from(&more.colors);
+        }
+        if self.instruments.is_empty() {
+            self.instruments.clone_from(&other.instruments);
+        }
+        self.vocals = self.vocals.or(other.vocals);
+    }
+}
+
 /// One line of the catalog.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -198,23 +221,7 @@ impl CatalogTrack {
     pub fn known(&self) -> Claims {
         let mut known = Claims::default();
         for claims in self.claims.values() {
-            let (tags, more) = (&mut known.tags, &claims.tags);
-            tags.mood = tags.mood.or(more.mood);
-            tags.energy = tags.energy.or(more.energy);
-            tags.tension = tags.tension.or(more.tension);
-            if tags.functions.is_empty() {
-                tags.functions.clone_from(&more.functions);
-            }
-            if tags.settings.is_empty() {
-                tags.settings.clone_from(&more.settings);
-            }
-            if tags.colors.is_empty() {
-                tags.colors.clone_from(&more.colors);
-            }
-            if known.instruments.is_empty() {
-                known.instruments.clone_from(&claims.instruments);
-            }
-            known.vocals = known.vocals.or(claims.vocals);
+            known.fill_from(claims);
         }
         known
     }

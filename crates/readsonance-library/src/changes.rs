@@ -16,6 +16,8 @@ pub enum Kind {
     Book,
     /// The place of one device in one book.
     Position,
+    /// A track: what the person says about it, and the texts that find it on another device.
+    Track,
 }
 
 impl Kind {
@@ -23,6 +25,7 @@ impl Kind {
         match self {
             Self::Book => "book",
             Self::Position => "position",
+            Self::Track => "track",
         }
     }
 }

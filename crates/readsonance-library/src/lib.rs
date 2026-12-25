@@ -13,6 +13,7 @@ mod changes;
 mod clock;
 mod error;
 mod id;
+mod music;
 mod positions;
 mod preferences;
 mod store;
@@ -22,5 +23,9 @@ pub use changes::{Change, Kind};
 pub use clock::{Clock, SystemTime, TimeSource};
 pub use error::LibraryError;
 pub use id::{BookId, DeviceId};
+pub use music::{
+    Correction, FailedFile, HeardTrack, LocalTrack, MusicCount, MusicFolder, Scan, ScanProgress,
+    TrackChoices, UnheardFile,
+};
 pub use positions::Position;
 pub use store::Library;
