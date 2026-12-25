@@ -72,7 +72,11 @@ export type ToPage =
 
 /** A message from the page to the worker. */
 export type FromPage =
-  { type: "left" } | { type: "strange" } | { type: "signal"; play: number; signal: Signal };
+  | { type: "left" }
+  /** An ad must end before the page can go. */
+  | { type: "ad" }
+  | { type: "strange" }
+  | { type: "signal"; play: number; signal: Signal };
 
 type Fields = Record<string, unknown>;
 
@@ -155,6 +159,8 @@ export function readFound(value: unknown): Found | undefined {
 export function readFromPage(value: unknown): FromPage | undefined {
   const message = fields(value);
   switch (message?.["type"]) {
+    case "ad":
+      return { type: "ad" };
     case "left":
       return { type: "left" };
     case "strange":

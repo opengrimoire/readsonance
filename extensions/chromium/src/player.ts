@@ -38,21 +38,28 @@ type Asked = Pick<Wanted, "play" | "video" | "from">;
 
 /** What the player does. Only `#enter` changes it. */
 type Stage =
-  /** The app asked for nothing. YouTube can start a video by itself this many times. */
-  | { is: "quiet"; alone: number }
+  /**
+   * The app asked for nothing. YouTube can start a video by itself this many times. With `hasAd`,
+   * the last video of the app stopped in the middle of an ad.
+   */
+  | { is: "quiet"; alone: number; hasAd?: boolean }
   /** The video must sound soon. */
   | { is: "starting"; asked: Asked; start: Start }
   | { is: "playing"; asked: Asked; length: number }
   /** `isNew` when the page did not start the video yet. */
-  | { is: "paused"; asked: Asked; isNew: boolean }
+  | { is: "paused"; asked: Asked; isNew: boolean; length: number | undefined }
   /** The volume goes down before the next video, or before silence. */
-  | { is: "fading"; then: () => void }
+  | { is: "fading"; isLeaving: boolean; then: () => void }
+  /** An ad must end before the next video. */
+  | { is: "waiting"; then: () => void }
   /** The person uses the tab, or the page is not known. */
   | { is: "over" };
 
-/** What the player knows about a video that did not sound yet. */
+/** What the player knows about a video that must sound soon. */
 interface Start {
   readonly since: number;
+  /** The length of the video, if it sounded before. */
+  readonly length: number | undefined;
   /** Since when the video moves without an ad, and where it was then. */
   steady: { at: number; time: number } | undefined;
   /** Whether the music was heard before, so that a pause is a choice of the person. */
@@ -92,17 +99,20 @@ export class Player {
         this.#attach(message.volume, message.wanted);
         break;
       case "leave":
-        this.#fade(() => {
-          this.#enter({ is: "quiet", alone: 1 });
-          this.#send({ type: "left" });
-        });
+        this.#leave();
         break;
       case "volume":
         this.#volume = message.volume;
         if (this.#isSounding()) this.#applyVolume();
         break;
       default:
-        if (this.#asked()?.play === message.play) this.#obey(message.type);
+        if (this.#stage.is === "waiting") {
+          // The next video has a new play. Until it comes, the orders are about the ad.
+          if (message.type === "resume") this.#resumeAd(this.#stage.then);
+          else findVideo()?.pause();
+        } else if (this.#asked()?.play === message.play) {
+          this.#obey(message.type);
+        }
     }
   }
 
@@ -110,9 +120,10 @@ export class Player {
   detach(): void {
     if (this.#stage.is === "over") return;
     if (this.#stage.is !== "quiet") {
+      const alone = this.#isNew() ? 1 : 0;
       findVideo()?.pause();
       this.#giveVolumeBack();
-      this.#enter({ is: "quiet", alone: 1 });
+      this.#enter({ is: "quiet", alone });
     }
   }
 
@@ -122,8 +133,9 @@ export class Player {
     this.#listen();
     if (!wanted) return;
     const asked = { play: wanted.play, video: wanted.video, from: wanted.from };
-    if (wanted.state === "playing") this.#start(asked, false);
-    else if (wanted.state === "paused") this.#enter({ is: "paused", asked, isNew: true });
+    if (wanted.state === "playing") this.#start(asked, { isPlaced: false });
+    else if (wanted.state === "paused")
+      this.#enter({ is: "paused", asked, isNew: true, length: undefined });
     else this.#enter({ is: "quiet", alone: 1 });
     // The page can be faster than the worker.
     const video = findVideo();
@@ -157,8 +169,8 @@ export class Player {
     on("volumechange", (video) => {
       this.#volumeChanged(video);
     });
-    const moved = (): void => {
-      this.#moved();
+    const moved = (event: NavigationCurrentEntryChangeEvent): void => {
+      this.#moved(event.navigationType === "traverse");
     };
     navigation.addEventListener("currententrychange", moved, { signal });
   }
@@ -168,20 +180,52 @@ export class Player {
     const video = findVideo();
     if (!asked) return;
     if (order === "stop") {
-      const isNew = this.#stage.is === "starting" || this.#isNew();
-      this.#fade(() => {
-        this.#enter({ is: "quiet", alone: isNew ? 1 : 0 });
+      const alone = this.#isNew() ? 1 : 0;
+      this.#fade(false, () => {
+        this.#enter({ is: "quiet", alone, hasAd: isAdShowing() });
       });
     } else if (order === "pause") {
       if (this.#stage.is === "paused") return;
       const isNew = video === null || video.paused;
-      this.#enter({ is: "paused", asked, isNew });
+      this.#enter({ is: "paused", asked, isNew, length: this.#length() });
       video?.pause();
     } else if (this.#stage.is === "paused") {
-      const { isNew } = this.#stage;
-      this.#start(asked, !isNew);
+      const { isNew, length } = this.#stage;
+      this.#start(asked, { isPlaced: !isNew, length });
       if (!isNew) this.#play();
     }
+  }
+
+  /** Makes the page ready for the next video. */
+  #leave(): void {
+    const stage = this.#stage;
+    if (stage.is === "fading" && stage.isLeaving) return;
+    const left = (): void => {
+      this.#enter({ is: "quiet", alone: 1 });
+      this.#send({ type: "left" });
+    };
+    // An ad of a video that YouTube chose by itself does not count.
+    const isOurs = stage.is !== "quiet" || stage.hasAd === true;
+    if (isOurs && isAdShowing()) this.#waitForAd(left);
+    else this.#fade(true, left);
+  }
+
+  /** The next video never cuts an ad. */
+  #waitForAd(then: () => void): void {
+    this.#enter({ is: "waiting", then });
+    this.#giveVolumeBack();
+    this.#send({ type: "ad" });
+    this.#resumeAd(then);
+  }
+
+  #resumeAd(then: () => void): void {
+    const video = findVideo();
+    if (!video?.paused) return;
+    video.play().catch((error: unknown) => {
+      // The browser wants a click for it, so nobody can hear the rest.
+      const isRefused = error instanceof DOMException && error.name === "NotAllowedError";
+      if (isRefused && this.#stage.is === "waiting") this.#finishFade(then);
+    });
   }
 
   /** The video started, after a wait, by itself or by the person. */
@@ -200,7 +244,7 @@ export class Player {
         this.#enter({ ...stage, isNew: false });
         findVideo()?.pause();
       } else {
-        this.#start(stage.asked, !stage.isNew);
+        this.#start(stage.asked, { isPlaced: !stage.isNew, length: stage.length });
         this.#signal(stage.asked, "resumed");
       }
     } else {
@@ -211,8 +255,16 @@ export class Player {
   /** Compares the page with the stage, after something changed. */
   #settle(): void {
     const stage = this.#stage;
+    const isAd = isAdShowing();
+    // An ad is as loud as the page wants.
+    if (isAd) this.#giveVolumeBack();
+    if (stage.is === "waiting") {
+      if (!isAd) this.#finishFade(stage.then);
+      return;
+    }
     if (stage.is === "fading") {
-      if (isAdShowing()) this.#finishFade(stage.then);
+      if (isAd && stage.isLeaving) this.#waitForAd(stage.then);
+      else if (isAd) this.#finishFade(stage.then);
       return;
     }
     if (stage.is !== "playing") {
@@ -225,20 +277,25 @@ export class Player {
       this.#applyVolume();
       this.#signal(stage.asked, video.muted ? "blocked" : "sounding");
     } else {
-      this.#signal(stage.asked, "holding");
+      // It has the same limit as at the start, and an ad does not count.
+      this.#start(stage.asked, { isPlaced: true, wasHeard: true, length: stage.length });
     }
   }
 
-  #start(asked: Asked, isPlaced: boolean): void {
+  #start(
+    asked: Asked,
+    known: { isPlaced: boolean; wasHeard?: boolean; length?: number | undefined },
+  ): void {
     const now = performance.now();
     this.#last = undefined;
     const start: Start = {
       since: now,
+      length: known.length,
       steady: undefined,
-      wasHeard: false,
+      wasHeard: known.wasHeard ?? false,
       didTry: false,
       problemSince: undefined,
-      isPlaced,
+      isPlaced: known.isPlaced,
       waitedAt: now,
     };
     this.#enter({ is: "starting", asked, start });
@@ -274,6 +331,7 @@ export class Player {
     if (isAdShowing()) {
       start.steady = undefined;
       start.waitedAt = now;
+      this.#giveVolumeBack();
       this.#signal(asked, "holding");
       return;
     }
@@ -346,30 +404,35 @@ export class Player {
       const wasHeard = stage.is === "playing" || (stage.is === "starting" && stage.start.wasHeard);
       const isReal = video.paused && !video.ended && video.readyState > 0 && !isAdShowing();
       if (!wasHeard || !isReal || currentVideo() !== stage.asked.video) return;
-      this.#enter({ is: "paused", asked: stage.asked, isNew: false });
+      this.#enter({ is: "paused", asked: stage.asked, isNew: false, length: this.#length() });
       this.#signal(stage.asked, "paused");
     });
   }
 
   #ended(video: HTMLVideoElement): void {
     const stage = this.#stage;
-    if (stage.is !== "playing" || isAdShowing()) return;
+    const length = this.#length();
+    if ((stage.is !== "playing" && stage.is !== "starting") || isAdShowing()) return;
     // An ad in the same element ends too, with its own length.
-    if (Math.abs(video.duration - stage.length) > SAME_LENGTH) return;
+    if (length === undefined || Math.abs(video.duration - length) > SAME_LENGTH) return;
     this.#finished(stage.asked, "ended");
   }
 
-  /** The page shows another video, or its address changed. */
-  #moved(): void {
+  /** The page shows another video, or its address changed. Only a person goes back or forward. */
+  #moved(isBackOrForward: boolean): void {
     const place = currentPlace();
     const isSame = place === this.#place;
     this.#place = place;
     if (isSame || this.#stage.is === "over") return;
-    if (navigator.userActivation.isActive) {
+    if (isBackOrForward || navigator.userActivation.isActive) {
       this.#taken();
       return;
     }
     const stage = this.#stage;
+    if (stage.is === "waiting") {
+      this.#finishFade(stage.then);
+      return;
+    }
     const asked = this.#asked();
     if (asked && currentVideo() !== asked.video) {
       this.#finished(asked, stage.is === "starting" ? "failed" : "ended");
@@ -419,7 +482,7 @@ export class Player {
     this.#timers.clear();
     this.#stopAds();
     this.#stopAds = () => undefined;
-    if (stage.is === "playing" || stage.is === "fading") {
+    if (["starting", "playing", "fading", "waiting"].includes(stage.is)) {
       this.#stopAds = watchAds(() => {
         this.#settle();
       });
@@ -441,8 +504,18 @@ export class Player {
     return "asked" in this.#stage ? this.#stage.asked : undefined;
   }
 
+  /** Whether the page can still start the video by itself. */
   #isNew(): boolean {
-    return this.#stage.is === "paused" && this.#stage.isNew;
+    const stage = this.#stage;
+    if (stage.is === "starting") return !stage.start.wasHeard;
+    return stage.is === "paused" && stage.isNew;
+  }
+
+  /** The length of the video, if it sounded. */
+  #length(): number | undefined {
+    const stage = this.#stage;
+    if (stage.is === "starting") return stage.start.length;
+    return stage.is === "playing" || stage.is === "paused" ? stage.length : undefined;
   }
 
   /** Whether the music itself plays now. Only then can the volume change. */
@@ -483,14 +556,14 @@ export class Player {
   #giveVolumeBack(): void {
     const sound = this.#sound;
     this.#sound = undefined;
-    if (sound?.own !== undefined && !isAdShowing()) sound.element.volume = sound.page;
+    if (sound?.own !== undefined) sound.element.volume = sound.page;
   }
 
   /** Lowers the volume to silence, pauses, and goes on. An ad is never lowered. */
-  #fade(then: () => void): void {
+  #fade(isLeaving: boolean, then: () => void): void {
     const video = findVideo();
     const canFade = video !== null && this.#isSounding();
-    this.#enter({ is: "fading", then });
+    this.#enter({ is: "fading", isLeaving, then });
     if (!canFade) {
       this.#finishFade(then);
       return;

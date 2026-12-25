@@ -109,6 +109,33 @@ test("says that the person must look at a page that does not come", async () => 
   expect(app.said.at(-1)).toEqual(signal(1, "sounding"));
 });
 
+test("gives up on a page that nobody looks at, and keeps it quiet", async () => {
+  const { page, app } = await browser.begins();
+  app.hears(play(1, VIDEO));
+  page.hears({ type: "left" });
+  page.close();
+  vi.advanceTimersByTime(60_000);
+  expect(app.said.at(-1)).toEqual(signal(1, "failed"));
+  // The app plays something else now.
+  const wanted = { play: 1, video: VIDEO, from: 0, state: "stopped" };
+  expect(browser.opens(watch(VIDEO)).said).toEqual([{ type: "attach", volume: 1, wanted }]);
+});
+
+test("waits for an ad before the next video", async () => {
+  const { page, app } = await browser.begins();
+  app.hears(play(1, VIDEO));
+  page.hears({ type: "ad" });
+  expect(app.said.at(-1)).toEqual(signal(1, "holding"));
+  vi.advanceTimersByTime(60_000);
+  expect(browser.addresses).toEqual([]);
+  app.hears({ type: "pause", play: 1 });
+  expect(page.said.at(-1)).toEqual({ type: "pause", play: 1 });
+  app.hears(play(2, OTHER));
+  expect(page.said.at(-1)).toEqual({ type: "leave" });
+  page.hears({ type: "left" });
+  expect(browser.addresses).toEqual([`https://www.youtube.com/watch?v=${OTHER}&t=0s`]);
+});
+
 test("a computer without network is not a page that waits", async () => {
   vi.stubGlobal("navigator", { onLine: false });
   const { page, app } = await browser.begins();

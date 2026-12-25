@@ -65,6 +65,8 @@ function page(videos: typeof VIDEOS): void {
     video.addEventListener(
       "ended",
       () => {
+        const ended = Number(sessionStorage.getItem("ended ads") ?? "0") + 1;
+        sessionStorage.setItem("ended ads", String(ended));
         player.classList.remove("ad-showing");
         then();
       },

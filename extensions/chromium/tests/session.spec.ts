@@ -73,9 +73,60 @@ test("leaves an ad alone", async ({ stage }) => {
   app.say(`play 2 ${VIDEOS.middle} 0`);
   await app.hearsSignal(2, "Sounding");
   await app.hearsSignal(2, "Holding");
+  await tab.hasVolume(1);
   await app.hearsSignal(2, "Sounding");
-  expect((await tab.look()).log.filter((line) => line === "ad volumechange")).toEqual([]);
+  // The page got its own volume back once, and nothing else touched the ad.
+  expect((await tab.look()).log.filter((line) => line === "ad volumechange")).toHaveLength(1);
+  await tab.hasVolume(READING * 0.1);
   expect(app.lines.filter((line) => /Ended|Paused|Taken/.test(line))).toEqual([]);
+});
+
+test("lets an ad end before the next video", async ({ stage }) => {
+  const { app } = stage;
+  const tab = await stage.begin();
+  const endedAds = (): Promise<string | null> => tab.run('sessionStorage.getItem("ended ads")');
+  app.say(`play 1 ${VIDEOS.middle} 0`);
+  await app.hearsSignal(1, "Sounding");
+  await app.hearsSignal(1, "Holding");
+  app.say(`play 2 ${VIDEOS.middle} 0`);
+  await app.hearsSignal(2, "Holding");
+  expect((await tab.look()).isPaused).toBe(false);
+  await app.hearsSignal(2, "Sounding");
+  expect(await endedAds()).toBe("1");
+
+  // Without music the ad stops, and it goes on before the next video.
+  await app.hearsSignal(2, "Holding");
+  app.say("stop 2");
+  await tab.isPaused(true);
+  app.say(`play 3 ${VIDEOS.long} 0`);
+  await app.hearsSignal(3, "Holding");
+  await tab.isPaused(false);
+  await app.hearsSignal(3, "Sounding");
+  expect(await endedAds()).toBe("2");
+});
+
+test("hears the end of a video that was paused just before", async ({ stage }) => {
+  const { app } = stage;
+  const tab = await stage.begin();
+  app.say(`play 1 ${VIDEOS.short} 0`);
+  await app.hearsSignal(1, "Sounding");
+  app.say("pause 1");
+  await tab.isPaused(true);
+  await tab.run('document.querySelector("video").currentTime = 3.9');
+  app.say("resume 1");
+  await app.hearsSignal(1, "Ended");
+});
+
+test("gives the tab to the person who goes back", async ({ stage }) => {
+  const { app } = stage;
+  const tab = await stage.begin();
+  app.say(`play 1 ${VIDEOS.short} 0`);
+  await app.hearsSignal(1, "Ended");
+  await expect.poll(async () => (await tab.look()).address).toContain(VIDEOS.other);
+  await tab.isPaused(true);
+  await tab.run("history.back()");
+  await app.hearsSignal(1, "Taken");
+  await app.hears("Over");
 });
 
 test("stops the video that YouTube starts by itself", async ({ stage }) => {

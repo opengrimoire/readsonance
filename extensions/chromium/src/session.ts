@@ -13,6 +13,8 @@ import { addressOf, videoIn } from "./address.ts";
 
 /** How long a page may take to load, in milliseconds. */
 const LOAD_LIMIT = 15_000;
+/** How long a person may take to answer a question in front of the video, in milliseconds. */
+const ANSWER_LIMIT = 45_000;
 /** How long a page may take to fade out, in milliseconds. */
 const LEAVE_LIMIT = 3_000;
 
@@ -139,6 +141,10 @@ export function serve(browser: Browser): void {
       if (!message || session !== own || own.page !== page) return;
       if (message.type === "left") {
         if (own.step === "leaving") open(own);
+      } else if (message.type === "ad") {
+        if (own.step !== "leaving") return;
+        clearTimeout(own.timer);
+        signal(own, "holding");
       } else if (message.type === "strange") {
         say(own.app, message);
         finish(own);
@@ -161,8 +167,10 @@ export function serve(browser: Browser): void {
     if (order.type === "play") {
       const { play, video, from } = order;
       own.wanted = { play, video, from, state: "playing" };
-      if (own.step === "leaving") return;
-      if (own.step === "here" && own.page) {
+      if (own.step === "leaving") {
+        // An ad that waits must know that somebody wants it to go on.
+        tell(own, { type: "leave" });
+      } else if (own.step === "here" && own.page) {
         own.step = "leaving";
         own.timer = setTimeout(() => {
           open(own);
@@ -181,7 +189,8 @@ export function serve(browser: Browser): void {
       const states = { pause: "paused", resume: "playing", stop: "stopped" } as const;
       own.wanted.state = states[order.type];
     }
-    if (own.step === "here") tell(own, order);
+    const isAboutAd = own.step === "leaving" && order.type !== "volume";
+    if (own.step === "here" || isAboutAd) tell(own, order);
   }
 
   function open(own: Session): void {
@@ -190,9 +199,19 @@ export function serve(browser: Browser): void {
     if (!wanted) return;
     own.page = undefined;
     own.step = "opening";
+    const fail = (): void => {
+      // The page can still come, and the app does not wait for it now.
+      wanted.state = "stopped";
+      signal(own, "failed");
+    };
     own.timer = setTimeout(() => {
+      if (!navigator.onLine) {
+        fail();
+        return;
+      }
       // Something is in front of the video, such as a question about cookies, or nothing loads.
-      signal(own, navigator.onLine ? "blocked" : "failed");
+      signal(own, "blocked");
+      own.timer = setTimeout(fail, ANSWER_LIMIT);
     }, LOAD_LIMIT);
     tabs.update(own.tab, { url: addressOf(wanted.video, wanted.from) }).catch((error: unknown) => {
       failed(error);
@@ -226,6 +245,8 @@ export function serve(browser: Browser): void {
     if (session !== own) return;
     session = undefined;
     storage.session.remove(TAB_KEY).catch(failed);
+    // The tab can be closed already.
+    tabs.update(own.tab, { autoDiscardable: true }).catch(failed);
   }
 
   function say(app: Port, message: ToApp): void {
