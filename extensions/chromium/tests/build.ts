@@ -11,11 +11,12 @@ export const PROGRAMS = join(
   "debug",
 );
 
-/** Builds the extension, the native host and the false app. */
+/** Builds the extension, the native host and the false apps. */
 export default function build(): void {
   const run = (program: string, ...options: string[]): void => {
     execFileSync(program, options, { cwd: REPOSITORY, stdio: "inherit" });
   };
   run("pnpm", "--filter", "@readsonance/extension", "run", "build");
   run("cargo", "build", "--locked", "-p", "readsonance-browser", "--bins", "--example", "app");
+  run("cargo", "build", "--locked", "-p", "readsonance-playback", "--example", "reading");
 }

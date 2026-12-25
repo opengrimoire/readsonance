@@ -32,6 +32,15 @@ const PEAK_RISE: f64 = 0.25;
 pub struct Impression(Vec<f32>);
 
 impl Impression {
+    /// An impression with these tags, where every other tag is 0.
+    pub fn with(values: &[(Tag, f32)]) -> Self {
+        let value = |tag| {
+            let known = values.iter().find(|(name, _)| *name == tag);
+            known.map_or(0.0, |(_, value)| *value)
+        };
+        Self(heads().names().map(value).collect())
+    }
+
     /// The impression for a vector of the text model, which the caller may have kept.
     pub fn from_vector(vector: &[f32]) -> Self {
         Self(heads().apply(vector))
@@ -218,19 +227,8 @@ mod tests {
     use crate::fixture::book;
     use crate::passages;
 
-    /// An impression where every tag is 0 except the given ones.
-    fn feeling(values: &[(Tag, f32)]) -> Impression {
-        let value = |tag| {
-            values
-                .iter()
-                .find(|(name, _)| *name == tag)
-                .map_or(0.0, |(_, value)| *value)
-        };
-        Impression(heads().names().map(value).collect())
-    }
-
     fn calm() -> Impression {
-        feeling(&[
+        Impression::with(&[
             (Tag::Mood, 0.5),
             (Tag::Function(Function::Rest), 0.8),
             (Tag::Function(Function::Combat), 0.05),
@@ -240,7 +238,7 @@ mod tests {
     }
 
     fn battle(tension: f32) -> Impression {
-        feeling(&[
+        Impression::with(&[
             (Tag::Mood, -0.5),
             (Tag::Energy, 0.9),
             (Tag::Tension, tension),

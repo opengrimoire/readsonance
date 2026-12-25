@@ -18,6 +18,7 @@ mod summary;
 #[cfg(not(target_os = "android"))]
 mod system;
 mod twins;
+mod youtube;
 
 pub use conductor::{
     BookMusic, Conductor, Input, Kept, Order, SceneMusic, Start, TrackNames, View,
@@ -33,3 +34,4 @@ pub use summary::{Part, TagsSummary};
 #[cfg(not(target_os = "android"))]
 pub use system::SystemOutput;
 pub use twins::Twins;
+pub use youtube::{FromTab, order_for_tab};

@@ -37,15 +37,19 @@ const NORMAL = [
   "--disable-renderer-backgrounding",
 ];
 
+/** The name of an example program, and what it needs to know. */
+type Program = [name: string, ...rest: string[]];
+
 /** The false app, which has the real connection with the extension. */
 export class App {
   readonly lines: string[] = [];
   readonly #process: ChildProcessWithoutNullStreams;
   #read = 0;
 
-  constructor(home: string) {
+  /** Starts one of the example programs. The rest of `program` goes after the paths. */
+  constructor(home: string, [name, ...rest]: Program) {
     const host = join(PROGRAMS, "readsonance-browser-host");
-    this.#process = spawn(join(PROGRAMS, "examples", "app"), [home, host, EXTENSION]);
+    this.#process = spawn(join(PROGRAMS, "examples", name), [home, host, EXTENSION, ...rest]);
     createInterface(this.#process.stdout).on("line", (line) => this.lines.push(line));
     this.#process.stderr.on("data", (text: Buffer) => {
       process.stderr.write(text);
@@ -183,16 +187,20 @@ export class Stage {
   }
 }
 
-/** Options of a browser. */
-interface Options {
+/** Options of a test. */
+export interface Options {
   /** Whether a page can play sound before a click. */
   canPlay: boolean;
+  /** The false app. */
+  program: Program;
 }
 
 /** A test with its own browser profile, app and home folder. */
 export const test = base.extend<Options & { stage: Stage }>({
   canPlay: [true, { option: true }],
-  stage: async ({ canPlay }, use) => {
+  // The outer list has the options of Playwright.
+  program: [["app"], { option: true }],
+  stage: async ({ canPlay, program }, use) => {
     const home = await mkdtemp(join(tmpdir(), "rs-ext-"));
     const profile = join(home, "config", "chromium");
     await mkdir(profile, { recursive: true });
@@ -201,7 +209,7 @@ export const test = base.extend<Options & { stage: Stage }>({
     await writeFile(join(profile, "Local State"), "{}");
     await writeFile(join(home, "bin", "chromium"), "");
     await chmod(join(home, "bin", "chromium"), 0o700);
-    const app = new App(home);
+    const app = new App(home, program);
     await app.hears("Ready");
     const policy = canPlay ? "no-user-gesture-required" : "document-user-activation-required";
     const context = await chromium.launchPersistentContext(profile, {

@@ -3684,9 +3684,12 @@ dependencies = [
 name = "readsonance-playback"
 version = "0.1.0"
 dependencies = [
+ "readsonance-analysis",
  "readsonance-book",
+ "readsonance-browser",
  "readsonance-director",
  "readsonance-library",
+ "readsonance-models",
  "readsonance-music",
  "readsonance-scenes",
  "rodio",
@@ -3694,6 +3697,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.24",
  "tokio",
+ "zip",
 ]
 
 [[package]]

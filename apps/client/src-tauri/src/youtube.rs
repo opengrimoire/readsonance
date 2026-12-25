@@ -5,11 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use readsonance_browser::{
-    Addition, Browser, Found, Kind, Order, Report, Setup, SetupError, Signal, Status, System, Video,
+    Addition, Browser, Found, Kind, Order, Report, Setup, SetupError, Status, System,
 };
-use readsonance_director::{PlayId, Signal as Heard, Source, SourceKind};
 use readsonance_library::{Library, LibraryError};
-use readsonance_playback::{Input, Order as Wanted, Session};
+use readsonance_playback::{FromTab, Order as Wanted, Session, order_for_tab};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
@@ -118,7 +117,7 @@ impl Youtube {
 
     /// Passes an order of the player to the tab.
     pub fn order(&self, order: Wanted) {
-        if let Some(order) = translated(order) {
+        if let Some(order) = order_for_tab(order) {
             self.browser.order(order);
         }
     }
@@ -129,22 +128,17 @@ impl Youtube {
         let (reports, view) = (session.reports(), session.view());
         tauri::async_runtime::spawn(async move {
             while let Some(report) = news.recv().await {
-                match report {
-                    Report::Connected => {
-                        let volume = view.borrow().volume;
-                        youtube.browser.order(Order::Volume { volume });
-                        reports.send(Input::Available(SourceKind::Youtube, true));
-                        if let Err(error) = youtube.remember().await {
-                            eprintln!("The choice of the browser cannot be stored: {error}");
-                        }
-                    }
-                    Report::Signal { play, signal } => match heard(signal) {
-                        Some(signal) => reports.send(Input::Heard(PlayId(play), signal)),
-                        None => reports.unavailable(PlayId(play)),
-                    },
-                    Report::Over => {
-                        reports.send(Input::Available(SourceKind::Youtube, false));
-                    }
+                let is_new = matches!(report, Report::Connected);
+                if is_new {
+                    let volume = view.borrow().volume;
+                    youtube.browser.order(Order::Volume { volume });
+                }
+                match FromTab::from(report) {
+                    FromTab::Input(input) => reports.send(input),
+                    FromTab::Unavailable(play) => reports.unavailable(play),
+                }
+                if is_new && let Err(error) = youtube.remember().await {
+                    eprintln!("The choice of the browser cannot be stored: {error}");
                 }
             }
         });
@@ -297,42 +291,6 @@ fn system(_tauri: &AppHandle) -> Result<Option<System>, tauri::Error> {
     Ok(None)
 }
 
-fn translated(order: Wanted) -> Option<Order> {
-    Some(match order {
-        Wanted::Play(start) => {
-            let Source::Youtube(video) = start.source else {
-                return None;
-            };
-            Order::Play {
-                play: start.play.0,
-                video: Video::new(video.as_str())?,
-                from: start.from.as_secs_f64(),
-            }
-        }
-        Wanted::Pause(play) => Order::Pause { play: play.0 },
-        Wanted::Resume(play) => Order::Resume { play: play.0 },
-        Wanted::Stop(play) => Order::Stop { play: play.0 },
-        Wanted::Volume(volume) => Order::Volume { volume },
-        // Only a button of the person opens a tab.
-        Wanted::Check => return None,
-    })
-}
-
-/// What a signal means for the player. A video that is not available has no signal of its own.
-fn heard(signal: Signal) -> Option<Heard> {
-    Some(match signal {
-        Signal::Sounding => Heard::Sounding,
-        Signal::Holding => Heard::Holding,
-        Signal::Blocked => Heard::Blocked,
-        Signal::Ended => Heard::Ended,
-        Signal::Unavailable => return None,
-        Signal::Failed => Heard::Failed,
-        Signal::Paused => Heard::Paused,
-        Signal::Resumed => Heard::Resumed,
-        Signal::Taken => Heard::Taken,
-    })
-}
-
 fn of(app: &App) -> Result<&Youtube, AppError> {
     let youtube = app.music.youtube.as_ref();
     youtube.ok_or_else(|| AppError::new(ErrorCode::Request, "this device has no such browser"))
@@ -370,49 +328,4 @@ pub async fn show_extension(handle: AppHandle, app: State<'_, App>) -> Result<()
 
 fn text(path: &Path) -> String {
     path.display().to_string()
-}
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use readsonance_director::{Change, FileId};
-    use readsonance_playback::Start;
-
-    use super::*;
-
-    fn start(source: Source) -> Wanted {
-        Wanted::Play(Start {
-            play: PlayId(7),
-            source,
-            from: Duration::from_millis(1500),
-            change: Change::Person,
-            volume: None,
-        })
-    }
-
-    #[test]
-    fn a_play_goes_to_the_tab_only_when_it_is_a_video() {
-        let video = "AAAAAAAAAAA".to_owned().try_into();
-        let order = video.map(|video| translated(start(Source::Youtube(video))));
-        let expected = Video::new("AAAAAAAAAAA").map(|video| Order::Play {
-            play: 7,
-            video,
-            from: 1.5,
-        });
-        assert!(expected.is_some());
-        assert_eq!(order.ok(), Some(expected));
-        assert_eq!(translated(start(Source::File(FileId(1)))), None);
-    }
-
-    #[test]
-    fn a_check_of_the_player_never_opens_the_browser() {
-        assert_eq!(translated(Wanted::Check), None);
-    }
-
-    #[test]
-    fn a_video_that_is_gone_is_different_from_one_that_failed() {
-        assert_eq!(heard(Signal::Unavailable), None);
-        assert_eq!(heard(Signal::Failed), Some(Heard::Failed));
-    }
 }
