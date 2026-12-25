@@ -1,6 +1,7 @@
 //! Defines the shared vocabulary, the catalog and the analysis of music.
 
 mod analysis;
+pub mod catalog;
 pub mod sound;
 mod tag;
 pub mod vocabulary;
