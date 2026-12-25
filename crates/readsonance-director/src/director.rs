@@ -729,9 +729,15 @@ impl Director {
         if self.reading.point(now).is_none() {
             return Err(Silence::Reading);
         }
-        let scene = self.scene(now).ok_or(Silence::Analysis)?;
-        let moment = self.moment(now, scene).ok_or(Silence::Analysis)?;
-        let situation = self.situation(now, Some(scene), before);
+        let scene = self.scene(now);
+        let situation = self.situation(now, scene, before);
+        // What the person chose needs no analysis.
+        if let Some(choice) = situation.locked() {
+            return Ok(choice);
+        }
+        let moment = scene
+            .and_then(|scene| self.moment(now, scene))
+            .ok_or(Silence::Analysis)?;
         choose_near_border(&situation, &moment).ok_or_else(|| {
             let can_play =
                 |track: &Track| situation.is_allowed(track) && situation.source(track).is_some();

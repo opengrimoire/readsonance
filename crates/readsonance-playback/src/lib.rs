@@ -4,19 +4,23 @@
 //! that decodes it, and the sound device takes the result without waiting for anybody. The engine
 //! has no threads, files or clock, so a test can read every sample.
 
+mod conductor;
 mod engine;
 mod feed;
 mod level;
 mod output;
 mod player;
 mod pool;
+mod session;
 #[cfg(not(target_os = "android"))]
 mod system;
 
+pub use conductor::{Conductor, Input, Order, Start, TrackNames, View};
 pub use engine::{Engine, Fed, Feed, Frame};
 pub use level::gain_for;
 pub use output::{Device, Lost, Output, OutputError, Tap};
 pub use player::{FilePlayer, Report, Request};
 pub use pool::{Pool, PoolTrack, TagsFrom};
+pub use session::{Reports, Session, SessionError};
 #[cfg(not(target_os = "android"))]
 pub use system::SystemOutput;

@@ -694,3 +694,15 @@ fn no_order_of_events_breaks_the_rules() {
     }
     assert!(plays > 1000, "the test tries little: {plays}");
 }
+
+#[test]
+fn a_track_that_the_person_locked_needs_no_analysis() {
+    let mut test = Test::new(&[], vec![track("battle", 1, BATTLE)]);
+    test.does(Event::Opened(vec![SCENE])).show(0).wait(4);
+    assert_eq!(test.silence(), Silence::Analysis);
+    test.does(Event::Choices(Choices {
+        book_lock: Some(id("battle")),
+        ..Choices::default()
+    }));
+    assert_eq!(test.playing().reasons, [Reason::BookLock]);
+}

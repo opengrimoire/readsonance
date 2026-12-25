@@ -9,18 +9,26 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+readsonance-book.workspace = true
 readsonance-director.workspace = true
 readsonance-library.workspace = true
 readsonance-music.workspace = true
+readsonance-scenes.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 
 # On Android, the player of the system plays the files.
 [target."cfg(not(target_os = \"android\"))".dependencies]
 rodio.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [[example]]
 name = "play"
 
 [lints]
 workspace = true
+

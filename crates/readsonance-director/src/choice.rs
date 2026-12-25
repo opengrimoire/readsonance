@@ -151,6 +151,17 @@ impl Situation<'_> {
         })
     }
 
+    /// The choice that the person already made for this place.
+    pub fn locked(&self) -> Option<Choice> {
+        let (track, source, reason) = self.lock()?;
+        Some(Choice {
+            track: track.id.clone(),
+            source: source.clone(),
+            from: Duration::ZERO,
+            reasons: vec![reason],
+        })
+    }
+
     fn is_within_rest(&self, times: &BTreeMap<TrackId, Duration>, track: &TrackId) -> bool {
         times
             .get(track)
@@ -267,13 +278,8 @@ pub(crate) fn choose_near_border(situation: &Situation<'_>, moment: &Moment<'_>)
 ///
 /// The time to rest can give way. The least rank, a skip and a block never do.
 pub(crate) fn choose(situation: &Situation<'_>, moment: &Moment<'_>) -> Option<Choice> {
-    if let Some((track, source, reason)) = situation.lock() {
-        return Some(Choice {
-            track: track.id.clone(),
-            source: source.clone(),
-            from: Duration::ZERO,
-            reasons: vec![reason],
-        });
+    if let Some(choice) = situation.locked() {
+        return Some(choice);
     }
     let mut candidates = situation.candidates(moment);
     let last_heard = |candidate: &Candidate<'_>| situation.heard.get(&candidate.track.id).copied();

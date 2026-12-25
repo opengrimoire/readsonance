@@ -1,0 +1,283 @@
+//! How the reading, the director and two players work together, with a made clock and players that
+//! only write down their orders.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test stops at the first surprise"
+)]
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+use readsonance_book::Locator;
+use readsonance_director::{Config, PlayId, Signal, Source, SourceKind, Status};
+use readsonance_library::{BookId, LocalTrack};
+use readsonance_music::catalog::{CatalogTrack, read_catalog};
+use readsonance_music::vocabulary::Style;
+use readsonance_playback::{Conductor, Input, Order, Pool};
+use readsonance_scenes::{CueSheet, Scene};
+
+const BATTLE: &str =
+    r#"{"mood":-0.5,"energy":0.9,"tension":0.9,"functions":{"combat":1,"danger":0.5}}"#;
+const REST: &str = r#"{"mood":0.7,"energy":0.1,"tension":0.05,"functions":{"rest":1}}"#;
+
+const SCENE: u32 = 10_000;
+
+fn seconds(count: u64) -> Duration {
+    Duration::from_secs(count)
+}
+
+fn place(offset: u32) -> Locator {
+    Locator {
+        section: 0,
+        offset,
+        context: 0,
+    }
+}
+
+fn book(name: &str) -> BookId {
+    format!("{name:0<64}").try_into().unwrap()
+}
+
+fn sheet(scenes: &[&str]) -> CueSheet {
+    let scenes = (0..)
+        .zip(scenes)
+        .map(|(number, text)| Scene {
+            start: place(number * SCENE),
+            end: place((number + 1) * SCENE),
+            words: 1800,
+            tags: serde_json::from_str(text).unwrap(),
+            peak: None,
+        })
+        .collect();
+    CueSheet { method: 1, scenes }
+}
+
+/// A catalog track with one video: a quiet one or a wild one.
+fn video(name: &str, text: &str) -> (Style, CatalogTrack) {
+    let line = format!(
+        r#"{{"id":"{name:0<12}","title":"{name}","artist":"Somebody","work":"A game","links":[{{"youtube":"{name:0<11}"}}],"claims":{{"assistant":{{"tags":{text},"vocals":"none"}}}}}}"#
+    );
+    (Style::Game, read_catalog(&line).unwrap().remove(0))
+}
+
+/// The local file of a catalog track.
+fn file(name: &str, number: i64) -> LocalTrack {
+    LocalTrack {
+        id: format!("{name:0>12}").try_into().unwrap(),
+        title: name.to_owned(),
+        artist: None,
+        album: Some("A game".to_owned()),
+        number: None,
+        recording: None,
+        seconds: Some(200.0),
+        files: vec![number],
+        words: readsonance_music::guess(name, ["A game"]),
+        heard: None,
+    }
+}
+
+struct Test {
+    conductor: Conductor,
+    now: Duration,
+    orders: Vec<(SourceKind, Order)>,
+}
+
+impl Test {
+    /// A battle and a rest. The file of the battle is on this computer, and the rest is a video.
+    fn new() -> Self {
+        let wanted = [SourceKind::Files, SourceKind::Youtube].into();
+        let mut test = Self {
+            conductor: Conductor::new(Config::default(), 1, BTreeMap::new(), 0.7, wanted),
+            now: seconds(100_000),
+            orders: Vec::new(),
+        };
+        let catalog = [video("battle", BATTLE), video("rest", REST)];
+        let pool = Pool::new(&catalog, vec![file("battle", 1)], &BTreeMap::new());
+        test.does(Input::Pool(Arc::new(pool)));
+        test.does(Input::Available(SourceKind::Files, true));
+        test.does(Input::Available(SourceKind::Youtube, true));
+        test.does(Input::Opened(book("a"), vec![2 * SCENE]));
+        test.does(Input::Cues {
+            book: book("a"),
+            sheet: sheet(&[BATTLE, REST]),
+            complete: true,
+        });
+        test.does(Input::Music(true));
+        test
+    }
+
+    fn does(&mut self, input: Input) -> &mut Self {
+        self.orders = self.conductor.handle(self.now, input);
+        self
+    }
+
+    fn wait(&mut self, time: u64) -> &mut Self {
+        let end = self.now + seconds(time);
+        self.orders.clear();
+        while let Some(wake) = self.conductor.wake(self.now).filter(|wake| *wake <= end) {
+            assert!(wake > self.now);
+            self.now = wake;
+            self.orders.extend(self.conductor.tick(wake));
+        }
+        self.now = end;
+        self
+    }
+
+    /// Shows a page, and stops as soon as a player gets something to play.
+    fn read(&mut self, start: u32) -> &mut Self {
+        self.does(Input::Shown {
+            book: book("a"),
+            start: place(start),
+            end: place(start + 1000),
+        });
+        for _ in 0..31 {
+            self.wait(1);
+            if !self.orders.is_empty() {
+                break;
+            }
+        }
+        self
+    }
+
+    /// The number and the source of the only play of the last step.
+    fn play(&self) -> (PlayId, &Source) {
+        let mut plays = self.orders.iter().filter_map(|(kind, order)| match order {
+            Order::Play(start) => {
+                assert_eq!(*kind, start.source.kind());
+                Some((start.play, &start.source))
+            }
+            _ => None,
+        });
+        let play = plays.next().unwrap();
+        assert_eq!(plays.next(), None);
+        play
+    }
+
+    /// The battle plays from its file for two minutes, and then the video of the rest starts.
+    fn from_file_to_video() -> (Self, PlayId, PlayId) {
+        let mut test = Self::new();
+        let (file, source) = test.read(0).play();
+        assert_eq!(source.kind(), SourceKind::Files);
+        test.does(Input::Heard(file, Signal::Sounding));
+        test.wait(120).read(SCENE);
+        let (video, source) = test.play();
+        assert_eq!(source.kind(), SourceKind::Youtube);
+        assert_eq!(test.orders.len(), 1, "the file still sounds");
+        (test, file, video)
+    }
+}
+
+const STOP_FILE: fn(PlayId) -> (SourceKind, Order) = |play| (SourceKind::Files, Order::Stop(play));
+
+#[test]
+fn a_file_sounds_until_the_browser_does() {
+    for signal in [Signal::Sounding, Signal::Holding, Signal::Blocked] {
+        let (mut test, file, video) = Test::from_file_to_video();
+        test.does(Input::Heard(video, signal));
+        assert_eq!(test.orders, [STOP_FILE(file)]);
+        test.does(Input::Heard(video, signal));
+        assert_eq!(test.orders, []);
+    }
+}
+
+#[test]
+fn a_file_never_stays_after_the_director_stopped() {
+    let (mut test, file, video) = Test::from_file_to_video();
+    test.does(Input::Heard(video, Signal::Taken));
+    assert_eq!(test.orders, [STOP_FILE(file)]);
+    assert_eq!(test.conductor.view().track, None);
+
+    let (mut test, file, video) = Test::from_file_to_video();
+    test.does(Input::Pause);
+    let pause = (SourceKind::Youtube, Order::Pause(video));
+    assert_eq!(test.orders, [STOP_FILE(file), pause]);
+
+    let (mut test, file, _) = Test::from_file_to_video();
+    test.does(Input::Available(SourceKind::Youtube, false));
+    assert_eq!(test.orders, [STOP_FILE(file)]);
+
+    let (mut test, file, video) = Test::from_file_to_video();
+    test.does(Input::Music(false));
+    let stop = (SourceKind::Youtube, Order::Stop(video));
+    assert_eq!(test.orders, [STOP_FILE(file), stop]);
+}
+
+#[test]
+fn a_video_stops_at_once_for_a_file() {
+    let (mut test, _, video) = Test::from_file_to_video();
+    test.does(Input::Heard(video, Signal::Sounding));
+    test.wait(400).read(0);
+    let (_, source) = test.play();
+    assert_eq!(source.kind(), SourceKind::Files);
+    assert!(
+        test.orders
+            .contains(&(SourceKind::Youtube, Order::Stop(video)))
+    );
+}
+
+#[test]
+fn the_other_player_goes_on_when_the_person_refuses_one() {
+    let mut test = Test::new();
+    let (file, _) = test.read(0).play();
+    test.does(Input::Heard(file, Signal::Sounding)).wait(100);
+    test.does(Input::Wanted([SourceKind::Youtube].into()));
+    let mut orders = std::mem::take(&mut test.orders);
+    assert_eq!(orders.remove(0), STOP_FILE(file));
+    test.wait(5);
+    orders.append(&mut test.orders);
+    test.orders = orders;
+    assert_eq!(test.play().1.kind(), SourceKind::Youtube);
+
+    test.does(Input::Pause);
+    test.does(Input::Wanted(BTreeSet::new()));
+    assert!(matches!(
+        test.conductor.view().status,
+        Status::Unavailable { .. }
+    ));
+    test.wait(100);
+    assert_eq!(test.orders, []);
+}
+
+#[test]
+fn a_late_message_about_another_book_changes_nothing() {
+    let mut test = Test::new();
+    test.does(Input::Opened(book("b"), vec![SCENE]));
+    test.does(Input::Cues {
+        book: book("a"),
+        sheet: sheet(&[BATTLE]),
+        complete: true,
+    });
+    test.read(0);
+    assert_eq!(test.orders, []);
+}
+
+#[test]
+fn a_press_on_play_tries_a_player_that_is_gone() {
+    let mut test = Test::new();
+    test.does(Input::Available(SourceKind::Files, false));
+    test.does(Input::Resume);
+    assert_eq!(test.orders, [(SourceKind::Files, Order::Check)]);
+}
+
+#[test]
+fn the_view_names_the_track_and_the_volume_reaches_both_players() {
+    let mut test = Test::new();
+    test.read(0);
+    let names = test.conductor.view().track.unwrap();
+    assert_eq!(names.title, "battle");
+    assert_eq!(names.artist.as_deref(), Some("Somebody"));
+    test.does(Input::Volume(7.0));
+    let volume = Order::Volume(1.0);
+    assert_eq!(
+        test.orders,
+        [
+            (SourceKind::Files, volume.clone()),
+            (SourceKind::Youtube, volume)
+        ]
+    );
+    test.does(Input::Volume(f32::NAN));
+    assert!((test.conductor.view().volume - 1.0).abs() < f32::EPSILON);
+}

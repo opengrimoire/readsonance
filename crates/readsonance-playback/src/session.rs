@@ -1,0 +1,411 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+use std::sync::Arc;
+use std::time::Duration;
+
+use readsonance_director::{Config, FileId, PlayId, Source, SourceKind};
+use readsonance_library::{Library, LibraryError};
+use readsonance_music::catalog::{CatalogTrack, TrackId};
+use readsonance_music::folder::FileProblem;
+use readsonance_music::vocabulary::Style;
+use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::watch;
+use tokio::time::{Instant, sleep_until};
+
+use crate::conductor::{Conductor, Input, Order, Start, View};
+use crate::output::Output;
+use crate::player::{FilePlayer, Report, Request};
+use crate::pool::Pool;
+
+/// The least time between two loads of the pool while the analysis finds more and more.
+const CALM: Duration = Duration::from_secs(30);
+/// The choices of the person about the player, on this device.
+const PLAYER_CHOICE: &str = "player";
+/// When the last tracks were heard, on this device.
+const HEARD: &str = "heard-tracks";
+/// Enough to remember some days of reading.
+const MOST_HEARD: usize = 500;
+
+/// What the person chose about the player.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct PlayerChoice {
+    volume: f32,
+    wanted: BTreeSet<SourceKind>,
+}
+
+impl Default for PlayerChoice {
+    fn default() -> Self {
+        Self {
+            volume: 0.7,
+            wanted: [SourceKind::Files, SourceKind::Youtube].into(),
+        }
+    }
+}
+
+enum Message {
+    Input(Input),
+    /// The music of the person changed. Without hurry, the next load can wait for [`CALM`].
+    Refresh {
+        hurry: bool,
+    },
+    Loaded(Result<Pool, LibraryError>),
+    Broken(PlayId, FileProblem),
+}
+
+/// Plays music for the open book. It ends when the last copy is dropped.
+#[derive(Clone)]
+pub struct Session {
+    messages: UnboundedSender<Message>,
+    view: watch::Receiver<View>,
+}
+
+/// Lets the player of the browser answer.
+#[derive(Clone)]
+pub struct Reports(tokio::sync::mpsc::WeakUnboundedSender<Message>);
+
+impl Reports {
+    /// Tells the session. Nothing happens when it is over.
+    pub fn send(&self, input: Input) {
+        if let Some(messages) = self.0.upgrade() {
+            // The session ended at this moment, so nobody needs the answer.
+            let _ = messages.send(Message::Input(input));
+        }
+    }
+}
+
+impl Session {
+    /// Starts to play. `youtube` gives the orders to the browser, and never waits. The caller runs
+    /// the future until it ends.
+    ///
+    /// # Errors
+    ///
+    /// The system gives no thread, or the library fails.
+    pub async fn start(
+        library: Library,
+        catalog: Vec<(Style, CatalogTrack)>,
+        output: impl Output,
+        youtube: impl FnMut(Order) + Send + 'static,
+    ) -> Result<(Self, impl Future<Output = ()> + Send + 'static), SessionError> {
+        let (messages, waiting) = unbounded_channel();
+        let reports = messages.downgrade();
+        let files = FilePlayer::start(output, move |report| {
+            let message = match report {
+                Report::Signal(play, signal) => Message::Input(Input::Heard(play, signal)),
+                Report::Broken(play, error) => Message::Broken(play, FileProblem::from(&error)),
+                Report::Output(result) => {
+                    if let Err(error) = &result {
+                        eprintln!("The sound output does not work: {error}");
+                    }
+                    Message::Input(Input::Available(SourceKind::Files, result.is_ok()))
+                }
+            };
+            if let Some(messages) = reports.upgrade() {
+                let _ = messages.send(message);
+            }
+        })?;
+        let clock = Clock::start();
+        let choice: PlayerChoice = library.preference(PLAYER_CHOICE).await?.unwrap_or_default();
+        let heard: BTreeMap<TrackId, u64> = library.preference(HEARD).await?.unwrap_or_default();
+        let heard = heard
+            .into_iter()
+            .map(|(track, seconds)| (track, Duration::from_secs(seconds)))
+            // The clock of the system can go back.
+            .filter(|(_, time)| *time <= clock.now())
+            .collect();
+        files.set_volume(choice.volume);
+        let conductor = Conductor::new(
+            Config::default(),
+            clock.start.as_secs(),
+            heard,
+            choice.volume.clamp(0.0, 1.0),
+            choice.wanted,
+        );
+        let (view, reader) = watch::channel(conductor.view());
+        let task = Task {
+            library,
+            catalog: Arc::new(catalog),
+            conductor,
+            files,
+            youtube,
+            clock,
+            view,
+            messages: messages.downgrade(),
+            playing: None,
+            refresh: Refresh::default(),
+        };
+        // Until the first sound shows something else, a computer can play files.
+        let _ = messages.send(Message::Input(Input::Available(SourceKind::Files, true)));
+        let _ = messages.send(Message::Refresh { hurry: true });
+        let session = Self {
+            messages,
+            view: reader,
+        };
+        Ok((session, task.run(waiting)))
+    }
+
+    /// Tells the session what happened.
+    pub fn send(&self, input: Input) {
+        self.tell(Message::Input(input));
+    }
+
+    /// The person changed something about the music, and wants to see it now.
+    pub fn music_changed(&self) {
+        self.tell(Message::Refresh { hurry: true });
+    }
+
+    /// The analysis heard more tracks.
+    pub fn music_heard(&self) {
+        self.tell(Message::Refresh { hurry: false });
+    }
+
+    /// What plays, now and after each change.
+    pub fn view(&self) -> watch::Receiver<View> {
+        self.view.clone()
+    }
+
+    /// The way back for the player of the browser. It does not keep the session alive.
+    pub fn reports(&self) -> Reports {
+        Reports(self.messages.downgrade())
+    }
+
+    fn tell(&self, message: Message) {
+        if self.messages.send(message).is_err() {
+            eprintln!("The session of the music ended.");
+        }
+    }
+}
+
+/// The session cannot start.
+#[derive(Debug, thiserror::Error)]
+pub enum SessionError {
+    /// The system gives no thread.
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    /// The library fails.
+    #[error(transparent)]
+    Library(#[from] LibraryError),
+}
+
+/// The time since 1970, which never goes back while the app runs.
+struct Clock {
+    start: Duration,
+    since: Instant,
+}
+
+impl Clock {
+    fn start() -> Self {
+        Self {
+            start: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default(),
+            since: Instant::now(),
+        }
+    }
+
+    fn now(&self) -> Duration {
+        self.start + self.since.elapsed()
+    }
+
+    fn at(&self, time: Duration) -> Instant {
+        self.since + time.saturating_sub(self.start)
+    }
+}
+
+/// When the pool loads again.
+#[derive(Default)]
+struct Refresh {
+    is_loading: bool,
+    /// Something changed after the current load started, or during the calm.
+    is_wanted: bool,
+    hurry: bool,
+    last: Option<Instant>,
+}
+
+impl Refresh {
+    fn want(&mut self, hurry: bool) {
+        self.is_wanted = true;
+        self.hurry |= hurry;
+    }
+
+    /// The time of the next load.
+    fn due(&self) -> Option<Instant> {
+        if !self.is_wanted || self.is_loading {
+            return None;
+        }
+        match self.last {
+            Some(last) if !self.hurry => Some(last + CALM),
+            _ => Some(Instant::now()),
+        }
+    }
+
+    fn begin(&mut self) {
+        *self = Self {
+            is_loading: true,
+            last: Some(Instant::now()),
+            ..Self::default()
+        };
+    }
+}
+
+struct Task<Youtube> {
+    library: Library,
+    catalog: Arc<Vec<(Style, CatalogTrack)>>,
+    conductor: Conductor,
+    files: FilePlayer,
+    youtube: Youtube,
+    clock: Clock,
+    view: watch::Sender<View>,
+    messages: tokio::sync::mpsc::WeakUnboundedSender<Message>,
+    /// The last file that the player got.
+    playing: Option<(PlayId, FileId)>,
+    refresh: Refresh,
+}
+
+impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
+    async fn run(mut self, mut messages: UnboundedReceiver<Message>) {
+        loop {
+            let wake = self.conductor.wake(self.clock.now());
+            let wake = wake.map(|time| self.clock.at(time));
+            let refresh = self.refresh.due();
+            tokio::select! {
+                message = messages.recv() => match message {
+                    Some(message) => self.take(message).await,
+                    None => break,
+                },
+                () = sleep_until(wake.unwrap_or_else(Instant::now)), if wake.is_some() => {
+                    let orders = self.conductor.tick(self.clock.now());
+                    self.give(orders).await;
+                }
+                () = sleep_until(refresh.unwrap_or_else(Instant::now)), if refresh.is_some() => {
+                    self.load();
+                }
+            }
+            let view = self.conductor.view();
+            self.view.send_if_modified(|shown| {
+                let is_new = *shown != view;
+                *shown = view;
+                is_new
+            });
+        }
+    }
+
+    async fn take(&mut self, message: Message) {
+        match message {
+            Message::Input(input) => {
+                let is_choice = matches!(input, Input::Volume(_) | Input::Wanted(_));
+                let orders = self.conductor.handle(self.clock.now(), input);
+                self.give(orders).await;
+                if is_choice {
+                    self.save_choice().await;
+                }
+            }
+            Message::Refresh { hurry } => self.refresh.want(hurry),
+            Message::Loaded(result) => {
+                self.refresh.is_loading = false;
+                match result {
+                    Ok(pool) => {
+                        let input = Input::Pool(Arc::new(pool));
+                        let orders = self.conductor.handle(self.clock.now(), input);
+                        self.give(orders).await;
+                    }
+                    Err(error) => eprintln!("The tracks cannot be read: {error}"),
+                }
+            }
+            Message::Broken(play, problem) => {
+                let Some((_, file)) = self.playing.filter(|(playing, _)| *playing == play) else {
+                    return;
+                };
+                if let Err(error) = self.library.save_file_problem(file.0, problem).await {
+                    eprintln!("The problem of a file cannot be stored: {error}");
+                }
+                self.refresh.want(false);
+            }
+        }
+    }
+
+    /// Reads the tracks in another task, because a large library takes a moment.
+    fn load(&mut self) {
+        self.refresh.begin();
+        let (library, catalog) = (self.library.clone(), Arc::clone(&self.catalog));
+        let messages = self.messages.clone();
+        tokio::spawn(async move {
+            let result = pool(library, catalog).await;
+            if let Some(messages) = messages.upgrade() {
+                let _ = messages.send(Message::Loaded(result));
+            }
+        });
+    }
+
+    async fn give(&mut self, orders: Vec<(SourceKind, Order)>) {
+        for (kind, order) in orders {
+            match (kind, order) {
+                (SourceKind::Files, Order::Play(start)) => self.play_file(start).await,
+                (SourceKind::Files, Order::Pause(play)) => self.files.pause(play),
+                (SourceKind::Files, Order::Resume(play)) => self.files.resume(play),
+                (SourceKind::Files, Order::Stop(play)) => self.files.stop(play),
+                (SourceKind::Files, Order::Volume(volume)) => self.files.set_volume(volume),
+                (SourceKind::Files, Order::Check) => self.files.check_output(),
+                (SourceKind::Youtube, order) => (self.youtube)(order),
+            }
+        }
+    }
+
+    async fn play_file(&mut self, start: Start) {
+        let Source::File(file) = start.source else {
+            return;
+        };
+        self.playing = Some((start.play, file));
+        // A path that is gone still goes to the player, which says that it does not work.
+        let path = match self.library.music_file(file.0).await {
+            Ok(path) => path.unwrap_or_default(),
+            Err(error) => {
+                eprintln!("The path of a file cannot be read: {error}");
+                std::path::PathBuf::new()
+            }
+        };
+        self.files.play(Request {
+            play: start.play,
+            path,
+            from: start.from,
+            volume: start.volume,
+            change: start.change,
+        });
+        self.save_heard().await;
+    }
+
+    async fn save_choice(&mut self) {
+        let View { volume, wanted, .. } = self.conductor.view();
+        let choice = PlayerChoice { volume, wanted };
+        if let Err(error) = self.library.set_preference(PLAYER_CHOICE, &choice).await {
+            eprintln!("The choice of the player cannot be stored: {error}");
+        }
+    }
+
+    async fn save_heard(&mut self) {
+        let mut heard: Vec<(&TrackId, u64)> = self
+            .conductor
+            .heard()
+            .iter()
+            .map(|(track, time)| (track, time.as_secs()))
+            .collect();
+        heard.sort_unstable_by_key(|(_, seconds)| std::cmp::Reverse(*seconds));
+        heard.truncate(MOST_HEARD);
+        let heard: BTreeMap<_, _> = heard.into_iter().collect();
+        if let Err(error) = self.library.set_preference(HEARD, &heard).await {
+            eprintln!("The tracks that were heard cannot be stored: {error}");
+        }
+    }
+}
+
+/// Every track that can play now.
+async fn pool(
+    library: Library,
+    catalog: Arc<Vec<(Style, CatalogTrack)>>,
+) -> Result<Pool, LibraryError> {
+    let (local, choices) = (
+        library.local_tracks().await?,
+        library.track_choices().await?,
+    );
+    Ok(Pool::new(&catalog, local, &choices))
+}
