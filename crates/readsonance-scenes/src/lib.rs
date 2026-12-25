@@ -4,6 +4,7 @@
 //! step is slow, so the caller decides when to do it and can keep the results.
 
 mod analysis;
+mod characters;
 mod cue;
 #[cfg(test)]
 mod fixture;
@@ -11,5 +12,6 @@ mod passages;
 mod split;
 
 pub use analysis::{Impression, cue_sheet, impression, method, summary};
+pub use characters::{Character, Mention, characters};
 pub use cue::{CueSheet, Peak, Scene};
 pub use passages::{Passage, passages};
