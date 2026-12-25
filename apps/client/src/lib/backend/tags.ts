@@ -90,15 +90,23 @@ export interface TagsSummary {
 /** The dimensions that go back to the choice of the app with `null`. */
 export type Dimension = Exclude<keyof TagsSummary, "blocked">;
 
+/** The dimensions that the scenes of a book have too. */
+export type SharedDimension = Exclude<Dimension, "vocals" | "style">;
+
+/** What a person says about one of some dimensions. */
+export type CorrectionOf<Name extends Dimension> = {
+  [Field in Name]: {
+    readonly field: Field;
+    readonly value: TagsSummary[Field]["value"] | null;
+  };
+}[Name];
+
 /** What a person says about one dimension of a track. */
 export type Correction =
-  | {
-      [Field in Dimension]: {
-        readonly field: Field;
-        readonly value: TagsSummary[Field]["value"] | null;
-      };
-    }[Dimension]
-  | { readonly field: "blocked"; readonly value: boolean };
+  CorrectionOf<Dimension> | { readonly field: "blocked"; readonly value: boolean };
+
+/** What a person says about one dimension of a scene. */
+export type SceneCorrection = CorrectionOf<SharedDimension>;
 
 /** The dimensions with a number. */
 export type LevelName = "mood" | "energy" | "tension";

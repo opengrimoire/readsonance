@@ -31,12 +31,15 @@
     music: BookMusic | null;
     /** Where the person reads. */
     place: Locator | null;
+    /** Shows the scenes of the book. */
+    onscenes: () => void;
     /** Opens the page with the music of the person. */
     onmusic: () => void;
     onfail: (reason: unknown) => void;
   }
 
-  const { backend, player, youtube, analysis, music, place, onmusic, onfail }: Props = $props();
+  const { backend, player, youtube, analysis, music, place, onscenes, onmusic, onfail }: Props =
+    $props();
 
   const SOURCES: readonly SourceKind[] = ["files", "youtube"];
 
@@ -315,7 +318,10 @@
     {/if}
   {/if}
 
-  <Button onclick={onmusic}>{t("player.yourMusic")}</Button>
+  <div class="more">
+    <Button onclick={onscenes}>{t("scenes.title")}</Button>
+    <Button onclick={onmusic}>{t("player.yourMusic")}</Button>
+  </div>
 </div>
 
 <style>
@@ -420,6 +426,11 @@
 
   .danger {
     color: var(--danger);
+  }
+
+  .more {
+    display: grid;
+    gap: 8px;
   }
 
   .setup > :global(section) {

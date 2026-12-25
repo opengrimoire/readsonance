@@ -30,6 +30,7 @@
   import ModelCard from "./ModelCard.svelte";
   import MusicLine from "./MusicLine.svelte";
   import MusicPanel from "./MusicPanel.svelte";
+  import ScenesPanel from "./ScenesPanel.svelte";
   import Search from "./Search.svelte";
 
   interface Props {
@@ -50,6 +51,7 @@
     contents: "reader.contents",
     search: "reader.search",
     music: "music.title",
+    scenes: "scenes.title",
     appearance: "reader.appearance",
   } as const;
 
@@ -180,6 +182,8 @@
   }
 
   function pressed(event: KeyboardEvent): void {
+    // A control of a panel already used the key.
+    if (event.defaultPrevented) return;
     const isTyping = event.target instanceof HTMLInputElement;
     const isCommand = event.ctrlKey || event.metaKey;
     if (event.key === "Escape") {
@@ -302,6 +306,15 @@
   {#if panel}
     <aside aria-label={t(PANELS[panel])}>
       <header>
+        {#if panel === "scenes"}
+          <IconButton
+            icon={ArrowLeft}
+            label={t("action.back")}
+            onclick={() => {
+              show("music");
+            }}
+          />
+        {/if}
         <h2>{t(PANELS[panel])}</h2>
         <IconButton
           icon={X}
@@ -336,7 +349,22 @@
             {analysis}
             {music}
             place={place?.start ?? null}
+            onscenes={() => {
+              show("scenes");
+            }}
             {onmusic}
+            onfail={explain}
+          />
+        {:else if panel === "scenes"}
+          <ScenesPanel
+            {backend}
+            book={book.id}
+            {player}
+            {analysis}
+            {music}
+            onopen={(target) => {
+              view?.goTo(target).catch(explain);
+            }}
             onfail={explain}
           />
         {:else}
@@ -448,6 +476,10 @@
     box-shadow: var(--shadow);
   }
 
+  aside header:has(> :global(button:first-child)) {
+    padding-left: 8px;
+  }
+
   aside header {
     display: flex;
     align-items: center;
@@ -456,7 +488,7 @@
   }
 
   h2 {
-    margin: 0;
+    margin: 0 auto 0 0;
     font-size: 16px;
   }
 

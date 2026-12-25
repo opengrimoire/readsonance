@@ -9,6 +9,9 @@
   --accent: #1b655d;
   --accent-text: #ffffff;
   --danger: #a83232;
+  /* The ends of the scale of the mood of a scene. */
+  --mood-dark: #46548c;
+  --mood-bright: #c27a12;
   --shadow: 0 8px 28px rgb(20 32 30 / 14%);
 
   --font-ui: system-ui, "Segoe UI", Roboto, "Noto Sans", sans-serif;
@@ -26,6 +29,8 @@
   --accent: #7a4a1c;
   --accent-text: #fffaf0;
   --danger: #9c2f22;
+  --mood-dark: #5a5482;
+  --mood-bright: #b56a10;
   --shadow: 0 8px 28px rgb(58 47 34 / 18%);
 }
 
@@ -40,5 +45,7 @@
   --accent: #7cc4b8;
   --accent-text: #0e1f1c;
   --danger: #f08a80;
+  --mood-dark: #6f7fc4;
+  --mood-bright: #f0bd55;
   --shadow: 0 8px 28px rgb(0 0 0 / 45%);
 }

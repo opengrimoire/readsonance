@@ -1,5 +1,13 @@
 import type { Locator } from "../reader/locator.ts";
-import type { Color, LevelName, SceneFunction, Setting, Step, Style } from "./tags.ts";
+import type {
+  Color,
+  LevelName,
+  SceneCorrection,
+  SceneFunction,
+  Setting,
+  Step,
+  Style,
+} from "./tags.ts";
 
 /** Where the music can play. */
 export type SourceKind = "files" | "youtube";
@@ -62,6 +70,8 @@ export interface Kept {
 /** The music of the open book. */
 export interface BookMusic {
   readonly id: string;
+  /** It grows when the scenes, the choices or the tracks change. */
+  readonly revision: number;
   /** The only style that plays, or `null` for all. */
   readonly style: Style | null;
   /** Whether songs with words can play. */
@@ -110,8 +120,21 @@ export type BookChoice =
       readonly value: {
         readonly start: Locator;
         readonly end: Locator;
-        /** Where the person reads. The lock stays there when the borders of the scene move. */
+        /** A place inside it. The lock stays there when the borders of the scene move. */
         readonly place: Locator;
         readonly track: string | null;
       };
+    }
+  | {
+      readonly field: "scene-tags";
+      readonly value: {
+        readonly start: Locator;
+        readonly end: Locator;
+        /** A place inside it. The tags stay there when the borders of the scene move. */
+        readonly place: Locator;
+        readonly correction: SceneCorrection;
+      };
     };
+
+/** A choice about one scene. */
+export type SceneChoice = Extract<BookChoice, { field: "scene-lock" | "scene-tags" }>;

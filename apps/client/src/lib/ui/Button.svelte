@@ -5,14 +5,18 @@
     /** `main` is the action that the screen is for, and `danger` deletes something. */
     kind?: "normal" | "main" | "danger";
     disabled?: boolean;
+    /** Whether the part that the button opens is open, for a button that opens one. */
+    expanded?: boolean;
     onclick: () => void;
     children: Snippet;
   }
 
-  const { kind = "normal", disabled = false, onclick, children }: Props = $props();
+  const { kind = "normal", disabled = false, expanded, onclick, children }: Props = $props();
 </script>
 
-<button type="button" class={kind} {disabled} {onclick}>{@render children()}</button>
+<button type="button" class={kind} {disabled} aria-expanded={expanded} {onclick}>
+  {@render children()}
+</button>
 
 <style>
   button {

@@ -161,7 +161,7 @@ test("ignores the choices of another book", async ({ page }) => {
   const panel = page.getByRole("complementary");
   await expect(panel.getByRole("checkbox", { name: "Songs with lyrics" })).toBeVisible();
   await tell(page, {
-    book: { id: "quiroga", style: "anime", lyrics: true, lock: null, scene: null },
+    book: { id: "quiroga", revision: 1, style: "anime", lyrics: true, lock: null, scene: null },
   });
   await expect(panel.getByRole("checkbox", { name: "Songs with lyrics" })).toBeHidden();
 });

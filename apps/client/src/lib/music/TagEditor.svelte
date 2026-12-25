@@ -2,21 +2,12 @@
   import X from "@lucide/svelte/icons/x";
 
   import type { Backend } from "../backend/types.ts";
-  import type { Dimension, LevelName, TagsSummary } from "../backend/tags.ts";
-  import {
-    COLORS,
-    FUNCTIONS,
-    levelOf,
-    SETTINGS,
-    stepOf,
-    STEPS,
-    STYLES,
-    VOCALS,
-  } from "../backend/tags.ts";
+  import type { Dimension, TagsSummary } from "../backend/tags.ts";
+  import { STYLES, VOCALS } from "../backend/tags.ts";
   import { t } from "../i18n/index.svelte.ts";
-  import Chips from "../ui/Chips.svelte";
   import Choice from "../ui/Choice.svelte";
   import IconButton from "../ui/IconButton.svelte";
+  import SharedTags from "./SharedTags.svelte";
   import { TagsView } from "./tags.svelte.ts";
 
   interface Props {
@@ -32,8 +23,6 @@
 
   const { backend, name, tracks, artists, onclose, onfail }: Props = $props();
   const id = $props.id();
-
-  const LEVELS: readonly LevelName[] = ["mood", "energy", "tension"];
 
   // The backend is the same one while the app runs.
   // svelte-ignore state_referenced_locally
@@ -72,44 +61,7 @@
   {#if tags.shown}
     {const shown = $derived(tags.shown)}
     <div class="tags">
-      {#each LEVELS as field (field)}
-        <Choice
-          label={t(`tags.${field}`)}
-          options={STEPS.map((value) => ({ value, label: t(`tags.${field}.${value}`) }))}
-          value={stepOf(field, shown[field].value)}
-          onchange={(step) => {
-            correct({ field, value: levelOf(field, step) });
-          }}
-          onreset={resetOf(shown, field)}
-        />
-      {/each}
-      <Chips
-        label={t("tags.functions")}
-        options={FUNCTIONS.map((value) => ({ value, label: t(`tags.functions.${value}`) }))}
-        values={shown.functions.value}
-        onchange={(value) => {
-          correct({ field: "functions", value });
-        }}
-        onreset={resetOf(shown, "functions")}
-      />
-      <Chips
-        label={t("tags.settings")}
-        options={SETTINGS.map((value) => ({ value, label: t(`tags.settings.${value}`) }))}
-        values={shown.settings.value}
-        onchange={(value) => {
-          correct({ field: "settings", value });
-        }}
-        onreset={resetOf(shown, "settings")}
-      />
-      <Chips
-        label={t("tags.colors")}
-        options={COLORS.map((value) => ({ value, label: t(`tags.colors.${value}`) }))}
-        values={shown.colors.value}
-        onchange={(value) => {
-          correct({ field: "colors", value });
-        }}
-        onreset={resetOf(shown, "colors")}
-      />
+      <SharedTags tags={shown} functions={t("tags.functions")} oncorrect={correct} />
       <Choice
         label={t("tags.vocals")}
         options={VOCALS.map((value) => ({ value, label: t(`tags.vocals.${value}`) }))}

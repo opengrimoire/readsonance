@@ -3,13 +3,14 @@ import { FIXTURE_TRACKS } from "./music-fixtures.ts";
 import type {
   BookChoice,
   Control,
-  Kept,
   NowPlaying,
   Player,
   PlayerStatus,
   Reason,
   Sound,
 } from "./player.ts";
+import type { FixtureSections } from "./scenes-fixture.ts";
+import { FixtureScenes, keptOf } from "./scenes-fixture.ts";
 
 const ALBUM = "Lanterns of the Deep Original Soundtrack";
 const FITS: readonly Reason[] = [
@@ -46,6 +47,8 @@ const STATES: Readonly<Record<string, PlayerStatus>> = {
 
 /** Something that looks like the player, without any sound. */
 export class FixturePlayer {
+  /** The scenes of the open book. */
+  scenes: FixtureScenes | null = null;
   #player: Player;
   readonly #listeners = new Set<(player: Player) => void>();
   readonly #isBlocked: (track: string) => boolean;
@@ -92,15 +95,34 @@ export class FixturePlayer {
   }
 
   /**
-   * Opens a book in a scene that is as long as its section.
+   * Opens a book.
    *
    * @param id - The book.
-   * @param section - The section where the person reads.
+   * @param sections - Its text.
+   * @param place - Where the person reads.
    */
-  open(id: string, section: number): void {
-    const at = (number: number): Locator => ({ section: number, offset: 0, context: 0 });
-    const scene = { start: at(section), end: at(section + 1), lock: null };
-    this.tell({ book: { id, style: null, lyrics: false, lock: null, scene } });
+  open(id: string, sections: FixtureSections, place: Locator): void {
+    this.scenes = new FixtureScenes(sections, place);
+    const scene = this.scenes.now;
+    this.tell({ book: { id, revision: 1, style: null, lyrics: false, lock: null, scene } });
+  }
+
+  /** Closes the book. */
+  close(): void {
+    this.scenes = null;
+    this.tell({ book: null });
+  }
+
+  /**
+   * Follows the person to another page.
+   *
+   * @param id - The book.
+   * @param place - The first text on the page.
+   */
+  move(id: string, place: Locator): void {
+    const { book } = this.#player;
+    if (book?.id !== id || !this.scenes?.move(place)) return;
+    this.tell({ book: { ...book, scene: this.scenes.now } });
   }
 
   /** @param control - What the person does. */
@@ -165,13 +187,19 @@ export class FixturePlayer {
       case "lock":
         this.tell({ book: { ...book, lock: keptOf(choice.value) } });
         break;
-      case "scene-lock": {
-        const lock = keptOf(choice.value.track);
-        if (book.scene) this.tell({ book: { ...book, scene: { ...book.scene, lock } } });
+      case "scene-lock":
+      case "scene-tags":
+        this.scenes?.choose(choice);
+        this.tell({ book: { ...book, scene: this.scenes?.now ?? null } });
         break;
-      }
     }
+    this.#changeRevision();
     this.#explainLocks();
+  }
+
+  #changeRevision(): void {
+    const { book } = this.#player;
+    if (book) this.tell({ book: { ...book, revision: book.revision + 1 } });
   }
 
   /** A lock is always the first reason of its track. */
@@ -183,9 +211,4 @@ export class FixturePlayer {
     if (book?.lock?.track === status.track) reasons.push({ why: "book-lock" });
     this.tell({ status: { ...status, reasons: [...reasons, ...FITS] } });
   }
-}
-
-function keptOf(track: string | null): Kept | null {
-  if (track === null) return null;
-  return { track, title: FIXTURE_TRACKS.find(({ id }) => id === track)?.title ?? null };
 }

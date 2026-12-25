@@ -217,13 +217,13 @@ class FixtureBackend implements Backend {
 
   openBook: Backend["openBook"] = async (id) => {
     const { sections, chapters } = this.#expected(id);
-    this.music.open(id, this.placeOf(id)?.section ?? 0);
+    this.music.open(id, sections, this.placeOf(id) ?? { section: 0, offset: 0, context: 0 });
     const files = [...filesOf(id).keys()].map((path) => ({ path, size: 1 }));
     return Promise.resolve({ sections, chapters, files, place: this.placeOf(id) });
   };
 
   closeBook = (): Promise<void> => {
-    this.music.tell({ book: null });
+    this.music.close();
     return Promise.resolve();
   };
 
@@ -237,6 +237,7 @@ class FixtureBackend implements Backend {
 
   savePlace = (id: string, place: Locator): Promise<void> => {
     this.#places.set(id, place);
+    this.music.move(id, place);
     return Promise.resolve();
   };
 
@@ -337,6 +338,17 @@ class FixtureBackend implements Backend {
     this.music.choose(id, choice);
     return Promise.resolve();
   };
+
+  bookScenes: Backend["bookScenes"] = () => Promise.resolve(this.music.scenes?.all() ?? null);
+
+  sceneDetails: Backend["sceneDetails"] = (_id, place) => {
+    const { status } = this.music.player;
+    const playing = "track" in status ? status : null;
+    return Promise.resolve(this.music.scenes?.details(place, playing) ?? null);
+  };
+
+  sceneTracks: Backend["sceneTracks"] = (_id, place, query) =>
+    Promise.resolve(this.music.scenes?.tracks(place, query) ?? []);
 
   correctTracks: Backend["correctTracks"] = (tracks, corrections) => {
     for (const id of tracks) this.#said.set(id, [...(this.#said.get(id) ?? []), ...corrections]);
