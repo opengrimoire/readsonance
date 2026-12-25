@@ -1,5 +1,6 @@
 import { PAGE, START, TAB_KEY } from "./browser.ts";
-import type { ToPage } from "./messages.ts";
+import { WHICH, type ToPage } from "./messages.ts";
+import { currentTitle, currentVideo } from "./page.ts";
 import { Player } from "./player.ts";
 
 const MARK = /^#readsonance=([0-9a-f]{32})$/;
@@ -21,6 +22,11 @@ function connect(name: string): void {
     player.detach();
   });
 }
+
+// The page says which video it has only when the person presses the button of the extension.
+chrome.runtime.onMessage.addListener((message, _sender, answer) => {
+  if (message === WHICH) answer({ video: currentVideo(), title: currentTitle() });
+});
 
 const mark = MARK.exec(location.hash)?.[1];
 if (mark) {

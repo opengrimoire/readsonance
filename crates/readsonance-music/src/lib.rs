@@ -12,4 +12,4 @@ mod words;
 pub use analysis::{METHOD, SoundVector, TrackAnalysis, TrackTags, WINDOWS, describe};
 pub use labels::Labels;
 pub use tag::Tag;
-pub use words::{Guess, guess, is_soundtrack_of, name_key};
+pub use words::{Guess, guess, is_soundtrack_of, name_key, soundtrack_name, usual_levels};

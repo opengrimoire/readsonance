@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { AddedFile, Backend, BookEntry } from "./lib/backend/types.ts";
+  import { t } from "./lib/i18n/index.svelte.ts";
   import Library from "./lib/library/Library.svelte";
   import MusicLibrary from "./lib/music/MusicLibrary.svelte";
   import { Notices } from "./lib/notices.svelte.ts";
@@ -34,6 +35,20 @@
     start().catch((reason: unknown) => {
       notices.explain(reason);
     });
+  });
+
+  $effect(() => {
+    const changes = backend.onVideoAdded(() => {
+      if (!showsMusic) notices.add(t("videos.fromBrowser"));
+    });
+    const fail = (reason: unknown): void => {
+      notices.explain(reason);
+    };
+    return () => {
+      changes.then((stop) => {
+        stop();
+      }, fail);
+    };
   });
 </script>
 

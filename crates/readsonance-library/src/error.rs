@@ -32,6 +32,12 @@ pub enum LibraryError {
     /// The path of the folder is not valid text, so the database cannot keep it.
     #[error("the path of the folder is not valid text")]
     FolderName,
+    /// The person has as many videos as the app keeps.
+    #[error("there are already {limit} videos")]
+    TooManyVideos {
+        /// The limit.
+        limit: usize,
+    },
     /// The library has no such book on this device.
     #[error("the book is not on this device")]
     UnknownBook,

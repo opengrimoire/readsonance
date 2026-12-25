@@ -31,6 +31,14 @@ export function currentVideo(): string | undefined {
   return videoIn(location.href);
 }
 
+/** The title of the video, without the count of notifications and the name of the site. */
+export function currentTitle(): string {
+  return document.title
+    .replace(/^\(\d+\+?\) /, "")
+    .replace(/ - YouTube$/, "")
+    .trim();
+}
+
 /** The page inside YouTube, without the parts of the address that say nothing about it. */
 export function currentPlace(): string {
   return `${location.pathname} ${currentVideo() ?? ""}`;

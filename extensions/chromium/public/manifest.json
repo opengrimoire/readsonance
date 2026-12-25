@@ -8,6 +8,10 @@
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2dgEW+kL1jN2iGKLy9aLS1XH/jrQBuJVeQy7JFjJRGOqy9l1rvKsIiz+k0ObYumGPJswV3gpD9wR4SCJoHn11eiCqBUmhbASCFCgI9+c/mZTIE8AGv5OX3T9ySCp3LfwA1DDz2O+KKb//vIQsZGBd1WxQGitAffP3iC21s9XgyWWW20p7RukemokzecqpE+j0mzyVAesyw2oZ5DaNiQ/uc6Texis8QGuP/fqgdxiUoW1PzTM4M/PiOYzwURE6unJXy7U82yxIUPGAsElvsMyfIyX/YFUjtfpi4ysR5jJZZsnpml4sYPgK1EDkLI529H7HUv0jtRJ4F+XDSP/ZB/3xwIDAQAB",
   "icons": { "32": "icons/32.png", "128": "icons/128.png" },
   "permissions": ["nativeMessaging", "storage"],
+  "action": {
+    "default_title": "__MSG_add__",
+    "default_icon": { "32": "icons/32.png" }
+  },
   "background": { "service_worker": "worker.js" },
   "content_scripts": [
     {

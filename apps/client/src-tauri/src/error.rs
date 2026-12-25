@@ -16,6 +16,8 @@ pub enum ErrorCode {
     TooLarge,
     /// The file or folder cannot be read or written.
     File,
+    /// There is no place for one more video.
+    TooManyVideos,
     /// The book is not on this device.
     UnknownBook,
     /// The browser of the person cannot be set up or opened.
@@ -65,6 +67,7 @@ impl From<LibraryError> for AppError {
             LibraryError::Book(error) => return error.into(),
             LibraryError::Io { .. } | LibraryError::FolderName => ErrorCode::File,
             LibraryError::TooLarge { .. } => ErrorCode::TooLarge,
+            LibraryError::TooManyVideos { .. } => ErrorCode::TooManyVideos,
             LibraryError::UnknownBook => ErrorCode::UnknownBook,
             LibraryError::Database(_)
             | LibraryError::Migration(_)

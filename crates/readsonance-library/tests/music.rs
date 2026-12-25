@@ -6,7 +6,8 @@ use std::fs::{copy, create_dir_all, remove_dir_all, remove_file, rename, write};
 use std::path::{Path, PathBuf};
 
 use readsonance_book::Limits;
-use readsonance_library::{Correction, Library, Scan, SystemTime};
+use readsonance_library::{Correction, Library, Scan, SystemTime, Twin};
+use readsonance_music::catalog::{Name, TrackId, VideoId};
 use readsonance_music::folder::FileProblem;
 use readsonance_music::sound::{SoundId, listen};
 use readsonance_music::vocabulary::{Function, Vocals};
@@ -298,4 +299,88 @@ async fn two_formats_of_one_recording_are_one_track() {
     let tracks = home.library.local_tracks().await.unwrap();
     assert_eq!(tracks.len(), 1);
     assert_eq!(tracks[0].files.len(), 2);
+}
+
+fn video(id: &str) -> VideoId {
+    id.to_owned().try_into().unwrap()
+}
+
+fn name(text: &str) -> Name {
+    Name::cleaned(text).unwrap()
+}
+
+#[tokio::test]
+async fn keeps_the_videos_of_the_person() {
+    let home = Home::new("videos").await;
+    let (first, second) = (video("AAAAAAAAAAA"), video("BBBBBBBBBBB"));
+    assert!(
+        home.library
+            .add_video(&first, &name("The sea"))
+            .await
+            .unwrap()
+    );
+    assert!(
+        home.library
+            .add_video(&second, &name("A storm"))
+            .await
+            .unwrap()
+    );
+    // The page gives the same video again with its own title.
+    let again = home.library.add_video(&first, &name("Sea [4K]")).await;
+    assert!(!again.unwrap());
+    let videos = home.library.videos().await.unwrap();
+    let names: Vec<&str> = videos.iter().map(|video| video.title.as_str()).collect();
+    assert_eq!(names, ["A storm", "The sea"]);
+    assert_eq!(videos[1].id, TrackId::of_video(&first));
+
+    let combat = Correction::Functions(Some([Function::Combat].into()));
+    home.library
+        .correct_tracks(&[videos[1].id.clone()], &[combat])
+        .await
+        .unwrap();
+    home.library
+        .rename_video(&first, &name("The north sea"))
+        .await
+        .unwrap();
+    home.library.remove_video(&second).await.unwrap();
+    let videos = home.library.videos().await.unwrap();
+    assert_eq!(videos.len(), 1);
+    assert_eq!(videos[0].title, name("The north sea"));
+
+    // What the person said is still there when the video comes back.
+    home.library.remove_video(&first).await.unwrap();
+    assert!(home.library.videos().await.unwrap().is_empty());
+    assert!(home.library.add_video(&first, &name("Sea")).await.unwrap());
+    let choices = home.library.track_choices().await.unwrap();
+    let choices = &choices[&TrackId::of_video(&first)];
+    assert_eq!(choices.claims.tags.main_function(), Some(Function::Combat));
+}
+
+#[tokio::test]
+async fn a_track_stays_while_a_video_has_the_same_recording() {
+    let home = Home::new("twin").await;
+    home.put("pcm.wav", "The sea/one.wav");
+    let music = home.root.join("music");
+    home.library.add_music_folder(&music).await.unwrap();
+    home.scan().await;
+    let track = home.library.local_tracks().await.unwrap().remove(0);
+    let sea = video("AAAAAAAAAAA");
+    home.library.add_video(&sea, &name("One")).await.unwrap();
+    let twin = async || home.library.videos().await.unwrap().remove(0).twin;
+    assert_eq!(twin().await, Twin::Unknown);
+    home.library.set_twin(&sea, Some(&track.id)).await.unwrap();
+    assert_eq!(twin().await, Twin::Track(track.id.clone()));
+
+    // The file goes away and comes back.
+    let file = home.music("The sea/one.wav");
+    remove_file(&file).unwrap();
+    home.scan().await;
+    home.put("pcm.wav", "The sea/one.wav");
+    home.scan().await;
+    let tracks = home.library.local_tracks().await.unwrap();
+    assert_eq!(tracks.len(), 1);
+    assert_eq!(tracks[0].id, track.id);
+
+    home.library.set_twin(&sea, None).await.unwrap();
+    assert_eq!(twin().await, Twin::Nobody);
 }

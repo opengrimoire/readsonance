@@ -21,6 +21,9 @@ export interface Browser {
   readonly runtime: {
     readonly onConnect: Happening<[port: Port]>;
     readonly lastError?: { readonly message?: string };
+    readonly onMessage: Happening<
+      [message: unknown, sender: unknown, answer: (value: unknown) => void]
+    >;
     connect(options: { name: string }): Port;
     connectNative(host: string): Port;
     reload(): void;
@@ -36,7 +39,15 @@ export interface Browser {
   readonly tabs: {
     readonly onRemoved: Happening<[tab: number]>;
     update(tab: number, change: { url?: string; autoDiscardable?: boolean }): Promise<unknown>;
+    sendMessage(tab: number, message: unknown): Promise<unknown>;
   };
+  /** The button of the extension in the toolbar. */
+  readonly action: {
+    readonly onClicked: Happening<[tab: { readonly id?: number }]>;
+    setBadgeText(options: { tabId: number; text: string }): Promise<void>;
+    setTitle(options: { tabId: number; title: string }): Promise<void>;
+  };
+  readonly i18n: { getMessage(name: string): string };
 }
 
 declare global {

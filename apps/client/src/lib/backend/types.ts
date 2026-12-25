@@ -19,6 +19,7 @@ export const ERROR_CODES = [
   "too-large",
   "file",
   "browser",
+  "too-many-videos",
   "unknown-book",
   "request",
   "internal",
@@ -150,6 +151,38 @@ export interface TrackEntry {
   readonly blocked: boolean;
 }
 
+/** A track that has, or can have, the same recording as a video. */
+export interface TwinTrack {
+  readonly id: string;
+  readonly title: string;
+  readonly artist: string | null;
+  readonly album: string | null;
+}
+
+/** A YouTube video that the person added. */
+export interface VideoEntry {
+  /** The ID that YouTube gives it. */
+  readonly video: string;
+  /** The ID of the track with its tags. It is the twin, when there is one. */
+  readonly track: string;
+  readonly title: string;
+  readonly vocals: Vocals | null;
+  /** The app does not know enough to play it well. */
+  readonly needs_tags: boolean;
+  /** The person said that it never plays. */
+  readonly blocked: boolean;
+  /** The track with the same recording, when the person said so. */
+  readonly twin: TwinTrack | null;
+  /** A track that is probably the same. The person did not answer yet. */
+  readonly offer: TwinTrack | null;
+}
+
+/** A video that the person wants to add. */
+export interface NewVideo {
+  readonly video: string;
+  readonly title: string;
+}
+
 /** A family of browsers that can load the extension. */
 export type BrowserKind = "brave" | "chrome" | "chromium" | "edge";
 
@@ -257,6 +290,17 @@ export interface Backend {
   /** Shows the folder of the extension in the file manager. */
   showExtension(): Promise<void>;
   onYoutubeChanged(listener: (status: YoutubeStatus) => void): Promise<Unsubscribe>;
+
+  /** The videos of the person, the newest first. */
+  listVideos(): Promise<readonly VideoEntry[]>;
+  /** Adds videos. One that is already there keeps its name. */
+  addVideos(videos: readonly NewVideo[]): Promise<void>;
+  renameVideo(video: string, title: string): Promise<void>;
+  removeVideo(video: string): Promise<void>;
+  /** Says which track has the same recording as a video. `null` means none. */
+  setTwin(video: string, twin: string | null): Promise<void>;
+  /** Tells when the person added a new video in the browser. */
+  onVideoAdded(listener: () => void): Promise<Unsubscribe>;
 
   /** Reads choices. The caller checks them, because an older version can have written them. */
   readSetting(name: SettingName): Promise<unknown>;

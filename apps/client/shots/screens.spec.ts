@@ -114,6 +114,18 @@ const SCREENS: readonly Screen[] = [
     prepare: openPanel("music.title"),
   },
   {
+    name: "music-videos",
+    options: { youtube: "ready" },
+    async prepare(page, texts) {
+      await openPanel("music.title")(page, texts);
+      await page.getByRole("button", { name: /^Snow over/ }).click();
+      await page
+        .getByRole("textbox", { name: texts["videos.paste"] })
+        .fill("https://youtu.be/BBBBBBBBBB1 https://youtu.be/BBBBBBBBBB2");
+      await page.getByRole("textbox", { name: /BBBBBBBBBB1/ }).fill("Ember road, Mirel Oda");
+    },
+  },
+  {
     name: "music-tags",
     options: {},
     async prepare(page, texts) {

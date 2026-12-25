@@ -1,6 +1,6 @@
 /** Invented music for the tests and the screenshots. No file belongs to it. */
 import type { Correction, TagsSummary } from "./tags.ts";
-import type { MusicFolder, TrackEntry } from "./types.ts";
+import type { MusicFolder, NewVideo, TrackEntry, TwinTrack, VideoEntry } from "./types.ts";
 
 /** The folders of an invented person. */
 export const FIXTURE_FOLDERS: readonly MusicFolder[] = [
@@ -59,14 +59,86 @@ const GUESSED: TagsSummary = {
   blocked: false,
 };
 
+const NOBODY = { value: null, chosen: false } as const;
+const NOTHING = { value: [], chosen: false } as const;
+
+/** What the app says about a new video. */
+export const UNKNOWN: TagsSummary = {
+  mood: NOBODY,
+  energy: NOBODY,
+  tension: NOBODY,
+  functions: NOTHING,
+  settings: NOTHING,
+  colors: NOTHING,
+  vocals: NOBODY,
+  style: NOBODY,
+  blocked: false,
+};
+
 /**
  * Applies what the person said. It takes the last word about each dimension.
  *
  * @param said - The corrections of each track. The first track stands for all of them.
+ * @param guessed - What the app says about the first track.
  */
-export function tagsOf(said: readonly (readonly Correction[])[]): TagsSummary {
+export function tagsOf(
+  said: readonly (readonly Correction[])[],
+  guessed: TagsSummary = GUESSED,
+): TagsSummary {
   return (said[0] ?? []).reduce<TagsSummary>((tags, { field, value }) => {
     if (field === "blocked") return { ...tags, blocked: value };
-    return { ...tags, [field]: value === null ? GUESSED[field] : { value, chosen: true } };
-  }, GUESSED);
+    return { ...tags, [field]: value === null ? guessed[field] : { value, chosen: true } };
+  }, guessed);
+}
+
+/** What the person knows about an invented video. */
+export interface FixtureVideo extends NewVideo {
+  /** The ID of a track with the same recording. The app asks about it while there is no answer. */
+  readonly offer?: string;
+  /** The answer of the person. `null` means that no track is the same. */
+  readonly twin?: string | null;
+}
+
+/** The videos of that person, the newest first. */
+export const FIXTURE_VIDEOS: readonly FixtureVideo[] = [
+  { video: "AAAAAAAAAA1", title: "Snow over the old capital, Mirel Oda" },
+  {
+    video: "AAAAAAAAAA2",
+    title: "Below the tide (Lanterns of the Deep OST)",
+    offer: "Lanterns of the Deep Original Soundtrack/Below the tide",
+  },
+  {
+    video: "AAAAAAAAAA3",
+    title: "First day (Paper Moon Academy)",
+    twin: "Paper Moon Academy OST/First day",
+  },
+];
+
+function twinOf(id: string | null | undefined): TwinTrack | null {
+  return FIXTURE_TRACKS.find((track) => track.id === id) ?? null;
+}
+
+/**
+ * Shows a video as the app does.
+ *
+ * @param own - The video.
+ * @param said - What the person said about each track.
+ */
+export function entryOf(
+  own: FixtureVideo,
+  said: ReadonlyMap<string, readonly Correction[]>,
+): VideoEntry {
+  const twin = twinOf(own.twin);
+  const track = twin?.id ?? own.video;
+  const tags = tagsOf([said.get(track) ?? []], twin ? GUESSED : UNKNOWN);
+  return {
+    video: own.video,
+    title: own.title,
+    track,
+    vocals: tags.vocals.value,
+    needs_tags: tags.vocals.value === null || tags.functions.value.length === 0,
+    blocked: tags.blocked,
+    twin,
+    offer: own.twin === undefined ? twinOf(own.offer) : null,
+  };
 }

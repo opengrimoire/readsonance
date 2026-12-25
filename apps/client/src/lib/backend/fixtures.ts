@@ -1,6 +1,14 @@
 import type { Locator } from "../reader/locator.ts";
 import { progressAt } from "../reader/progress.ts";
-import { FIXTURE_FOLDERS, FIXTURE_TRACKS, tagsOf } from "./music-fixtures.ts";
+import type { FixtureVideo } from "./music-fixtures.ts";
+import {
+  entryOf,
+  FIXTURE_FOLDERS,
+  FIXTURE_TRACKS,
+  FIXTURE_VIDEOS,
+  tagsOf,
+  UNKNOWN,
+} from "./music-fixtures.ts";
 import type { Correction, TagsSummary } from "./tags.ts";
 import type {
   AddedFile,
@@ -15,6 +23,7 @@ import type {
   SettingName,
   Subject,
   TrackEntry,
+  VideoEntry,
   YoutubeOverview,
   YoutubeStatus,
 } from "./types.ts";
@@ -104,6 +113,8 @@ class FixtureBackend implements Backend {
   #youtube: YoutubeOverview | null;
   readonly #onYoutube = new Set<(status: YoutubeStatus) => void>();
   readonly #said = new Map<string, readonly Correction[]>();
+  #videos: readonly FixtureVideo[];
+  readonly #onVideo = new Set<() => void>();
   readonly #onTracks = new Set<() => void>();
   readonly #onAnalysis = new Map<Subject, (status: AnalysisStatus) => void>();
   /** What the reader asked for. The tests read it. */
@@ -131,6 +142,7 @@ class FixtureBackend implements Backend {
     this.#youtube = youtube === undefined ? NEW_YOUTUBE : youtube;
     const isEmpty = options.get("music") === "none";
     this.#folders = isEmpty ? [] : [...FIXTURE_FOLDERS];
+    this.#videos = isEmpty ? [] : FIXTURE_VIDEOS;
     if (options.get("scan") === "running") this.#scan = { state: "scanning", done: 40, total: 212 };
   }
 
@@ -282,8 +294,11 @@ class FixtureBackend implements Backend {
 
   listTracks = (): Promise<readonly TrackEntry[]> => Promise.resolve(this.#tracks());
 
-  trackTags = (tracks: readonly string[]): Promise<TagsSummary> =>
-    Promise.resolve(tagsOf(tracks.map((id) => this.#said.get(id) ?? [])));
+  trackTags = (tracks: readonly string[]): Promise<TagsSummary> => {
+    const isVideo = this.#videos.some(({ video }) => tracks.includes(video));
+    const said = tracks.map((id) => this.#said.get(id) ?? []);
+    return Promise.resolve(tagsOf(said, isVideo ? UNKNOWN : undefined));
+  };
 
   correctTracks: Backend["correctTracks"] = (tracks, corrections) => {
     for (const id of tracks) this.#said.set(id, [...(this.#said.get(id) ?? []), ...corrections]);
@@ -338,6 +353,46 @@ class FixtureBackend implements Backend {
     const connected = status === "connected" || this.#youtube.connected_before;
     this.#youtube = { ...this.#youtube, status, connected_before: connected };
     for (const listener of this.#onYoutube) listener(status);
+  }
+
+  listVideos = (): Promise<readonly VideoEntry[]> =>
+    Promise.resolve(this.#videos.map((video) => entryOf(video, this.#said)));
+
+  addVideos: Backend["addVideos"] = (videos) => {
+    this.#videos = [...videos, ...this.#videos];
+    this.#tellTracks();
+    return Promise.resolve();
+  };
+
+  renameVideo = (video: string, title: string): Promise<void> =>
+    this.#changeVideo(video, { title });
+
+  removeVideo = (video: string): Promise<void> => {
+    this.#videos = this.#videos.filter((own) => own.video !== video);
+    this.#tellTracks();
+    return Promise.resolve();
+  };
+
+  setTwin = (video: string, twin: string | null): Promise<void> =>
+    this.#changeVideo(video, { twin });
+
+  onVideoAdded: Backend["onVideoAdded"] = (listener) => {
+    this.#onVideo.add(listener);
+    return Promise.resolve(() => {
+      this.#onVideo.delete(listener);
+    });
+  };
+
+  /** Adds a video, as the extension does. */
+  addFromBrowser(video: string, title: string): void {
+    void this.addVideos([{ video, title }]);
+    for (const listener of this.#onVideo) listener();
+  }
+
+  #changeVideo(video: string, change: Partial<FixtureVideo>): Promise<void> {
+    this.#videos = this.#videos.map((own) => (own.video === video ? { ...own, ...change } : own));
+    this.#tellTracks();
+    return Promise.resolve();
   }
 
   readSetting = (name: SettingName): Promise<unknown> =>

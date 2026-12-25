@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use readsonance_browser::{
-    Browser, Found, Kind, Order, Report, Setup, SetupError, Signal, Status, System, Video,
+    Addition, Browser, Found, Kind, Order, Report, Setup, SetupError, Signal, Status, System, Video,
 };
 use readsonance_director::{PlayId, Signal as Heard, Source, SourceKind};
 use readsonance_library::{Library, LibraryError};
@@ -71,8 +71,13 @@ pub struct Youtube {
     setup: Arc<OnceCell<Setup>>,
 }
 
-/// What happened in the tab, in order.
-pub struct News(mpsc::UnboundedReceiver<Report>);
+/// What comes from the browser, in order.
+pub struct News {
+    /// What happened in the tab of the session.
+    pub reports: mpsc::UnboundedReceiver<Report>,
+    /// The videos that the person adds.
+    pub additions: mpsc::UnboundedReceiver<Addition>,
+}
 
 impl Youtube {
     /// Starts to listen for the extension. The answer is `None` on a system without such browsers.
@@ -85,11 +90,18 @@ impl Youtube {
         };
         let folder = tauri.path().app_local_data_dir()?.join(FOLDER);
         let resources = resource(tauri, RESOURCES)?;
-        let (send, news) = mpsc::unbounded_channel();
-        let browser = Browser::start(&folder, move |report| {
-            // The receiver only goes away when the app closes.
-            let _ = send.send(report);
-        })?;
+        let (send_report, reports) = mpsc::unbounded_channel();
+        let (send_addition, additions) = mpsc::unbounded_channel();
+        // The receivers only go away when the app closes.
+        let browser = Browser::start(
+            &folder,
+            move |report| {
+                let _ = send_report.send(report);
+            },
+            move |addition| {
+                let _ = send_addition.send(addition);
+            },
+        )?;
         let youtube = Self {
             browser,
             library,
@@ -101,7 +113,7 @@ impl Youtube {
             }),
             setup: Arc::new(OnceCell::new()),
         };
-        Ok(Some((youtube, News(news))))
+        Ok(Some((youtube, News { reports, additions })))
     }
 
     /// Passes an order of the player to the tab.
@@ -112,11 +124,11 @@ impl Youtube {
     }
 
     /// Passes what happens in the tab to the player.
-    pub fn follow(&self, session: &Session, mut news: News) {
+    pub fn follow(&self, session: &Session, mut news: mpsc::UnboundedReceiver<Report>) {
         let youtube = self.clone();
         let (reports, view) = (session.reports(), session.view());
         tauri::async_runtime::spawn(async move {
-            while let Some(report) = news.0.recv().await {
+            while let Some(report) = news.recv().await {
                 match report {
                     Report::Connected => {
                         let volume = view.borrow().volume;
@@ -136,6 +148,24 @@ impl Youtube {
                 }
             }
         });
+    }
+
+    /// Gives the browser of the person the files of this version of the app.
+    pub fn renew(&self) {
+        let youtube = self.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = youtube.reconnect().await {
+                eprintln!("The files for the browser are not up to date: {error:?}");
+            }
+        });
+    }
+
+    async fn reconnect(&self) -> Result<(), AppError> {
+        let Some(Choice { kind, .. }) = self.choice().await? else {
+            return Ok(());
+        };
+        let setup = self.setup().await?.clone();
+        blocking(move || setup.connect(kind)).await
     }
 
     /// Follows what the session does.

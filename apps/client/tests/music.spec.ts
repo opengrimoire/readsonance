@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 async function openMusic(page: Page, options = ""): Promise<void> {
@@ -40,7 +40,7 @@ test("corrects a whole album, also when a search shows only a part of it", async
   await openMusic(page);
   await page.getByRole("searchbox").fill("rooftop");
   await expect(page.getByRole("button", { name: "3 Rooftop" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /First day/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "1 First day" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Tags of the album Paper Moon Academy OST" }).click();
   await page.getByRole("dialog").getByRole("checkbox", { name: "Never play" }).check();
@@ -48,7 +48,8 @@ test("corrects a whole album, also when a search shows only a part of it", async
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await page.getByRole("searchbox").fill("paper moon");
-  await expect(page.getByText("Never plays")).toHaveCount(4);
+  const tracks = page.getByRole("button", { name: /^\d .*Never plays$/ });
+  await expect(tracks).toHaveCount(4);
 });
 
 test("shows why a track does not play, and the files that cannot", async ({ page }) => {
@@ -114,4 +115,109 @@ test("says nothing about YouTube where it cannot work", async ({ page }) => {
   await openMusic(page, "youtube=never");
   await expect(page.getByRole("button", { name: /^Quiet rooms/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "YouTube" })).toHaveCount(0);
+});
+
+function videosOf(page: Page): Locator {
+  return page.locator("section", { has: page.getByRole("heading", { name: "Videos" }) });
+}
+
+/** Pastes as a person does. The field gets the text with its lines. */
+async function paste(page: Page, text: string): Promise<void> {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.evaluate((copied) => navigator.clipboard.writeText(copied), text);
+  await page.getByRole("textbox", { name: "Paste links" }).focus();
+  await page.keyboard.press("ControlOrMeta+v");
+}
+
+test("adds several videos with their links, and asks for quick tags", async ({ page }) => {
+  await openMusic(page, "music=none");
+  const videos = videosOf(page);
+  await paste(
+    page,
+    "https://www.youtube.com/watch?v=BBBBBBBBBB1&list=PL1\nhttps://youtu.be/BBBBBBBBBB2",
+  );
+  const add = videos.getByRole("button", { name: "Add", exact: true });
+  await expect(add).toBeDisabled();
+  await expect(videos.getByRole("textbox", { name: /BBBBBBBBBB1/ })).toBeFocused();
+  await page.keyboard.type("Ember road, Mirel Oda");
+  await videos.getByRole("textbox", { name: /BBBBBBBBBB2/ }).fill("Quiet harbor");
+  await add.click();
+
+  const first = videos.getByRole("button", { name: /^Ember road/ });
+  await expect(first).toHaveAttribute("aria-expanded", "true");
+  await expect(first).toContainText("Needs tags");
+  await expect(videos.getByRole("button", { name: /^Quiet harbor/ })).toBeVisible();
+
+  await videos.getByRole("checkbox", { name: "Travel" }).check();
+  await expect(first).toContainText("Needs tags");
+  await videos.getByRole("radio", { name: "None" }).check();
+  await expect(first).not.toContainText("Needs tags");
+  await expect(videos.getByRole("checkbox", { name: "Travel" })).toBeChecked();
+});
+
+test("says why a text adds no video", async ({ page }) => {
+  await openMusic(page, "youtube=ready");
+  const videos = videosOf(page);
+  const problem = videos.getByRole("alert");
+  await paste(page, "https://www.youtube.com/playlist?list=PL1");
+  await expect(problem).toContainText("A playlist cannot be added");
+
+  const field = videos.getByRole("textbox", { name: "Paste links" });
+  await field.fill("https://example.org/watch?v=BBBBBBBBBB1");
+  await field.press("Enter");
+  await expect(problem).toContainText("not a link of a YouTube video");
+
+  await field.fill("https://youtu.be/AAAAAAAAAA1");
+  await expect(problem).toContainText("already have that video");
+  await expect(field).toHaveValue("");
+});
+
+test("uses the tags of the same recording when the person says yes", async ({ page }) => {
+  await openMusic(page, "youtube=ready");
+  const videos = videosOf(page);
+  const video = videos.getByRole("button", { name: /^Below the tide .Lanterns/ });
+  await expect(video).toContainText("Needs tags");
+  await expect(videos.getByText("Is it the same recording as Below the tide")).toBeVisible();
+  await videos.getByRole("button", { name: "Yes" }).click();
+  await expect(videos.getByText("Is it the same recording")).toHaveCount(0);
+  await expect(video).not.toContainText("Needs tags");
+
+  await video.click();
+  await videos.getByRole("button", { name: "It is another one" }).click();
+  await expect(video).toContainText("Needs tags");
+  await expect(videos.getByText("Is it the same recording")).toHaveCount(0);
+});
+
+test("changes a video, shows the ones without tags, and removes one", async ({ page }) => {
+  await openMusic(page, "youtube=ready");
+  const videos = videosOf(page);
+  await videos.getByRole("checkbox", { name: "Only without tags: 2" }).check();
+  await expect(videos.getByRole("button", { name: /^First day/ })).toHaveCount(0);
+
+  await videos.getByRole("button", { name: /^Snow over/ }).click();
+  const name = videos.getByRole("textbox", { name: "Name and artist" });
+  await name.fill("Snow, Mirel Oda");
+  await name.press("Enter");
+  await expect(videos.getByRole("button", { name: /^Snow, Mirel Oda/ })).toBeVisible();
+
+  await videos.getByRole("button", { name: "All tags" }).click();
+  await page.getByRole("dialog").getByRole("checkbox", { name: "Never play" }).check();
+  await page.keyboard.press("Escape");
+  await expect(videos.getByRole("button", { name: /^Snow, Mirel Oda/ })).toContainText(
+    "Never plays",
+  );
+
+  await videos.getByRole("button", { name: "Remove" }).click();
+  await expect(videos.getByText("Snow, Mirel Oda")).toHaveCount(0);
+});
+
+test("tells in another page that the browser added a video", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Music", exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    window.fixtureBackend.addFromBrowser("BBBBBBBBBB1", "Ember road");
+  });
+  await expect(page.getByText("The videos that you add in the browser")).toBeVisible();
+  await page.getByRole("button", { name: "Music", exact: true }).click();
+  await expect(videosOf(page).getByRole("button", { name: /^Ember road/ })).toBeVisible();
 });

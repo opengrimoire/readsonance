@@ -24,8 +24,8 @@ pub use clock::{Clock, SystemTime, TimeSource};
 pub use error::LibraryError;
 pub use id::{BookId, DeviceId};
 pub use music::{
-    Correction, FailedFile, HeardTrack, LocalTrack, MusicCount, MusicFolder, Scan, ScanProgress,
-    TagGroup, TrackChoices, UnheardFile,
+    Correction, FailedFile, HeardTrack, LocalTrack, MusicCount, MusicFolder, OwnVideo, Scan,
+    ScanProgress, TagGroup, TrackChoices, Twin, UnheardFile,
 };
 pub use positions::Position;
 pub use store::Library;

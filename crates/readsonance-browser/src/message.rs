@@ -4,17 +4,28 @@
 use serde::{Deserialize, Serialize};
 
 /// The version of the messages. The extension and the app must have the same one.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// The characters in the ID of a video.
 const VIDEO_LENGTH: usize = 11;
 /// The largest whole number that JavaScript keeps exactly.
 const LARGEST_NUMBER: u64 = (1 << 53) - 1;
+/// The most characters in the title of a page. The extension cuts it before.
+const LONGEST_TITLE: usize = 300;
 
 /// The ID of a YouTube video. It has only letters, digits, `-` and `_`, so it cannot name another
 /// address.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String")]
 pub struct Video(String);
+
+impl TryFrom<String> for Video {
+    type Error = &'static str;
+
+    fn try_from(id: String) -> Result<Self, Self::Error> {
+        Self::new(&id).ok_or("this is not the ID of a video")
+    }
+}
 
 impl Video {
     /// Checks an ID.
@@ -24,6 +35,11 @@ impl Video {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
         is_valid.then(|| Self(id.to_owned()))
+    }
+
+    /// The ID as text.
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 
@@ -62,7 +78,7 @@ pub enum Order {
     },
 }
 
-/// Why the app does not accept an extension.
+/// Why the app does not do what the extension asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Refusal {
@@ -70,25 +86,31 @@ pub enum Refusal {
     Mark,
     /// The extension has another version.
     Version,
+    /// The app could not store the video.
+    Failed,
 }
 
 /// A message to the extension.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum ToExtension {
-    /// The answer to a hello.
+    /// The answer to the first message.
     Answer(Answer),
     /// Something to do.
     Order(Order),
 }
 
-/// The answer to a hello.
+/// The answer to the first message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Answer {
     /// The tab with the mark is the tab of the session.
     Welcome,
-    /// There is no session.
+    /// The app has the video now.
+    Added,
+    /// The app already had the video.
+    Known,
+    /// The app does not do it.
     Refused {
         /// Why.
         reason: Refusal,
@@ -123,12 +145,21 @@ pub enum Signal {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ToApp {
-    /// The first message.
+    /// The first message of a session.
     Hello {
         /// The version of the messages.
         protocol: u32,
         /// The mark in the address of the tab.
         mark: String,
+    },
+    /// The only message of a connection: the person pressed the button to add this video.
+    Add {
+        /// The version of the messages.
+        protocol: u32,
+        /// The video.
+        video: Video,
+        /// The title of the page.
+        title: String,
     },
     /// Something happened to a video.
     Signal {
@@ -151,6 +182,9 @@ impl ToApp {
         let message: Self = serde_json::from_slice(bytes)?;
         match &message {
             Self::Signal { play, .. } if *play > LARGEST_NUMBER => Err(MessageError::Range),
+            Self::Add { title, .. } if title.chars().count() > LONGEST_TITLE => {
+                Err(MessageError::Range)
+            }
             _ => Ok(message),
         }
     }
@@ -163,7 +197,7 @@ pub enum MessageError {
     #[error("the message is not known: {0}")]
     Unknown(#[from] serde_json::Error),
     /// A value is out of its range.
-    #[error("a number in the message is too large")]
+    #[error("a value in the message is too large")]
     Range,
 }
 
@@ -179,9 +213,9 @@ mod tests {
     #[test]
     fn reads_the_messages_of_the_extension() {
         assert_eq!(
-            read(r#"{"type":"hello","protocol":1,"mark":"ab"}"#).unwrap(),
+            read(r#"{"type":"hello","protocol":2,"mark":"ab"}"#).unwrap(),
             ToApp::Hello {
-                protocol: 1,
+                protocol: 2,
                 mark: "ab".to_owned()
             }
         );
@@ -193,6 +227,14 @@ mod tests {
             }
         );
         assert_eq!(read(r#"{"type":"strange"}"#).unwrap(), ToApp::Strange);
+        assert_eq!(
+            read(r#"{"type":"add","protocol":2,"video":"AAAAAAAAAAA","title":"The sea"}"#).unwrap(),
+            ToApp::Add {
+                protocol: 2,
+                video: Video::new("AAAAAAAAAAA").unwrap(),
+                title: "The sea".to_owned()
+            }
+        );
     }
 
     #[test]
@@ -210,11 +252,17 @@ mod tests {
             r#"{"type":"signal","play":9007199254740992,"signal":"ended"}"#,
             r#"{"type":"signal","play":7,"signal":"ended","more":1}"#,
             r#"{"type":"signal","play":7,"play":8,"signal":"ended"}"#,
-            r#"{"type":"hello","protocol":1}"#,
+            r#"{"type":"hello","protocol":2}"#,
+            r#"{"type":"add","protocol":2,"video":"../../../etc","title":"The sea"}"#,
+            r#"{"type":"add","protocol":2,"video":"AAAAAAAAAAA"}"#,
             r#"{"type":"strange"} {"type":"strange"}"#,
         ] {
             assert!(read(text).is_err(), "{text}");
         }
+        let title = "a".repeat(LONGEST_TITLE + 1);
+        let long =
+            format!(r#"{{"type":"add","protocol":2,"video":"AAAAAAAAAAA","title":"{title}"}}"#);
+        assert!(read(&long).is_err());
         let deep = "[".repeat(3000);
         assert!(read(&deep).is_err());
         assert!(ToApp::read(&[0xff, 0xfe, 0x00]).is_err());

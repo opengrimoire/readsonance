@@ -370,6 +370,8 @@ impl Director {
                     .into_iter()
                     .map(|track| (track.id.clone(), track))
                     .collect();
+                self.recognize();
+                self.obey(now);
             }
             Event::Players(players) => self.meet(players, now),
             Event::Choices(choices) => {
@@ -487,6 +489,22 @@ impl Director {
         }
     }
 
+    /// The track that plays can have another ID now, because the person joined it with another one.
+    fn recognize(&mut self) {
+        if let State::Playing(play) | State::Planned(play) | State::Paused(play) = &mut self.state
+            && !self
+                .tracks
+                .get(&play.track)
+                .is_some_and(|track| track.sources.contains(&play.source))
+            && let Some(track) = self
+                .tracks
+                .values()
+                .find(|track| track.sources.contains(&play.source))
+        {
+            play.track = track.id.clone();
+        }
+    }
+
     /// Follows a new choice of the person at once, without the least time of a track.
     fn obey(&mut self, now: Duration) {
         if let State::Playing(play) | State::Planned(play) = &self.state
@@ -496,15 +514,14 @@ impl Director {
         }
     }
 
-    /// Whether the person chose another track, or does not want this one.
+    /// Whether the person chose another track, does not want this one, or does not have it any more.
     fn is_refused(&self, play: &Play, now: Duration) -> bool {
         let situation = self.situation(now, self.scene(now), None);
         match situation.lock() {
             Some((track, ..)) => track.id != play.track,
-            None => self
-                .tracks
-                .get(&play.track)
-                .is_some_and(|track| !situation.is_allowed(track)),
+            None => self.tracks.get(&play.track).is_none_or(|track| {
+                !track.sources.contains(&play.source) || !situation.is_allowed(track)
+            }),
         }
     }
 

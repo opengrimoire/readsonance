@@ -21,7 +21,7 @@ pub use mark::Mark;
 pub use message::{
     Answer, MessageError, Order, PROTOCOL, Refusal, Signal, ToApp, ToExtension, Video,
 };
-pub use session::{Browser, Report, Status};
+pub use session::{Addition, Browser, Report, Status};
 pub use setup::{
     Access, BROWSERS, EXTENSION_ID, EXTENSION_ORIGIN, Found, HOST_NAME, Kind, Known, Setup,
     SetupError, System,

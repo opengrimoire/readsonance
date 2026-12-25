@@ -1,5 +1,7 @@
-import { expect, test } from "./stage.ts";
+import { expect, test, TEXTS } from "./stage.ts";
 import { VIDEOS } from "./youtube.ts";
+
+const { added: ADDED, known: KNOWN, noVideo: NO_VIDEO, noApp: NO_APP } = TEXTS;
 
 /** The volume of the page, 9 dB lower. */
 const READING = 0.35;
@@ -232,4 +234,34 @@ test.describe("in a browser that waits for a click", () => {
     await app.hearsSignal(2, "Sounding");
     expect(app.lines.filter((line) => line.includes("Blocked"))).toHaveLength(1);
   });
+});
+
+test("adds the video of a tab while another one plays", async ({ stage }) => {
+  const { app } = stage;
+  const music = await stage.begin();
+  app.say(`play 1 ${VIDEOS.other} 0`);
+  await app.hearsSignal(1, "Sounding");
+  await stage.open(`https://www.youtube.com/watch?v=${VIDEOS.long}`);
+  await stage.press();
+  await app.hears(`Add ${VIDEOS.long} The sea - live`);
+  await expect.poll(() => stage.button()).toEqual({ text: "✓", title: ADDED });
+  await stage.press();
+  await app.hears(`Add ${VIDEOS.long} The sea - live`);
+  await expect.poll(() => stage.button()).toEqual({ text: "✓", title: KNOWN });
+  await music.isPaused(false);
+  app.say("pause 1");
+  await music.isPaused(true);
+  expect(app.lines).not.toContain("Over");
+  expect(app.lines.filter((line) => line === "Connected")).toHaveLength(1);
+});
+
+test("says why it cannot add a video", async ({ stage }) => {
+  const { app } = stage;
+  await stage.open("https://www.youtube.com/");
+  await stage.press();
+  await expect.poll(() => stage.button()).toEqual({ text: "!", title: NO_VIDEO });
+  await stage.open(`https://www.youtube.com/watch?v=${VIDEOS.long}`);
+  app.kill();
+  await stage.press();
+  await expect.poll(() => stage.button()).toEqual({ text: "!", title: NO_APP });
 });

@@ -19,6 +19,7 @@ use tokio::sync::{Notify, oneshot, watch};
 
 use crate::error::{AppError, ErrorCode};
 use crate::state::App;
+use crate::videos;
 use crate::youtube::{CHANGED, Youtube};
 
 /// The event with a new [`View`] of the player.
@@ -83,7 +84,14 @@ impl Music {
             Session::start(library.clone(), starter()?, SystemOutput, orders).await?;
         tauri::async_runtime::spawn(run);
         if let (Some(youtube), Some(news)) = (&youtube, news) {
-            youtube.follow(&session, news);
+            youtube.renew();
+            youtube.follow(&session, news.reports);
+            videos::follow(
+                tauri.clone(),
+                library.clone(),
+                session.clone(),
+                news.additions,
+            );
             send_changes(tauri.clone(), youtube.status(), CHANGED, |status| *status);
         }
         follow_analysis(session.clone(), analysis);

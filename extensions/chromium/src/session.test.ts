@@ -1,117 +1,12 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { PAGE, START, type Browser, type Happening, type Port } from "./browser.ts";
+import { FalseBrowser, FalsePort, TAB } from "../tests/browser.ts";
+import { PAGE, START } from "./browser.ts";
+import { PROTOCOL } from "./messages.ts";
 import { serve } from "./session.ts";
 
-const TAB = 5;
 const VIDEO = "AAAAAAAAAAA";
 const OTHER = "BBBBBBBBBBB";
-
-class Event<Values extends unknown[]> implements Happening<Values> {
-  readonly #listeners: ((...values: Values) => void)[] = [];
-
-  addListener(listener: (...values: Values) => void): void {
-    this.#listeners.push(listener);
-  }
-
-  happen(...values: Values): void {
-    for (const listener of this.#listeners) listener(...values);
-  }
-}
-
-/** One end of a connection. The test is the other end. */
-class FalsePort implements Port {
-  readonly name: string;
-  readonly sender: { tab: { id: number }; url: string };
-  readonly onMessage = new Event<[unknown]>();
-  readonly onDisconnect = new Event<[]>();
-  readonly said: unknown[] = [];
-  isClosed = false;
-
-  constructor(name: string, tab = TAB, url = "https://www.youtube.com/") {
-    this.name = name;
-    this.sender = { tab: { id: tab }, url };
-  }
-
-  postMessage(message: unknown): void {
-    if (this.isClosed) throw new Error("The connection is closed.");
-    this.said.push(message);
-  }
-
-  disconnect(): void {
-    this.isClosed = true;
-  }
-
-  hears(message: unknown): void {
-    this.onMessage.happen(message);
-  }
-
-  /** The other side closes. */
-  close(): void {
-    this.isClosed = true;
-    this.onDisconnect.happen();
-  }
-}
-
-class FalseBrowser implements Browser {
-  readonly hosts: FalsePort[] = [];
-  readonly addresses: (string | undefined)[] = [];
-  readonly stored: Record<string, unknown> = {};
-  reloads = 0;
-
-  readonly runtime = {
-    onConnect: new Event<[Port]>(),
-    connect: (): Port => {
-      throw new Error("Only a page connects to the worker.");
-    },
-    connectNative: (name: string): Port => {
-      const host = new FalsePort(name);
-      this.hosts.push(host);
-      return host;
-    },
-    reload: (): void => {
-      this.reloads += 1;
-    },
-  };
-
-  readonly storage = {
-    session: {
-      get: (): Promise<Record<string, unknown>> => Promise.resolve(this.stored),
-      set: (values: Record<string, unknown>): Promise<void> => {
-        Object.assign(this.stored, values);
-        return Promise.resolve();
-      },
-      remove: (key: string): Promise<void> => {
-        Reflect.deleteProperty(this.stored, key);
-        return Promise.resolve();
-      },
-      setAccessLevel: (): Promise<void> => Promise.resolve(),
-    },
-  };
-
-  readonly tabs = {
-    onRemoved: new Event<[number]>(),
-    update: (_tab: number, change: { url?: string }): Promise<unknown> => {
-      if (change.url !== undefined) this.addresses.push(change.url);
-      return Promise.resolve();
-    },
-  };
-
-  opens(page: FalsePort): FalsePort {
-    this.runtime.onConnect.happen(page);
-    return page;
-  }
-
-  /** The tab of a new session, and the app. */
-  async begins(): Promise<{ page: FalsePort; app: FalsePort }> {
-    const page = this.opens(new FalsePort(`${START}mark`));
-    const app = this.hosts.at(-1);
-    if (!app) throw new Error("The worker did not start the host.");
-    app.hears({ type: "welcome" });
-    await Promise.resolve();
-    return { page, app };
-  }
-}
 
 function play(number: number, video: string): unknown {
   return { type: "play", play: number, video, from: 0 };
@@ -142,7 +37,7 @@ afterEach(() => {
 test("shows the mark, and controls the tab only after the welcome", async () => {
   const page = browser.opens(new FalsePort(`${START}mark`));
   const [app] = browser.hosts;
-  expect(app?.said).toEqual([{ type: "hello", protocol: 1, mark: "mark" }]);
+  expect(app?.said).toEqual([{ type: "hello", protocol: PROTOCOL, mark: "mark" }]);
   app?.hears(play(1, VIDEO));
   expect(app?.isClosed).toBe(true);
   expect(page.isClosed).toBe(true);
@@ -247,7 +142,7 @@ test("lets go of the page when the app closes or says something unknown", async 
 
 test("ignores a page that says something unknown", async () => {
   const { page, app } = await browser.begins();
-  page.hears({ type: "hello", protocol: 1, mark: "again" });
+  page.hears({ type: "hello", protocol: PROTOCOL, mark: "again" });
   page.hears(null);
   expect(app.said).toHaveLength(1);
 });

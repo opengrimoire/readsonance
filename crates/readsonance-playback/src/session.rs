@@ -473,11 +473,10 @@ async fn pool(
     catalog: Arc<Vec<(Style, CatalogTrack)>>,
     now: Duration,
 ) -> Result<Pool, LibraryError> {
-    let (local, choices) = (
-        library.local_tracks().await?,
-        library.track_choices().await?,
-    );
-    let mut pool = Pool::new(&catalog, local, &choices);
+    let local = library.local_tracks().await?;
+    let videos = library.videos().await?;
+    let choices = library.track_choices().await?;
+    let mut pool = Pool::new(&catalog, local, videos, &choices);
     pool.leave_out(&unavailable(&library, now).await?);
     Ok(pool)
 }

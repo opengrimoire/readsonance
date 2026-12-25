@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use common::{Folder, HOST};
 use readsonance_browser::{
-    Browser, EXTENSION_ORIGIN, FrameError, LARGEST_FRAME, Mark, Order, PROTOCOL, Report, Signal,
-    Status, Video, connect, read_frame, write_frame,
+    Addition, Browser, EXTENSION_ORIGIN, FrameError, LARGEST_FRAME, Mark, Order, PROTOCOL, Report,
+    Signal, Status, Video, connect, read_frame, write_frame,
 };
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -29,21 +29,51 @@ struct App {
     folder: Folder,
     browser: Browser,
     reports: mpsc::UnboundedReceiver<Report>,
+    additions: mpsc::UnboundedReceiver<Addition>,
 }
 
 impl App {
     fn start() -> Self {
         let folder = Folder::new();
         let (sender, reports) = mpsc::unbounded_channel();
-        let browser = Browser::start(folder.path(), move |report| {
-            let _ = sender.send(report);
-        })
+        let (adder, additions) = mpsc::unbounded_channel();
+        let browser = Browser::start(
+            folder.path(),
+            move |report| {
+                let _ = sender.send(report);
+            },
+            move |addition| {
+                let _ = adder.send(addition);
+            },
+        )
         .unwrap();
         Self {
             folder,
             browser,
             reports,
+            additions,
         }
+    }
+
+    /// Adds a video with an extension that has no session.
+    async fn add(&mut self, protocol: u32) -> Extension {
+        let mut extension = Extension::start(&self.folder);
+        extension
+            .say(json!({
+                "type": "add",
+                "protocol": protocol,
+                "video": "AAAAAAAAAAA",
+                "title": "The sea"
+            }))
+            .await;
+        extension
+    }
+
+    async fn addition(&mut self) -> Addition {
+        timeout(LIMIT, self.additions.recv())
+            .await
+            .unwrap()
+            .unwrap()
     }
 
     async fn report(&mut self) -> Report {
@@ -377,4 +407,45 @@ async fn other_users_cannot_open_the_link() {
     assert_eq!(mode(app.folder.path()), 0o700);
     assert_eq!(mode(&app.folder.path().join("link.json")), 0o600);
     assert_eq!(mode(&app.folder.path().join("link.sock")), 0o600);
+}
+
+#[tokio::test]
+async fn a_video_is_added_without_a_session() {
+    let mut app = App::start();
+    for (is_new, answer) in [(true, "added"), (false, "known")] {
+        let mut extension = app.add(PROTOCOL).await;
+        let addition = app.addition().await;
+        assert_eq!(addition.video, Video::new("AAAAAAAAAAA").unwrap());
+        assert_eq!(addition.title, "The sea");
+        addition.stored(is_new);
+        assert_eq!(extension.read().await, Some(json!({ "type": answer })));
+    }
+    // The app could not store it.
+    let mut extension = app.add(PROTOCOL).await;
+    drop(app.addition().await);
+    let answer = json!({"type": "refused", "reason": "failed"});
+    assert_eq!(extension.read().await, Some(answer));
+
+    let mut extension = app.add(PROTOCOL - 1).await;
+    let answer = json!({"type": "refused", "reason": "version"});
+    assert_eq!(extension.read().await, Some(answer));
+    assert!(app.additions.try_recv().is_err());
+    assert_eq!(*app.browser.status().borrow(), Status::Idle);
+    assert!(app.reports.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_new_video_does_not_disturb_the_session() {
+    let mut app = App::start();
+    let mut session = app.connected().await;
+    let mut extension = app.add(PROTOCOL).await;
+    app.addition().await.stored(true);
+    assert_eq!(extension.read().await, Some(json!({"type": "added"})));
+    drop(extension);
+    app.browser.order(Order::Pause { play: 4 });
+    let pause = json!({"type": "pause", "play": 4});
+    assert_eq!(session.read().await, Some(pause));
+    assert_eq!(*app.browser.status().borrow(), Status::Connected);
+    assert!(app.reports.try_recv().is_err());
+    assert!(app.additions.try_recv().is_err());
 }

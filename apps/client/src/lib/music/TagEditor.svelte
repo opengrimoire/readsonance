@@ -1,8 +1,8 @@
 <script lang="ts">
   import X from "@lucide/svelte/icons/x";
 
-  import type { Backend, TrackEntry } from "../backend/types.ts";
-  import type { Correction, Dimension, LevelName, TagsSummary } from "../backend/tags.ts";
+  import type { Backend } from "../backend/types.ts";
+  import type { Dimension, LevelName, TagsSummary } from "../backend/tags.ts";
   import {
     COLORS,
     FUNCTIONS,
@@ -17,54 +17,29 @@
   import Chips from "../ui/Chips.svelte";
   import Choice from "../ui/Choice.svelte";
   import IconButton from "../ui/IconButton.svelte";
+  import { TagsView } from "./tags.svelte.ts";
 
   interface Props {
     backend: Backend;
     /** The name of the track or the album. */
     name: string;
-    /** Every change is about all of them. */
-    tracks: readonly TrackEntry[];
+    /** Their IDs. Every change is about all of them. */
+    tracks: readonly string[];
+    artists: readonly string[];
     onclose: () => void;
     onfail: (reason: unknown) => void;
   }
 
-  const { backend, name, tracks, onclose, onfail }: Props = $props();
+  const { backend, name, tracks, artists, onclose, onfail }: Props = $props();
   const id = $props.id();
 
   const LEVELS: readonly LevelName[] = ["mood", "energy", "tension"];
 
-  const ids = $derived(tracks.map((track) => track.id));
-  const artists = $derived([...new Set(tracks.flatMap((track) => track.artist ?? []))]);
-  let tags = $state.raw<TagsSummary | null>(null);
-
-  async function refresh(): Promise<void> {
-    tags = await backend.trackTags(ids);
-  }
-
-  $effect(() => {
-    refresh().catch(onfail);
-    const changes = backend.onTracksChanged(() => {
-      refresh().catch(onfail);
-    });
-    return () => {
-      changes.then((stop) => {
-        stop();
-      }, onfail);
-    };
-  });
-
-  /** Shows the change at once. The new tags of the backend come a moment later. */
-  function correct(correction: Correction): void {
-    if (tags && correction.field === "blocked") {
-      tags = { ...tags, blocked: correction.value };
-    } else if (tags && correction.value !== null) {
-      tags = { ...tags, [correction.field]: { value: correction.value, chosen: true } };
-    }
-    backend.correctTracks(ids, [correction]).catch((reason: unknown) => {
-      onfail(reason);
-      refresh().catch(onfail);
-    });
-  }
+  // The backend is the same one while the app runs.
+  // svelte-ignore state_referenced_locally
+  const tags = new TagsView(backend, () => tracks, onfail);
+  const correct = tags.correct;
+  $effect(() => tags.follow());
 
   /** What goes back to the choice of the app, only when the person changed it. */
   function resetOf(shown: TagsSummary, field: Dimension): (() => void) | undefined {
@@ -94,8 +69,8 @@
     </div>
     <IconButton icon={X} label={t("action.close")} onclick={onclose} />
   </header>
-  {#if tags}
-    {const shown = $derived(tags)}
+  {#if tags.shown}
+    {const shown = $derived(tags.shown)}
     <div class="tags">
       {#each LEVELS as field (field)}
         <Choice

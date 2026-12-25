@@ -2,11 +2,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use readsonance_director::{FileId, Source, Track};
-use readsonance_library::{LocalTrack, TrackChoices};
+use readsonance_library::{LocalTrack, OwnVideo, TrackChoices};
 use readsonance_music::catalog::{CatalogTrack, Claims, Link, Name, Origin, TrackId, VideoId};
 use readsonance_music::vocabulary::{Style, Tags};
-use readsonance_music::{is_soundtrack_of, name_key};
+use readsonance_music::{Guess, guess, usual_levels};
 use serde::Serialize;
+
+use crate::join::{Joined, Parts};
 
 /// Where the tags of a track come from, from the most to the least trusted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -39,8 +41,22 @@ pub struct PoolTrack {
     pub tags_from: Option<TagsFrom>,
     /// The other IDs of the same track. A choice of the person counts for all of them.
     pub also: Vec<TrackId>,
+    /// The videos that the person added for it.
+    pub videos: Vec<OwnVideo>,
     /// What the person said about it.
     pub said: TrackChoices,
+}
+
+impl PoolTrack {
+    /// Whether the person has it only as a video, so no other track says anything about it.
+    pub fn is_only_video(&self) -> bool {
+        self.videos.iter().any(|video| video.id == self.track.id)
+    }
+
+    /// Whether a person should say more about it. Without a known voice it may never play.
+    pub fn needs_tags(&self) -> bool {
+        matches!(self.tags_from, None | Some(TagsFrom::Words)) || self.track.vocals.is_none()
+    }
 }
 
 /// All tracks that the person has, from the files of this device and the catalog.
@@ -55,29 +71,20 @@ pub struct Pool {
 }
 
 impl Pool {
-    /// Joins the files with the catalog and with what the person said. A file and a track of the
-    /// catalog are the same only when exactly one track matches.
+    /// Joins the files and the videos of the person with the catalog and with what they said.
     pub fn new(
         catalog: &[(Style, CatalogTrack)],
         local: Vec<LocalTrack>,
+        videos: Vec<OwnVideo>,
         choices: &BTreeMap<TrackId, TrackChoices>,
     ) -> Self {
-        let index = Index::new(catalog);
-        let mut joined: BTreeMap<usize, Vec<LocalTrack>> = BTreeMap::new();
-        let mut alone = Vec::new();
-        for track in local {
-            match index.find(catalog, &track) {
-                Some(found) => joined.entry(found).or_default().push(track),
-                None => alone.push(track),
-            }
-        }
+        let joined = Joined::new(catalog, local, videos);
         let mut pool = Self::default();
-        for (number, entry) in catalog.iter().enumerate() {
-            let files = joined.remove(&number).unwrap_or_default();
-            pool.add(entry.1.id.clone(), Some(entry), &files, choices);
+        for (entry, parts) in catalog.iter().zip(joined.catalog) {
+            pool.add(entry.1.id.clone(), Some(entry), parts, choices);
         }
-        for track in alone {
-            pool.add(track.id.clone(), None, &[track], choices);
+        for (id, parts) in joined.alone {
+            pool.add(id, None, parts, choices);
         }
         pool
     }
@@ -121,13 +128,15 @@ impl Pool {
         &mut self,
         id: TrackId,
         entry: Option<&(Style, CatalogTrack)>,
-        files: &[LocalTrack],
+        parts: Parts,
         choices: &BTreeMap<TrackId, TrackChoices>,
     ) {
-        let also: Vec<TrackId> = files
-            .iter()
-            .map(|file| file.id.clone())
-            .filter(|other| *other != id)
+        let Parts { files, videos } = parts;
+        let ids = files.iter().map(|file| &file.id);
+        let also: Vec<TrackId> = ids
+            .chain(videos.iter().map(|video| &video.id))
+            .filter(|other| **other != id)
+            .cloned()
             .collect();
         let mut said = TrackChoices::default();
         for choices in std::iter::once(&id)
@@ -136,14 +145,25 @@ impl Pool {
         {
             said.fill_from(choices);
         }
-        let (claims, tags_from) = known(&said, entry.map(|(_, track)| track), files);
+        let titles = videos.iter().map(|video| guess(video.title.as_str(), []));
+        let words: Vec<Guess> = files
+            .iter()
+            .map(|file| file.words.clone())
+            .chain(titles)
+            .collect();
+        let (claims, tags_from) = known(&said, entry.map(|(_, track)| track), &files, &words);
         let first = files.first();
         let work = entry.and_then(|(_, track)| track.work.as_ref());
         let album = work
             .map(ToString::to_string)
             .or_else(|| first?.album.clone());
-        let sources = sources(entry.map(|(_, track)| track), files);
-        for file in files {
+        let mut sources = sources(entry.map(|(_, track)| track), &files);
+        sources.extend(
+            videos
+                .iter()
+                .map(|video| Source::Youtube(video.video.clone())),
+        );
+        for file in &files {
             let Some(heard) = &file.heard else { continue };
             let volumes = file.files.iter().map(|file| (FileId(*file), heard.volume));
             self.volumes.extend(volumes);
@@ -155,12 +175,12 @@ impl Pool {
             self.names.insert(other.clone(), id.clone());
         }
         let in_seconds = |value: f64| Duration::try_from_secs_f64(value).ok();
+        let title = entry
+            .map(|(_, track)| track.title.to_string())
+            .or_else(|| Some(first?.title.clone()))
+            .or_else(|| Some(videos.first()?.title.to_string()));
         let track = PoolTrack {
-            title: match (entry, first) {
-                (Some((_, track)), _) => track.title.to_string(),
-                (None, Some(file)) => file.title.clone(),
-                (None, None) => String::new(),
-            },
+            title: title.unwrap_or_default(),
             artist: match entry {
                 Some((_, track)) => Some(track.artist.to_string()),
                 None => first.and_then(|file| file.artist.clone()),
@@ -176,15 +196,16 @@ impl Pool {
                 style: said
                     .style
                     .or(entry.map(|(style, _)| *style))
-                    .or_else(|| files.iter().find_map(|file| file.words.style)),
+                    .or_else(|| words.iter().find_map(|words| words.style)),
                 soundtrack: album.as_deref().and_then(Name::cleaned),
-                is_loop: files.iter().any(|file| file.words.is_loop),
+                is_loop: words.iter().any(|words| words.is_loop),
                 length: files.iter().find_map(|file| in_seconds(file.seconds?)),
                 peak: files
                     .iter()
                     .find_map(|file| in_seconds(file.heard.as_ref()?.peak?)),
             },
             album,
+            videos,
             said,
         };
         self.tracks.insert(id, track);
@@ -206,6 +227,7 @@ fn known(
     said: &TrackChoices,
     entry: Option<&CatalogTrack>,
     files: &[LocalTrack],
+    words: &[Guess],
 ) -> (Claims, Option<TagsFrom>) {
     let recorded = |origin| entry.and_then(|track| track.claims.get(&origin)).cloned();
     let heard = files.iter().filter_map(|file| {
@@ -216,9 +238,9 @@ fn known(
             vocals: Some(tags.vocals),
         })
     });
-    let words = files.iter().map(|file| Claims {
-        tags: file.words.tags.clone(),
-        vocals: file.words.vocals,
+    let words = words.iter().map(|words| Claims {
+        tags: words.tags.clone(),
+        vocals: words.vocals,
         ..Claims::default()
     });
     let by_trust = std::iter::once(said.claims.clone())
@@ -239,70 +261,17 @@ fn known(
         }
         known.fill_from(&claims);
     }
+    known.tags = usual_levels(&known.tags);
     said.clear_empty(&mut known);
     (known, from)
-}
-
-/// Finds the track of the catalog that a file has.
-struct Index {
-    recordings: BTreeMap<String, Vec<usize>>,
-    titles: BTreeMap<String, Vec<usize>>,
-}
-
-impl Index {
-    fn new(catalog: &[(Style, CatalogTrack)]) -> Self {
-        let mut index = Self {
-            recordings: BTreeMap::new(),
-            titles: BTreeMap::new(),
-        };
-        for (number, (_, track)) in catalog.iter().enumerate() {
-            if let Some(recording) = &track.musicbrainz {
-                let known = index.recordings.entry(recording.to_string()).or_default();
-                known.push(number);
-            }
-            let title = name_key(track.title.as_str());
-            if !title.is_empty() {
-                index.titles.entry(title).or_default().push(number);
-            }
-        }
-        index
-    }
-
-    fn find(&self, catalog: &[(Style, CatalogTrack)], track: &LocalTrack) -> Option<usize> {
-        let recording = track.recording.as_deref().map(str::to_ascii_lowercase);
-        if let Some([only]) = recording
-            .and_then(|recording| self.recordings.get(&recording))
-            .map(Vec::as_slice)
-        {
-            return Some(*only);
-        }
-        let artist = track.artist.as_deref().map(name_key);
-        let is_same = |(_, known): &(Style, CatalogTrack)| {
-            let has_album = known.work.as_ref().is_some_and(|work| {
-                let album = track.album.as_deref().unwrap_or_default();
-                is_soundtrack_of(album, work.as_str())
-            });
-            let has_artist = artist
-                .as_ref()
-                .is_some_and(|artist| *artist == name_key(known.artist.as_str()));
-            has_album || has_artist
-        };
-        let mut same = self
-            .titles
-            .get(&name_key(&track.title))?
-            .iter()
-            .copied()
-            .filter(|number| catalog.get(*number).is_some_and(is_same));
-        same.next().filter(|_| same.next().is_none())
-    }
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 
-    use readsonance_library::{HeardTrack, TagGroup};
-    use readsonance_music::vocabulary::{Function, Mood, Vocals};
+    use readsonance_library::{HeardTrack, TagGroup, Twin};
+    use readsonance_music::vocabulary::{Amount, Function, Mood, Vocals};
     use readsonance_music::{TrackTags, guess};
 
     use super::*;
@@ -355,7 +324,7 @@ mod tests {
     }
 
     fn pool(local: Vec<LocalTrack>) -> Pool {
-        Pool::new(&catalog(), local, &BTreeMap::new())
+        Pool::new(&catalog(), local, vec![], &BTreeMap::new())
     }
 
     #[test]
@@ -405,7 +374,12 @@ mod tests {
             ..TrackChoices::default()
         };
         choices.claims.tags.mood = Some(Mood::clamped(0.9));
-        let pool = Pool::new(&catalog(), vec![track], &[(id("mine"), choices)].into());
+        let pool = Pool::new(
+            &catalog(),
+            vec![track],
+            vec![],
+            &[(id("mine"), choices)].into(),
+        );
         let known = pool.track(&id("aaaaaaaaaaaa")).unwrap();
         assert_eq!(known.tags_from, Some(TagsFrom::Person));
         assert_eq!(known.track.tags.mood, Some(Mood::clamped(0.9)));
@@ -420,7 +394,12 @@ mod tests {
             empty: [TagGroup::Settings].into(),
             ..TrackChoices::default()
         };
-        let pool = Pool::new(&catalog(), vec![track], &[(id("mine"), choices)].into());
+        let pool = Pool::new(
+            &catalog(),
+            vec![track],
+            vec![],
+            &[(id("mine"), choices)].into(),
+        );
         let known = pool.track(&id("mine")).unwrap();
         assert!(known.track.tags.settings.is_empty());
         assert_eq!(known.track.tags.main_function(), Some(Function::Rest));
@@ -442,7 +421,7 @@ mod tests {
         }
         let mut choices = TrackChoices::default();
         choices.claims.tags.mood = Some(Mood::clamped(-0.8));
-        let pool = Pool::new(&[], tracks, &[(id("one"), choices)].into());
+        let pool = Pool::new(&[], tracks, vec![], &[(id("one"), choices)].into());
         let summary = TagsSummary::of(&pool.tracks().collect::<Vec<_>>());
         assert_eq!(summary.mood.value, Some(Mood::clamped(-0.5)));
         assert!(!summary.mood.chosen, "the person said it about one of them");
@@ -463,5 +442,85 @@ mod tests {
         assert_eq!(battle.track.style, Some(Style::Game));
         let silent = pool.track(&id("silent")).unwrap();
         assert_eq!((silent.track.vocals, silent.tags_from), (None, None));
+    }
+
+    fn video(video: &str, title: &str, twin: Twin) -> OwnVideo {
+        let video: VideoId = format!("{video:-<11}").try_into().unwrap();
+        OwnVideo {
+            id: TrackId::of_video(&video),
+            video,
+            title: Name::cleaned(title).unwrap(),
+            twin,
+        }
+    }
+
+    fn with_video(own: &OwnVideo, choices: &BTreeMap<TrackId, TrackChoices>) -> Pool {
+        let files = vec![
+            file("mine", 7, "Quiet town", "The Long Road OST"),
+            file("other", 8, "Untitled", "Some folder"),
+        ];
+        Pool::new(&catalog(), files, vec![own.clone()], choices)
+    }
+
+    #[test]
+    fn a_video_alone_is_a_track_with_its_name() {
+        for twin in [Twin::Unknown, Twin::Nobody, Twin::Track(id("elsewhere"))] {
+            let own = video("mine", "Boss battle theme", twin);
+            let pool = with_video(&own, &BTreeMap::new());
+            let track = pool.track(&own.id).unwrap();
+            assert_eq!(track.title, "Boss battle theme");
+            assert_eq!(track.track.id, own.id);
+            assert_eq!(track.track.sources, [Source::Youtube(own.video)].into());
+            assert_eq!(track.tags_from, Some(TagsFrom::Words));
+            assert!(track.is_only_video() && track.needs_tags());
+        }
+    }
+
+    #[test]
+    fn a_video_joins_the_track_that_the_person_chose() {
+        let choices = TrackChoices {
+            blocked: true,
+            ..TrackChoices::default()
+        };
+        for (twin, joined) in [
+            ("other", "other"),
+            // This file is itself a track of the catalog.
+            ("mine", "aaaaaaaaaaaa"),
+            ("bbbbbbbbbbbb", "bbbbbbbbbbbb"),
+        ] {
+            let own = video("mine", "Any name", Twin::Track(id(twin)));
+            let pool = with_video(&own, &[(own.id.clone(), choices.clone())].into());
+            let track = pool.track(&own.id).unwrap();
+            assert_eq!(track.track.id, id(joined));
+            assert!(track.track.sources.contains(&Source::Youtube(own.video)));
+            assert!(pool.is_blocked(&id(joined)), "an old choice still counts");
+            assert!(!track.is_only_video());
+        }
+    }
+
+    #[test]
+    fn a_video_joins_the_track_of_the_catalog_that_has_it() {
+        let own = video("AAAAAAAAAAA", "Any name", Twin::Nobody);
+        let pool = with_video(&own, &BTreeMap::new());
+        let track = pool.track(&own.id).unwrap();
+        assert_eq!(track.track.id, id("aaaaaaaaaaaa"));
+        assert_eq!(track.title, "Quiet Town");
+    }
+
+    #[test]
+    fn a_function_brings_its_usual_mood_and_the_voice_is_still_missing() {
+        let own = video("mine", "Xyz", Twin::Nobody);
+        let mut choices = TrackChoices::default();
+        choices.claims.tags.functions = [(Function::Combat, Amount::clamped(1.0))].into();
+        let known = |choices: &TrackChoices| {
+            let pool = with_video(&own, &[(own.id.clone(), choices.clone())].into());
+            pool.track(&own.id).unwrap().clone()
+        };
+        let track = known(&choices);
+        assert!(track.track.tags.energy.unwrap().get() > 0.5);
+        assert!(track.said.claims.tags.energy.is_none());
+        assert!(track.needs_tags());
+        choices.claims.vocals = Some(Vocals::None);
+        assert!(!known(&choices).needs_tags());
     }
 }

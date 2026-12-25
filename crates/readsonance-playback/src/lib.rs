@@ -7,6 +7,7 @@
 mod conductor;
 mod engine;
 mod feed;
+mod join;
 mod level;
 mod output;
 mod player;
@@ -15,6 +16,7 @@ mod session;
 mod summary;
 #[cfg(not(target_os = "android"))]
 mod system;
+mod twins;
 
 pub use conductor::{Conductor, Input, Order, Start, TrackNames, View};
 pub use engine::{Engine, Fed, Feed, Frame};
@@ -26,3 +28,4 @@ pub use session::{Reports, Session, SessionError};
 pub use summary::{Part, TagsSummary};
 #[cfg(not(target_os = "android"))]
 pub use system::SystemOutput;
+pub use twins::Twins;

@@ -126,7 +126,7 @@ function page(videos: typeof VIDEOS): void {
 
 /** The page as text. */
 export const PAGE = `<!doctype html>
-<title>Video</title>
+<title>(3) The sea - live - YouTube</title>
 <ytd-watch-flexy></ytd-watch-flexy>
 <div id="movie_player">
   <video controls width="320" height="120"></video>

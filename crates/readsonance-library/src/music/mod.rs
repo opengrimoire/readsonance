@@ -10,6 +10,7 @@ mod identity;
 mod plan;
 mod scan;
 mod tracks;
+mod videos;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -20,6 +21,7 @@ pub use folders::MusicFolder;
 pub use hearing::UnheardFile;
 pub use scan::{Scan, ScanProgress};
 pub use tracks::{FailedFile, HeardTrack, LocalTrack, MusicCount};
+pub use videos::{OwnVideo, Twin};
 
 /// Lets one scan or one change of the folders run at a time.
 #[derive(Debug, Default)]

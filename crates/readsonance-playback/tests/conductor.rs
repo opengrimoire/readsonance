@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use readsonance_book::Locator;
 use readsonance_director::{Config, PlayId, Signal, Source, SourceKind, Status};
-use readsonance_library::{BookId, LocalTrack};
-use readsonance_music::catalog::{CatalogTrack, read_catalog};
+use readsonance_library::{BookId, LocalTrack, OwnVideo, TrackChoices, Twin};
+use readsonance_music::catalog::{CatalogTrack, Name, TrackId, VideoId, read_catalog};
 use readsonance_music::vocabulary::Style;
 use readsonance_playback::{Conductor, Input, Order, Pool};
 use readsonance_scenes::{CueSheet, Scene};
@@ -95,7 +95,7 @@ impl Test {
             orders: Vec::new(),
         };
         let catalog = [video("battle", BATTLE), video("rest", REST)];
-        let pool = Pool::new(&catalog, vec![file("battle", 1)], &BTreeMap::new());
+        let pool = Pool::new(&catalog, vec![file("battle", 1)], vec![], &BTreeMap::new());
         test.does(Input::Pool(Arc::new(pool)));
         test.does(Input::Available(SourceKind::Files, true));
         test.does(Input::Available(SourceKind::Youtube, true));
@@ -280,4 +280,72 @@ fn the_view_names_the_track_and_the_volume_reaches_both_players() {
     );
     test.does(Input::Volume(f32::NAN));
     assert!((test.conductor.view().volume - 1.0).abs() < f32::EPSILON);
+}
+
+fn own_video(twin: Twin) -> OwnVideo {
+    let video = VideoId::try_from("rest0000000".to_owned()).unwrap();
+    OwnVideo {
+        id: TrackId::of_video(&video),
+        video,
+        title: Name::try_from("Rest".to_owned()).unwrap(),
+        twin,
+    }
+}
+
+/// The music of a person with one file and at most one video. All of it fits a rest.
+fn own_pool(video: Option<OwnVideo>) -> Input {
+    let claims = format!(r#"{{"tags":{REST},"vocals":"none"}}"#);
+    let said = |id: &TrackId| {
+        let choice = TrackChoices {
+            claims: serde_json::from_str(&claims).unwrap(),
+            ..TrackChoices::default()
+        };
+        (id.clone(), choice)
+    };
+    let file = file("rest", 1);
+    let ids = [Some(&file.id), video.as_ref().map(|video| &video.id)];
+    let choices = ids.into_iter().flatten().map(said).collect();
+    let pool = Pool::new(&[], vec![file], video.into_iter().collect(), &choices);
+    Input::Pool(Arc::new(pool))
+}
+
+/// Only the video of the person can play, and it does.
+fn play_own_video() -> (Test, PlayId) {
+    let mut test = Test::new();
+    test.does(Input::Available(SourceKind::Files, false));
+    test.does(own_pool(Some(own_video(Twin::Nobody))));
+    let (play, source) = test.read(SCENE).play();
+    assert_eq!(source.kind(), SourceKind::Youtube);
+    test.does(Input::Heard(play, Signal::Sounding));
+    (test, play)
+}
+
+#[test]
+fn a_video_stops_when_the_person_removes_it() {
+    let (mut test, play) = play_own_video();
+    test.does(own_pool(None));
+    let stop = (SourceKind::Youtube, Order::Stop(play));
+    assert_eq!(test.orders, [stop]);
+    assert_eq!(test.conductor.view().track, None);
+}
+
+#[test]
+fn a_video_goes_on_when_the_person_joins_it_with_a_file() {
+    let (mut test, play) = play_own_video();
+    let twin = file("rest", 1).id;
+    test.does(own_pool(Some(own_video(Twin::Track(twin.clone())))));
+    assert_eq!(test.orders, []);
+    test.wait(20);
+    assert_eq!(test.orders, []);
+
+    // The person sees one track now, and does not want it.
+    let blocked = TrackChoices {
+        blocked: true,
+        ..TrackChoices::default()
+    };
+    let choices = [(twin.clone(), blocked)].into();
+    let videos = vec![own_video(Twin::Track(twin))];
+    let pool = Pool::new(&[], vec![file("rest", 1)], videos, &choices);
+    test.does(Input::Pool(Arc::new(pool)));
+    assert_eq!(test.orders, [(SourceKind::Youtube, Order::Stop(play))]);
 }

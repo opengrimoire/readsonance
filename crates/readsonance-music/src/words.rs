@@ -15,7 +15,7 @@ use crate::vocabulary::Setting::{
     Castle, Desert, Forest, Mountain, Night, Rain, Ruins, SacredPlace, Sea, Snow, Tavern,
     Technology, Town,
 };
-use crate::vocabulary::{Function, Style, Tags, Vocals};
+use crate::vocabulary::{Amount, Function, Mood, Style, Tags, Vocals};
 
 /// How sure a word is. A title can be a joke or the name of a place.
 const TRUST: f32 = 0.7;
@@ -697,28 +697,34 @@ pub fn guess<'text>(title: &str, around: impl IntoIterator<Item = &'text str>) -
         is_loop: has(&title, LOOP),
         ..Guess::default()
     };
-    let mut functions = Vec::new();
     for (tag, entries) in TITLES {
         if has(&title, entries) {
             guess.tags.set(*tag, TRUST);
-            if let Tag::Function(function) = tag {
-                functions.push(*function);
-            }
         }
     }
-    if !functions.is_empty() {
-        let count = functions.len() as f32;
-        let mut sum = [0.0; 3];
-        for function in functions {
-            for (sum, value) in sum.iter_mut().zip(usual(function)) {
-                *sum += value;
-            }
-        }
-        for (tag, sum) in [Tag::Mood, Tag::Energy, Tag::Tension].into_iter().zip(sum) {
-            guess.tags.set(tag, sum / count);
-        }
-    }
+    guess.tags = usual_levels(&guess.tags);
     guess
+}
+
+/// Fills an unknown mood, energy or tension with the usual one of the functions. The tags stay as
+/// they are without a function.
+pub fn usual_levels(tags: &Tags) -> Tags {
+    let mut tags = tags.clone();
+    if tags.functions.is_empty() {
+        return tags;
+    }
+    let count = tags.functions.len() as f32;
+    let mut sum = [0.0; 3];
+    for function in tags.functions.keys() {
+        for (sum, value) in sum.iter_mut().zip(usual(*function)) {
+            *sum += value;
+        }
+    }
+    let [mood, energy, tension] = sum.map(|sum| sum / count);
+    tags.mood = tags.mood.or(Some(Mood::clamped(mood)));
+    tags.energy = tags.energy.or(Some(Amount::clamped(energy)));
+    tags.tension = tags.tension.or(Some(Amount::clamped(tension)));
+    tags
 }
 
 fn vocals(text: &str) -> Option<Vocals> {
@@ -764,6 +770,21 @@ pub fn is_soundtrack_of(album: &str, work: &str) -> bool {
         .split(' ')
         .chain(after.split(' '))
         .all(|word| word.is_empty() || ALBUM.contains(&word))
+}
+
+/// The words of an album without those around them that say "original soundtrack". Empty when
+/// nothing is left.
+pub fn soundtrack_name(album: &str) -> String {
+    let words = words(album);
+    let all: Vec<&str> = words.split_whitespace().collect();
+    let is_own = |word: &&str| !ALBUM.contains(word);
+    let first = all.iter().position(is_own);
+    let last = all.iter().rposition(is_own);
+    first
+        .zip(last)
+        .and_then(|(first, last)| all.get(first..=last))
+        .unwrap_or_default()
+        .join(" ")
 }
 
 /// The usual mood, energy and tension of the music for a function.

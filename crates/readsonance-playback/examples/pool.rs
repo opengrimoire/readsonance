@@ -77,7 +77,7 @@ async fn report(name: &str, library: &Library) -> Result<(), Box<dyn Error>> {
     let tracks = library.local_tracks().await?;
     let read = start.elapsed();
     let choices = library.track_choices().await?;
-    let pool = Pool::new(&catalog, tracks, &choices);
+    let pool = Pool::new(&catalog, tracks, vec![], &choices);
     println!(
         "{name}: {} tracks, read in {read:?}, ready in {:?}",
         pool.tracks().len(),

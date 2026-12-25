@@ -1,16 +1,17 @@
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncWrite, split};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use crate::frame::{FrameError, read_frame, write_frame};
 use crate::link::{Link, Stream, is_ours};
 use crate::mark::Mark;
-use crate::message::{Answer, Order, PROTOCOL, Refusal, Signal, ToApp, ToExtension};
+use crate::message::{Answer, Order, PROTOCOL, Refusal, Signal, ToApp, ToExtension, Video};
 
 /// How long a mark is good.
 const MARK_LIFE: Duration = Duration::from_secs(120);
@@ -59,6 +60,27 @@ pub enum Report {
     Over,
 }
 
+/// The person pressed the button that adds the video of a page.
+#[derive(Debug)]
+pub struct Addition {
+    /// The video.
+    pub video: Video,
+    /// The title of the page. Anything can be in it.
+    pub title: String,
+    answer: oneshot::Sender<Answer>,
+}
+
+impl Addition {
+    /// Tells the person whether the video is new. Without an answer, they see that it failed.
+    pub fn stored(self, is_new: bool) {
+        let answer = if is_new { Answer::Added } else { Answer::Known };
+        // The browser can be gone already.
+        let _ = self.answer.send(answer);
+    }
+}
+
+type Additions = Arc<dyn Fn(Addition) + Send + Sync>;
+
 enum Command {
     Begin(Mark),
     Order(Order),
@@ -75,7 +97,8 @@ pub struct Browser {
 }
 
 impl Browser {
-    /// Starts to listen for the extension. `folder` belongs to the link alone.
+    /// Starts to listen for the extension. `folder` belongs to the link alone. An addition can
+    /// come without a session, and it never changes one.
     ///
     /// # Errors
     ///
@@ -84,7 +107,11 @@ impl Browser {
     /// # Panics
     ///
     /// It needs a Tokio runtime with input and time.
-    pub fn start(folder: &Path, reports: impl FnMut(Report) + Send + 'static) -> io::Result<Self> {
+    pub fn start(
+        folder: &Path,
+        reports: impl FnMut(Report) + Send + 'static,
+        additions: impl Fn(Addition) + Send + Sync + 'static,
+    ) -> io::Result<Self> {
         let link = Link::open(folder)?;
         let (commands, inbox) = mpsc::unbounded_channel();
         let (status, watcher) = watch::channel(Status::Idle);
@@ -94,6 +121,7 @@ impl Browser {
             connections: 0,
             status,
             reports: Box::new(reports),
+            additions: Arc::new(additions),
             events,
         };
         tokio::spawn(session.run(link, inbox, news));
@@ -171,6 +199,7 @@ struct Session {
     connections: u64,
     status: watch::Sender<Status>,
     reports: Box<dyn FnMut(Report) + Send>,
+    additions: Additions,
     events: mpsc::Sender<Event>,
 }
 
@@ -181,7 +210,7 @@ impl Session {
         mut commands: mpsc::UnboundedReceiver<Command>,
         mut events: mpsc::Receiver<Event>,
     ) {
-        let strangers = std::sync::Arc::new(tokio::sync::Semaphore::new(STRANGERS));
+        let strangers = Arc::new(tokio::sync::Semaphore::new(STRANGERS));
         loop {
             let deadline = match &self.state {
                 State::Waiting { until, .. } => Some(*until),
@@ -200,7 +229,12 @@ impl Session {
                     Ok(stream) => {
                         // Without a free place, the connection closes here.
                         if let Ok(place) = strangers.clone().try_acquire_owned() {
-                            let greeting = greet(stream, link.key().clone(), self.events.clone());
+                            let greeting = greet(
+                                stream,
+                                link.key().clone(),
+                                self.events.clone(),
+                                Arc::clone(&self.additions),
+                            );
                             tokio::spawn(async move {
                                 greeting.await;
                                 drop(place);
@@ -248,7 +282,7 @@ impl Session {
                         self.enter(State::Idle);
                     }
                 }
-                ToApp::Hello { .. } => self.enter(State::Idle),
+                ToApp::Hello { .. } | ToApp::Add { .. } => self.enter(State::Idle),
                 ToApp::Strange => {
                     self.enter(State::Idle);
                     self.status.send_replace(Status::Strange);
@@ -322,26 +356,50 @@ async fn wait(deadline: Option<Instant>) {
 }
 
 /// Learns who connected. A connection that does not say it in time closes.
-async fn greet(mut stream: Stream, key: Mark, events: mpsc::Sender<Event>) {
+async fn greet(mut stream: Stream, key: Mark, events: mpsc::Sender<Event>, additions: Additions) {
     if !is_ours(&mut stream, &key).await {
         return;
     }
     let Ok(Ok(Some(bytes))) = timeout(PATIENCE, read_frame(&mut stream)).await else {
         return;
     };
-    if let Ok(ToApp::Hello { protocol, mark }) = ToApp::read(&bytes) {
-        let hello = Event::Hello {
-            stream,
-            protocol,
-            mark,
-        };
-        let _ = events.send(hello).await;
+    match ToApp::read(&bytes) {
+        Ok(ToApp::Hello { protocol, mark }) => {
+            let hello = Event::Hello {
+                stream,
+                protocol,
+                mark,
+            };
+            let _ = events.send(hello).await;
+        }
+        Ok(ToApp::Add { protocol, .. }) if protocol != PROTOCOL => {
+            refuse(stream, Refusal::Version).await;
+        }
+        Ok(ToApp::Add { video, title, .. }) => {
+            let (answer, stored) = oneshot::channel();
+            additions(Addition {
+                video,
+                title,
+                answer,
+            });
+            let answer = match timeout(PATIENCE, stored).await {
+                Ok(Ok(answer)) => answer,
+                Ok(Err(_)) | Err(_) => Answer::Refused {
+                    reason: Refusal::Failed,
+                },
+            };
+            answer_and_close(stream, answer).await;
+        }
+        Ok(ToApp::Signal { .. } | ToApp::Strange) | Err(_) => {}
     }
 }
 
-async fn refuse(mut stream: Stream, reason: Refusal) {
-    let answer = ToExtension::Answer(Answer::Refused { reason });
-    if say(&mut stream, &answer).await.is_ok() {
+async fn refuse(stream: Stream, reason: Refusal) {
+    answer_and_close(stream, Answer::Refused { reason }).await;
+}
+
+async fn answer_and_close(mut stream: Stream, answer: Answer) {
+    if say(&mut stream, &ToExtension::Answer(answer)).await.is_ok() {
         // The other side closes when it reads the answer. A pipe that closes first loses it.
         let _ = timeout(PATIENCE, read_frame(&mut stream)).await;
     }

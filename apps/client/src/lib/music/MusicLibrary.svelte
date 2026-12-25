@@ -14,6 +14,7 @@
     MusicOverview,
     ScanStatus,
     TrackEntry,
+    VideoEntry,
   } from "../backend/types.ts";
   import { t } from "../i18n/index.svelte.ts";
   import { Latest } from "../latest.ts";
@@ -22,9 +23,11 @@
   import Button from "../ui/Button.svelte";
   import Confirm from "../ui/Confirm.svelte";
   import IconButton from "../ui/IconButton.svelte";
+  import { YoutubeView } from "../youtube.svelte.ts";
   import type { Album } from "./albums.ts";
   import { albumsOf, findTracks } from "./albums.ts";
   import TagEditor from "./TagEditor.svelte";
+  import Videos from "./Videos.svelte";
   import YoutubeSetup from "./YoutubeSetup.svelte";
 
   interface Props {
@@ -35,15 +38,23 @@
 
   const { backend, notices, onclose }: Props = $props();
 
+  /** The tracks whose tags are open. */
+  interface Editing {
+    readonly name: string;
+    readonly tracks: readonly string[];
+    readonly artists: readonly string[];
+  }
+
   /** The search opens the albums of its results up to this number of tracks. */
   const MOST_OPEN = 200;
 
   let overview = $state.raw<MusicOverview | null>(null);
   let tracks = $state.raw<readonly TrackEntry[]>([]);
+  let videos = $state.raw<readonly VideoEntry[]>([]);
   let scan = $state.raw<ScanStatus>({ state: "idle" });
   let query = $state("");
   let toRemove = $state.raw<MusicFolder | null>(null);
-  let editing = $state.raw<{ name: string; tracks: readonly TrackEntry[] } | null>(null);
+  let editing = $state.raw<Editing | null>(null);
   /** The albums that the person opened. */
   const opened = new SvelteSet<string | null>();
 
@@ -60,9 +71,17 @@
   const analysis = new AnalysisView(backend, "music", explain);
   $effect(() => analysis.follow());
 
+  // svelte-ignore state_referenced_locally
+  const youtube = new YoutubeView(backend, explain);
+  $effect(() => youtube.follow());
+
   // A scan changes the tracks many times, and a large list takes a moment.
   const refresh = new Latest<object>(async () => {
-    [overview, tracks] = await Promise.all([backend.musicOverview(), backend.listTracks()]);
+    [overview, tracks, videos] = await Promise.all([
+      backend.musicOverview(),
+      backend.listTracks(),
+      backend.listVideos(),
+    ]);
   }, explain);
 
   $effect(() => {
@@ -103,6 +122,11 @@
     refresh.set({});
   }
 
+  function edit(name: string, all: readonly TrackEntry[]): void {
+    const artists = [...new Set(all.flatMap((track) => track.artist ?? []))];
+    editing = { name, tracks: all.map((track) => track.id), artists };
+  }
+
   function nameOf(album: Album): string {
     return album.name ?? t("tracks.noAlbum");
   }
@@ -114,6 +138,21 @@
     return track.vocals === "speech" ? t("tracks.speech") : null;
   }
 </script>
+
+{#snippet online()}
+  <YoutubeSetup {youtube} onfail={explain} />
+  <!-- Another device can add videos that this one cannot play. -->
+  {#if youtube.overview || videos.length > 0}
+    <Videos
+      {backend}
+      {videos}
+      onedit={(video) => {
+        editing = { name: video.title, tracks: [video.track], artists: [] };
+      }}
+      onfail={explain}
+    />
+  {/if}
+{/snippet}
 
 <main>
   <header>
@@ -142,7 +181,7 @@
         {t("tracks.add")}
       </Button>
     </section>
-    <YoutubeSetup {backend} onfail={explain} />
+    {@render online()}
   {:else if overview}
     <ul class="folders">
       {#each overview.folders as folder (folder.id)}
@@ -178,7 +217,7 @@
       {/if}
     </div>
 
-    <YoutubeSetup {backend} onfail={explain} />
+    {@render online()}
 
     {#if !["idle", "complete"].includes(analysis.status.state)}
       <section class="analysis"><AnalysisState subject="music" {analysis} /></section>
@@ -232,7 +271,7 @@
                   onclick={() => {
                     // A search shows a part of the album, and the change is about all of it.
                     const all = tracks.filter((track) => track.album === album.name);
-                    editing = { name: nameOf(album), tracks: all };
+                    edit(nameOf(album), all);
                   }}
                 />
               {/if}
@@ -245,7 +284,7 @@
                     <button
                       type="button"
                       onclick={() => {
-                        editing = { name: track.title, tracks: [track] };
+                        edit(track.title, [track]);
                       }}
                     >
                       <span class="number">{track.number ?? ""}</span>
@@ -282,6 +321,7 @@
     {backend}
     name={editing.name}
     tracks={editing.tracks}
+    artists={editing.artists}
     onclose={() => {
       editing = null;
     }}

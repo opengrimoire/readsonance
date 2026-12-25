@@ -12,12 +12,22 @@ import {
   type BrowserContext,
   type CDPSession,
   type Page,
+  type Worker,
 } from "@playwright/test";
 
+import english from "../public/_locales/en/messages.json" with { type: "json" };
 import { PROGRAMS } from "./build.ts";
 import { PAGE } from "./youtube.ts";
 
 const EXTENSION = fileURLToPath(new URL("../dist", import.meta.url));
+
+/** The texts of the extension in the language of the test browser. */
+export const TEXTS = {
+  added: english.added.message,
+  known: english.known.message,
+  noVideo: english.noVideo.message,
+  noApp: english.noApp.message,
+};
 
 /** What Playwright turns off, although a normal browser has it. */
 const NORMAL = [
@@ -135,6 +145,32 @@ export class Stage {
     const tab = new Tab(page, await this.context.newCDPSession(page));
     await page.goto(address);
     return tab;
+  }
+
+  /**
+   * Presses the button of the extension for the tab in front. No test can reach the toolbar, so the
+   * event of the browser stands in for the press.
+   */
+  async press(): Promise<void> {
+    const worker = await this.#worker();
+    await worker.evaluate(`(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      chrome.action.onClicked.dispatch(tab);
+    })()`);
+  }
+
+  /** What the button shows for the tab in front. */
+  async button(): Promise<{ text: string; title: string }> {
+    const worker = await this.#worker();
+    return worker.evaluate(`(async () => {
+      const [{ id: tabId }] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      const { getBadgeText, getTitle } = chrome.action;
+      return { text: await getBadgeText({ tabId }), title: await getTitle({ tabId }) };
+    })()`);
+  }
+
+  async #worker(): Promise<Worker> {
+    return this.context.serviceWorkers()[0] ?? this.context.waitForEvent("serviceworker");
   }
 
   /** Opens the tab of a session, as the app does. */

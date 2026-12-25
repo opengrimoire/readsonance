@@ -9,6 +9,7 @@ mod reading;
 mod resources;
 mod settings;
 mod state;
+mod videos;
 mod youtube;
 
 use std::path::PathBuf;
@@ -94,6 +95,11 @@ pub fn run() -> Result<(), tauri::Error> {
             music::correct_tracks,
             music::player_view,
             music::control_player,
+            videos::list_videos,
+            videos::add_videos,
+            videos::rename_video,
+            videos::remove_video,
+            videos::set_twin,
             youtube::youtube_overview,
             youtube::choose_browser,
             youtube::start_youtube,

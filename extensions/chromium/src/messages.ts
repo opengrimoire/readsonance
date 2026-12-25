@@ -4,7 +4,7 @@
  */
 
 /** The version of the messages. The app and the extension must have the same one. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 /** What the app asks for. */
 export type Order =
@@ -36,7 +36,23 @@ export type Signal = (typeof SIGNALS)[number];
 export type ToApp =
   | { type: "hello"; protocol: number; mark: string }
   | { type: "signal"; play: number; signal: Signal }
-  | { type: "strange" };
+  | { type: "strange" }
+  | { type: "add"; protocol: number; video: string; title: string };
+
+/** What the app says about a video that the person adds. */
+export type Answer = "added" | "known" | "version" | "failed";
+
+/** The video of a page, for the person who adds it. */
+export interface Found {
+  video: string;
+  title: string;
+}
+
+/** The question of the worker to the page. */
+export const WHICH = "which-video";
+
+/** The app refuses a title with more characters. */
+export const LONGEST_TITLE = 300;
 
 /** A video that the app wants in the tab. */
 export interface Wanted {
@@ -109,6 +125,30 @@ export function readFromApp(value: unknown): FromApp | undefined {
     default:
       return undefined;
   }
+}
+
+/** Checks the answer of the app about a new video. */
+export function readAnswer(value: unknown): Answer | undefined {
+  const message = fields(value);
+  switch (message?.["type"]) {
+    case "added":
+    case "known":
+      return message["type"];
+    case "refused": {
+      const reason = message["reason"];
+      return reason === "version" || reason === "failed" ? reason : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** Checks what a page says about its video. */
+export function readFound(value: unknown): Found | undefined {
+  const { video, title } = fields(value) ?? {};
+  if (!isVideo(video) || typeof title !== "string") return undefined;
+  const characters = Array.from(title.toWellFormed());
+  return { video, title: characters.slice(0, LONGEST_TITLE).join("") };
 }
 
 /** Checks a message from the page, which is the part that a hostile site could reach. */

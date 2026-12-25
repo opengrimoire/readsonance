@@ -213,7 +213,7 @@ fn read_set<T: DeserializeOwned + Ord>(
 }
 
 /// Stores the texts that find the same track on another device, where it has another ID.
-async fn describe(writer: &mut Writer, track: &TrackId) -> Result<(), LibraryError> {
+pub(super) async fn describe(writer: &mut Writer, track: &TrackId) -> Result<(), LibraryError> {
     let row =
         sqlx::query("SELECT title, artist, album, identity, seconds FROM tracks WHERE id = ?")
             .bind(track.as_str())

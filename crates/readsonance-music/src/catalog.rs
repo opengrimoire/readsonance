@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use crate::vocabulary::{Instrument, Style, Tags, Vocals};
@@ -66,8 +67,7 @@ macro_rules! checked_text {
 pub(crate) use checked_text;
 
 checked_text! {
-    /// The ID of a track in Readsonance: 12 lowercase letters or digits. It never changes and says
-    /// nothing about the track.
+    /// The ID of a track in Readsonance: 12 lowercase letters or digits. It never changes.
     TrackId, "track ID", |text| {
         text.len() == 12 && text.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
     }
@@ -110,6 +110,19 @@ checked_text! {
         !text.trim().is_empty()
             && text.chars().count() <= LONGEST_NAME
             && !text.chars().any(char::is_control)
+    }
+}
+
+impl TrackId {
+    /// The ID of a video that a person added. Every device gives the same one.
+    pub fn of_video(video: &VideoId) -> Self {
+        let hash = Sha256::digest(format!("youtube:{video}"));
+        Self(
+            hash.iter()
+                .take(6)
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+        )
     }
 }
 

@@ -16,6 +16,7 @@ import type {
   Subject,
   TrackEntry,
   Unsubscribe,
+  VideoEntry,
   YoutubeOverview,
   YoutubeStatus,
 } from "./types.ts";
@@ -107,6 +108,16 @@ export const tauriBackend: Backend = {
   onYoutubeChanged: (listener): Promise<Unsubscribe> =>
     listen<YoutubeStatus>("youtube-changed", (event) => {
       listener(event.payload);
+    }),
+
+  listVideos: () => call<VideoEntry[]>("list_videos"),
+  addVideos: (videos) => call<undefined>("add_videos", { videos }),
+  renameVideo: (video, title) => call<undefined>("rename_video", { video, title }),
+  removeVideo: (video) => call<undefined>("remove_video", { video }),
+  setTwin: (video, twin) => call<undefined>("set_twin", { video, twin }),
+  onVideoAdded: (listener): Promise<Unsubscribe> =>
+    listen("video-added", () => {
+      listener();
     }),
 
   readSetting: (name: SettingName) => call<unknown>("read_setting", { name }),

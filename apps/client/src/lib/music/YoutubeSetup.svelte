@@ -1,20 +1,20 @@
 <script lang="ts">
   import Settings from "@lucide/svelte/icons/settings-2";
 
-  import type { Backend, BrowserKind } from "../backend/types.ts";
+  import type { BrowserKind } from "../backend/types.ts";
   import { t } from "../i18n/index.svelte.ts";
   import Button from "../ui/Button.svelte";
   import Choice from "../ui/Choice.svelte";
   import CopyText from "../ui/CopyText.svelte";
   import IconButton from "../ui/IconButton.svelte";
-  import { YoutubeView } from "../youtube.svelte.ts";
+  import type { YoutubeView } from "../youtube.svelte.ts";
 
   interface Props {
-    backend: Backend;
+    youtube: YoutubeView;
     onfail: (reason: unknown) => void;
   }
 
-  const { backend, onfail }: Props = $props();
+  const { youtube, onfail }: Props = $props();
 
   /** The page with the extensions of each browser. Another program cannot open it. */
   const PAGES: Readonly<Record<BrowserKind, string>> = {
@@ -23,11 +23,6 @@
     chromium: "chrome://extensions",
     edge: "edge://extensions",
   };
-
-  // The backend is the same one while the app runs.
-  // svelte-ignore state_referenced_locally
-  const youtube = new YoutubeView(backend, onfail);
-  $effect(() => youtube.follow());
 
   let isOpen = $state(false);
 
@@ -42,6 +37,12 @@
     if (youtube.status === "idle") return chosen && youtube.isSetUp ? chosen.name : "";
     return t(`youtube.${youtube.status}`, { page });
   });
+
+  function open(): void {
+    isOpen = true;
+    const [only, ...others] = usable;
+    if (only && others.length === 0 && !chosen) youtube.choose(only.kind);
+  }
 </script>
 
 {#snippet start(kind: "normal" | "main")}
@@ -70,13 +71,7 @@
           }}
         />
       {:else if !isOpen}
-        <Button
-          onclick={() => {
-            isOpen = true;
-          }}
-        >
-          {t("youtube.setup")}
-        </Button>
+        <Button onclick={open}>{t("youtube.setup")}</Button>
       {/if}
     </div>
 
