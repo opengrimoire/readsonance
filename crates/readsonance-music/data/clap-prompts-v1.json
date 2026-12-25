@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "templates": ["{} music", "this is {} music", "a soundtrack with {} music"],
+  "scales": {
+    "mood": {
+      "low": ["sad", "dark and gloomy", "melancholic", "sinister"],
+      "high": ["happy", "bright and cheerful", "joyful", "hopeful and uplifting"]
+    },
+    "energy": {
+      "low": ["calm and quiet", "slow and soft", "still ambient", "gentle"],
+      "high": ["energetic", "fast and loud", "powerful and intense", "driving"]
+    },
+    "tension": {
+      "low": ["relaxing", "peaceful", "carefree", "comforting"],
+      "high": ["tense", "suspenseful", "threatening", "anxious"]
+    }
+  },
+  "functions": {
+    "combat": ["epic battle", "aggressive fight", "war drums and brass action"],
+    "chase": ["fast chase scene", "urgent running action", "frantic escape"],
+    "danger": ["horror", "menacing and scary", "ominous suspense"],
+    "mystery": ["mysterious", "strange and secretive investigation", "eerie puzzling"],
+    "grief": ["mournful", "sad funeral", "sorrowful and tragic"],
+    "romance": ["romantic love", "tender love theme", "sensual and affectionate"],
+    "wonder": ["magical and wondrous", "awe-inspiring", "enchanting fantasy"],
+    "triumph": ["triumphant victory", "heroic fanfare", "glorious"],
+    "travel": ["adventurous journey", "travelling on the open road", "exploration theme"],
+    "rest": ["peaceful sleep", "soothing lullaby", "calm resting"],
+    "daily_life": ["light everyday life", "casual easygoing town theme", "pleasant background"],
+    "comedy": ["funny comedy", "silly cartoon", "playful and quirky"],
+    "ceremony": ["solemn ceremonial", "church hymn or wedding", "royal procession"]
+  },
+  "settings": {
+    "tavern": ["medieval tavern", "folk pub"],
+    "town": ["village market", "town square"],
+    "castle": ["royal castle", "noble court"],
+    "forest": ["enchanted forest", "nature and woodland"],
+    "sea": ["ocean voyage", "pirate and sailor"],
+    "mountain": ["majestic mountain landscape", "wide open highland"],
+    "desert": ["arid desert", "desert caravan"],
+    "snow": ["winter snow", "cold icy"],
+    "ruins": ["ancient ruins", "dark cave and dungeon"],
+    "sacred_place": ["cathedral", "temple and sacred"],
+    "night": ["quiet night", "nocturne"],
+    "rain": ["rainy day", "thunderstorm"],
+    "technology": ["mechanical industrial", "laboratory and computer"]
+  },
+  "colors": {
+    "medieval": ["medieval", "renaissance lute and recorder"],
+    "classical": ["classical period orchestra", "eighteenth century chamber"],
+    "modern": ["modern pop", "contemporary beat"],
+    "futuristic": ["futuristic science fiction", "cyberpunk synthesizer"],
+    "east_asian": ["traditional Japanese", "traditional Chinese"],
+    "nordic": ["viking nordic", "Scandinavian folk"],
+    "celtic": ["celtic", "Irish folk"],
+    "middle_eastern": ["Arabic", "Middle Eastern"],
+    "western_frontier": ["wild west", "western cowboy"]
+  },
+  "instruments": {
+    "strings": ["string orchestra", "orchestral strings"],
+    "solo_strings": ["solo violin", "solo cello"],
+    "piano": ["solo piano", "piano"],
+    "acoustic_guitar": ["acoustic guitar", "lute"],
+    "electric_guitar": ["electric guitar", "distorted guitar"],
+    "harp": ["harp"],
+    "flute": ["flute", "tin whistle"],
+    "woodwinds": ["clarinet", "oboe and bassoon"],
+    "brass": ["brass section", "trumpet and french horn"],
+    "choir": ["choir", "choral"],
+    "organ": ["church organ", "organ"],
+    "drums": ["drums", "percussion"],
+    "bells": ["music box", "bells and celesta"],
+    "accordion": ["accordion"],
+    "synthesizer": ["synthesizer", "electronic"],
+    "east_asian_traditional": ["koto and shakuhachi", "erhu and pipa"]
+  },
+  "vocals": {
+    "none": ["instrumental", "instrumental without singing"],
+    "wordless": ["wordless choir", "vocalise without words"],
+    "lyrics": ["pop song with a singer and lyrics", "singing voice song", "vocal song"],
+    "speech": ["people talking and speech", "spoken dialogue and narration", "audio drama speech"]
+  }
+}

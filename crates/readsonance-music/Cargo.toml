@@ -11,6 +11,10 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+readsonance-models.workspace = true
+rustfft.workspace = true
+symphonia.workspace = true
+symphonia-adapter-libopus.workspace = true
 thiserror.workspace = true
 
 [lints]
