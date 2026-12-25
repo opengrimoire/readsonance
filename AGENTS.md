@@ -2,7 +2,7 @@
 
 Readsonance is an e-reader that plays a soundtrack chosen for what you are reading. It understands the text, follows your position and picks music that fits the scene, from YouTube, local files and later Spotify. It is a free, open-source (AGPL 3.0), local-first app for desktop and mobile.
 
-The prototype is not built yet.
+The prototype is in progress. It has no release.
 
 ## How to read this file
 
@@ -34,13 +34,13 @@ The music matching is the product. The reader around it must be good, but it is 
 - It converts PDF files intelligently to a reflowable e-reader format.
 - Physical e-readers stay in mind in every design, even before there is one to test with.
 - Manga and manhwa, with music that follows the scroll, come much later, because the experience is hard to do well.
-
-**Proposed:**
-
 - The app never removes DRM. It opens files without DRM, such as the EPUB files that some stores sell.
 - Book text never leaves the device. An analysis can be shared only as positions and tags, without any text.
 - A wrong song is worse than no song. The app keeps the current track, or stays silent, when no track fits.
 - The user can always see why a track plays, change it and lock it.
+
+**Proposed:**
+
 - Most e-readers have no speakers, so the phone or computer plays the music while the e-reader sends its position.
 
 ## Architecture
@@ -49,18 +49,17 @@ The music matching is the product. The reader around it must be good, but it is 
 
 - The app has no YouTube player, because a visible video ruins the reading. YouTube plays in a normal browser tab on the computer, and a small browser extension of this project controls it.
 - A reader on any device can control the music of a paired computer. A phone alone plays its local files.
-
-**Proposed:**
-
 - Tauri v2 with Svelte 5. An EPUB is web content, so the app needs a web view on every platform anyway.
 - The reader uses `foliate-js` (MIT) at a pinned commit, because its API is not stable. A strict content policy blocks scripts from books.
 - Domain logic lives in Rust crates that do not depend on Tauri: books, scene analysis, music data, matching and the playback director. The interface shows their state and sends commands.
 - Scenes and tracks are described with one small, versioned vocabulary: mood, energy, tension, setting, function and instruments. Matching compares those tags, so the data stays small, editable and independent of any model.
-- Music data is a set of small static files with tags and links, never audio. The first delivery is over HTTPS, and contributions are pull requests. BitTorrent makes sense only if the project later shares freely licensed audio.
+- Music data is a set of small static files with tags and links, never audio.
 - The playback director runs on the device that makes the sound, and there is only one for a reading session. The device that reads sends its position, the scene tags and the buttons that the person presses.
 - Every book format, PDF included, becomes an EPUB when it is imported. The reader, the positions and the analysis know only EPUB.
 - Sync is small and goes directly between the paired devices of one person on the local network, without a server. It carries positions, choices, themes and analysis. Books travel only by choice, and music never does.
 - A track has its own ID and can have many sources. MusicBrainz IDs and file paths are never required to identify it.
+
+**Proposed:** the first delivery of music data beyond the app is over HTTPS, and contributions are pull requests. BitTorrent makes sense only if the project later shares freely licensed audio.
 
 **Open:** the license of the music data.
 
@@ -103,4 +102,16 @@ The YouTube rules come from its [terms of service](https://www.youtube.com/stati
 - Write documentation in simplified technical English: short sentences, active voice and one idea per sentence.
 - Use sentence case. Do not hard-wrap paragraphs. Do not use em dashes or double dashes in prose.
 - `goal/` holds local planning notes and is ignored by Git. Never commit it or link to it from tracked files.
-- Add build, test and check commands to this file when they exist.
+- Keep the commands below current.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `pnpm install` | Installs the development packages. Install scripts stay off. |
+| `pnpm run setup:hooks` | Turns on the check of commit messages. Run it once per checkout. |
+| `pnpm run format` | Formats Rust, TypeScript and Python. |
+| `pnpm run validate` | Runs every check: format, lint, types, commit messages, licenses, audits and tests. Run it before each push. |
+| `pnpm run test:rust`, `test:web`, `test:py` | Runs the tests of one language. |
+
+`validate` needs `cargo-deny` (`cargo install --locked cargo-deny`) and `uv`. CI runs `validate` on Linux and the Rust tests on Windows, only for pull requests into `dev`.

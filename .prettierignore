@@ -1,0 +1,8 @@
+*.md
+LICENSE
+pnpm-lock.yaml
+goal/
+target/
+**/fixtures/
+**/gen/
+catalog/

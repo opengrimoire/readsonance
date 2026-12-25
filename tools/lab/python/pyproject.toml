@@ -1,0 +1,46 @@
+[project]
+name = "readsonance-lab"
+version = "0.1.0"
+description = "Reference analysis and metrics for the lab. Never shipped."
+requires-python = ">=3.12,<3.14"
+license = "AGPL-3.0-only"
+dependencies = [
+    "numpy>=2.4",
+    "onnxruntime>=1.24",
+    "scikit-learn>=1.8",
+    "soundfile>=0.13",
+    "transformers>=5.0",
+]
+
+[dependency-groups]
+dev = ["mypy>=1.19", "pytest>=9.0", "ruff>=0.15"]
+
+[tool.uv]
+no-build = true
+package = false
+exclude-newer = "3 days"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["ANN", "B", "D", "E", "F", "I", "N", "PTH", "RUF", "S", "SIM", "UP", "W"]
+ignore = ["D100", "D104"]
+
+[tool.ruff.lint.per-file-ignores]
+"test_*.py" = ["D103", "S101"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.mypy]
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["onnxruntime.*", "sklearn.*", "soundfile.*", "transformers.*", "tokenizers.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+[tool.pytest.ini_options]
+testpaths = ["."]

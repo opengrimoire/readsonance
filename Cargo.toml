@@ -1,0 +1,45 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "tools/lab"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "AGPL-3.0-only"
+repository = "https://github.com/opengrimoire/readsonance"
+publish = false
+
+[workspace.dependencies]
+readsonance-book = { path = "crates/readsonance-book" }
+readsonance-director = { path = "crates/readsonance-director" }
+readsonance-music = { path = "crates/readsonance-music" }
+readsonance-scenes = { path = "crates/readsonance-scenes" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.24"
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+panic = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+# Analysis and decoding are too slow to test without optimization.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true
