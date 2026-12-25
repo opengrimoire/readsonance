@@ -64,7 +64,7 @@ impl Library {
         .await?;
         let open = std::mem::take(&mut plan.open);
         let mut scan = Scan {
-            changed: !open.is_empty() || plan != Plan::default(),
+            changed: plan != Plan::default(),
             complete: true,
         };
         self.store_places(&plan).await?;
@@ -91,7 +91,7 @@ impl Library {
             .await?;
             let mut change = self.pool.begin_with("BEGIN IMMEDIATE").await?;
             for file in opened {
-                store_file(&mut change, file).await?;
+                scan.changed |= store_file(&mut change, file).await?;
             }
             change.commit().await?;
         }
@@ -182,12 +182,16 @@ fn read_file(
     }
 }
 
-async fn store_file(connection: &mut SqliteConnection, opened: Opened) -> Result<(), LibraryError> {
+/// Stores an opened file, and says whether something is different.
+async fn store_file(
+    connection: &mut SqliteConnection,
+    opened: Opened,
+) -> Result<bool, LibraryError> {
     let Opened { file, result } = opened;
     let found = &file.file;
     let row = match file.known {
         Some(id) => {
-            sqlx::query("SELECT track, sound FROM music_files WHERE id = ?")
+            sqlx::query("SELECT track, sound, missing, problem FROM music_files WHERE id = ?")
                 .bind(id)
                 .fetch_optional(&mut *connection)
                 .await?
@@ -219,6 +223,14 @@ async fn store_file(connection: &mut SqliteConnection, opened: Opened) -> Result
             None
         }
     };
+    // Each scan tries a file that the system does not let the app read.
+    let is_same = match (&row, problem) {
+        (Some(row), Some(problem)) => {
+            !row.try_get::<bool, _>("missing")?
+                && problem_from(row.try_get("problem")?)? == Some(problem)
+        }
+        _ => false,
+    };
     sqlx::query(
         "INSERT INTO music_files (folder, path, bytes, modified, problem, track, sound)
          VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -235,7 +247,7 @@ async fn store_file(connection: &mut SqliteConnection, opened: Opened) -> Result
     .bind(sound)
     .execute(connection)
     .await?;
-    Ok(())
+    Ok(!is_same)
 }
 
 /// The name of a problem in the database.

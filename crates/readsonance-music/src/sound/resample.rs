@@ -10,8 +10,7 @@ pub(super) fn resample(samples: &[f32], from: u32, to: u32) -> Vec<f32> {
     if from == to || samples.is_empty() {
         return samples.to_vec();
     }
-    let divisor = gcd(from, to);
-    let (step, phases) = ((from / divisor) as usize, (to / divisor) as usize);
+    let (step, phases) = ratio(from, to);
     // Below 1 when the new rate is lower, so high tones do not fold back.
     let cutoff = (f64::from(to) / f64::from(from)).min(1.0);
     let reach = (REACH as f64 / cutoff).ceil() as usize;
@@ -54,6 +53,23 @@ fn filter(fraction: f64, cutoff: f64, reach: usize) -> Vec<f32> {
     weights.iter().map(|weight| (weight / sum) as f32).collect()
 }
 
+/// The most filters for one pair of rates. The usual rates need 640 at most.
+const MOST_PHASES: u32 = 8192;
+
+/// The parts of one old sample between two new ones, and the parts in one old sample.
+///
+/// A file can say an unusual rate, such as 44,099, that needs one filter for each sample of a
+/// second. For a new rate of 48,000, its tones change by less than 0.04 %, which nobody hears.
+fn ratio(from: u32, to: u32) -> (usize, usize) {
+    let divisor = gcd(from, to).max(1);
+    let (step, phases) = (from / divisor, to / divisor);
+    if phases <= MOST_PHASES {
+        return (step as usize, phases as usize);
+    }
+    let step = f64::from(from) * f64::from(MOST_PHASES) / f64::from(to);
+    (step.round().max(1.0) as usize, MOST_PHASES as usize)
+}
+
 fn gcd(left: u32, right: u32) -> u32 {
     if right == 0 {
         left
@@ -81,8 +97,7 @@ pub struct Resampler {
 impl Resampler {
     /// Changes the rate `from` into the rate `to`.
     pub fn new(from: u32, to: u32) -> Self {
-        let divisor = gcd(from, to).max(1);
-        let (step, phases) = ((from / divisor) as usize, (to / divisor) as usize);
+        let (step, phases) = ratio(from, to);
         let cutoff = (f64::from(to) / f64::from(from)).min(1.0);
         let (reach, filters) = if from == to {
             (0, Vec::new())
@@ -190,6 +205,20 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn an_unusual_rate_does_not_need_more_memory() {
+        for from in [8_001, 44_099, 383_999] {
+            let resampler = Resampler::new(from, 48_000);
+            assert_eq!(resampler.filters.len(), MOST_PHASES as usize);
+            let rate = 48_000.0 * resampler.step as f64 / resampler.phases as f64;
+            assert!(
+                (rate / f64::from(from) - 1.0).abs() < 0.0004,
+                "{from}: {rate}"
+            );
+        }
+    }
+
     #[test]
     fn tones_above_the_new_limit_disappear() {
         let output = resample(&tone(40_000.0, 96_000, 96_000), 96_000, 48_000);

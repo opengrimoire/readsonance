@@ -364,7 +364,11 @@ impl<Youtube: FnMut(Order) + Send> Task<Youtube> {
                         let orders = self.conductor.handle(self.clock.now(), input);
                         self.give(orders).await;
                     }
-                    Err(error) => eprintln!("The tracks cannot be read: {error}"),
+                    Err(error) => {
+                        eprintln!("The tracks cannot be read: {error}");
+                        // The next try waits, because the same error can come again.
+                        self.refresh.want(false);
+                    }
                 }
             }
             Message::Broken(play, problem) => {

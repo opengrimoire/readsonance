@@ -384,3 +384,25 @@ async fn a_track_stays_while_a_video_has_the_same_recording() {
     home.library.set_twin(&sea, None).await.unwrap();
     assert_eq!(twin().await, Twin::Nobody);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_that_nobody_can_read_is_not_a_change_each_time() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let home = Home::new("closed").await;
+    home.put("flac.flac", "one.flac");
+    let file = home.music("one.flac");
+    let allow = |mode| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode));
+    allow(0o000).unwrap();
+    home.library
+        .add_music_folder(&home.root.join("music"))
+        .await
+        .unwrap();
+    assert_eq!(home.scan().await, CHANGED);
+    assert_eq!(home.scan().await, NOTHING);
+    assert_eq!(home.files().await[0].3.as_deref(), Some("unreadable"));
+    allow(0o600).unwrap();
+    assert_eq!(home.scan().await, CHANGED);
+    assert_eq!(home.files().await[0].3, None);
+}
