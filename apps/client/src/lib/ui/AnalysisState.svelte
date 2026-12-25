@@ -1,38 +1,42 @@
 <script lang="ts">
-  import type { AnalysisStatus } from "../backend/types.ts";
+  import type { AnalysisView } from "../analysis.svelte.ts";
+  import type { Subject } from "../backend/types.ts";
   import { formatSize, t } from "../i18n/index.svelte.ts";
-  import Button from "../ui/Button.svelte";
+  import Button from "./Button.svelte";
 
   interface Props {
-    status: AnalysisStatus;
-    onresume: () => void;
-    onstop: () => void;
+    /** What the analysis is about. */
+    subject: Subject;
+    analysis: AnalysisView;
   }
 
-  const { status, onresume, onstop }: Props = $props();
+  const { subject, analysis }: Props = $props();
   const id = $props.id();
 
+  const status = $derived(analysis.status);
   const text = $derived.by(() => {
     switch (status.state) {
       case "idle":
         return "";
       case "needs-model":
-        return t("music.askText", { size: formatSize(status.bytes) });
+        return t(`analysis.${subject}.ask`, { size: formatSize(status.bytes) });
       case "downloading":
-        return t("music.downloading", {
+        return t("analysis.downloading", {
           done: formatSize(status.done),
           total: formatSize(status.total),
         });
       case "working":
-        return t("music.reading", { percent: Math.floor(status.done * 100) });
       case "waiting":
-        return t("music.waiting", { percent: Math.floor(status.done * 100) });
+        return t(`analysis.${subject}.${status.state}`, {
+          percent: Math.floor(status.done * 100),
+        });
       case "stopped":
-        return t("music.stopped");
       case "complete":
-        return t("music.complete");
+        return t(`analysis.${subject}.${status.state}`);
       case "failed":
-        return t(`music.failed.${status.problem}`);
+        return status.problem === "content"
+          ? t(`analysis.${subject}.content`)
+          : t(`analysis.failed.${status.problem}`);
     }
   });
   /** How much is done, from 0 to 1, while something runs. */
@@ -46,13 +50,13 @@
   <p id="{id}-text">{text}</p>
   {#if done !== null}
     <progress value={done} aria-labelledby="{id}-text"></progress>
-    <Button onclick={onstop}>{t("music.stop")}</Button>
+    <Button onclick={analysis.stop}>{t("analysis.stop")}</Button>
   {:else if status.state === "needs-model"}
-    <Button kind="main" onclick={onresume}>{t("music.download")}</Button>
+    <Button kind="main" onclick={analysis.resume}>{t("analysis.download")}</Button>
   {:else if status.state === "stopped"}
-    <Button onclick={onresume}>{t("music.continue")}</Button>
+    <Button onclick={analysis.resume}>{t("analysis.continue")}</Button>
   {:else if status.state === "failed"}
-    <Button onclick={onresume}>{t("music.retry")}</Button>
+    <Button onclick={analysis.resume}>{t("analysis.retry")}</Button>
   {/if}
 </div>
 
@@ -61,7 +65,6 @@
     display: grid;
     justify-items: start;
     gap: 12px;
-    padding: 4px 20px 20px;
   }
 
   p {

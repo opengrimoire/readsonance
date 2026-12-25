@@ -85,6 +85,31 @@ const SCREENS: readonly Screen[] = [
     options: { ...READING, analysis: "failed" },
     prepare: openPanel("music.title"),
   },
+  {
+    name: "music",
+    options: {},
+    async prepare(page, texts) {
+      await openPanel("music.title")(page, texts);
+      await page.getByRole("button", { name: /^Lanterns/ }).click();
+      await page.getByRole("button", { name: /^Paper Moon/ }).click();
+    },
+  },
+  { name: "music-empty", options: { music: "none" }, prepare: openPanel("music.title") },
+  {
+    name: "music-working",
+    options: { scan: "running", listening: "ask" },
+    prepare: openPanel("music.title"),
+  },
+  {
+    name: "music-tags",
+    options: {},
+    async prepare(page, texts) {
+      await openPanel("music.title")(page, texts);
+      await page.getByRole("button", { name: /Lanterns.*Soundtrack$/ }).click();
+      await page.getByRole("radio", { name: texts["tags.mood.high"] }).check();
+      await page.getByRole("checkbox", { name: texts["tags.settings.forest"] }).check();
+    },
+  },
 ];
 
 /** The rules of accessibility that the screen breaks. */

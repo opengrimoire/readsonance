@@ -1,18 +1,22 @@
 <script lang="ts" generics="Value extends string">
+  import Group from "./Group.svelte";
+
   interface Props {
     /** What the choice is about. */
     label: string;
     options: readonly { readonly value: Value; readonly label: string }[];
-    value: Value;
+    /** The choice now, or `null` when there is none. */
+    value: Value | null;
     onchange: (value: Value) => void;
+    /** Goes back to the choice of the app. */
+    onreset?: (() => void) | undefined;
   }
 
-  const { label, options, value, onchange }: Props = $props();
+  const { label, options, value, onchange, onreset }: Props = $props();
   const group = $props.id();
 </script>
 
-<fieldset>
-  <legend>{label}</legend>
+<Group {label} {onreset}>
   <div>
     {#each options as option (option.value)}
       <label>
@@ -28,22 +32,9 @@
       </label>
     {/each}
   </div>
-</fieldset>
+</Group>
 
 <style>
-  fieldset {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    min-width: 0;
-  }
-
-  legend {
-    padding: 0 0 6px;
-    color: var(--text-soft);
-    font-size: 13px;
-  }
-
   div {
     display: flex;
     padding: 3px;

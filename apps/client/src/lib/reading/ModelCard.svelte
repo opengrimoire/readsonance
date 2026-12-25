@@ -14,11 +14,11 @@
 </script>
 
 <section aria-labelledby="{id}-title">
-  <h2 id="{id}-title">{t("music.ask")}</h2>
-  <p>{t("music.askText", { size: formatSize(bytes) })}</p>
+  <h2 id="{id}-title">{t("analysis.ask")}</h2>
+  <p>{t("analysis.book.ask", { size: formatSize(bytes) })}</p>
   <div>
-    <Button onclick={ondecline}>{t("music.notNow")}</Button>
-    <Button kind="main" onclick={onaccept}>{t("music.download")}</Button>
+    <Button onclick={ondecline}>{t("analysis.notNow")}</Button>
+    <Button kind="main" onclick={onaccept}>{t("analysis.download")}</Button>
   </div>
 </section>
 

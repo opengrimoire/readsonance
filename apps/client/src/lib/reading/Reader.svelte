@@ -26,7 +26,7 @@
   import Appearance from "./Appearance.svelte";
   import Contents from "./Contents.svelte";
   import ModelCard from "./ModelCard.svelte";
-  import Music from "./Music.svelte";
+  import AnalysisState from "../ui/AnalysisState.svelte";
   import Search from "./Search.svelte";
 
   interface Props {
@@ -302,7 +302,7 @@
             onfail={explain}
           />
         {:else if panel === "music"}
-          <Music status={analysis.status} onresume={analysis.resume} onstop={analysis.stop} />
+          <div class="analysis"><AnalysisState subject="book" {analysis} /></div>
         {:else}
           <Appearance style={preferences.style} onchange={changeStyle} />
         {/if}
@@ -422,6 +422,10 @@
   h2 {
     margin: 0;
     font-size: 16px;
+  }
+
+  .analysis {
+    padding: 4px 20px 20px;
   }
 
   aside > div {

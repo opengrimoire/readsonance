@@ -2,15 +2,19 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 import type { Locator } from "../reader/locator.ts";
+import type { TagsSummary } from "./tags.ts";
 import type {
   AddedFile,
   AnalysisStatus,
   Backend,
   BookEntry,
   Found,
+  MusicOverview,
   OpenedBook,
+  ScanStatus,
   SettingName,
   Subject,
+  TrackEntry,
   Unsubscribe,
 } from "./types.ts";
 import { BackendError, ERROR_CODES } from "./types.ts";
@@ -74,6 +78,24 @@ export const tauriBackend: Backend = {
   onAnalysisChanged: (subject, listener): Promise<Unsubscribe> =>
     listen<{ subject: Subject; status: AnalysisStatus }>("analysis-changed", ({ payload }) => {
       if (payload.subject === subject) listener(payload.status);
+    }),
+
+  musicOverview: () => call<MusicOverview>("music_overview"),
+  chooseMusicFolder: () => call<boolean>("choose_music_folder"),
+  removeMusicFolder: (id) => call<undefined>("remove_music_folder", { id }),
+  scanMusic: () => call<undefined>("scan_music"),
+  scanStatus: () => call<ScanStatus>("scan_status"),
+  onScanChanged: (listener): Promise<Unsubscribe> =>
+    listen<ScanStatus>("scan-changed", (event) => {
+      listener(event.payload);
+    }),
+  listTracks: () => call<TrackEntry[]>("list_tracks"),
+  trackTags: (tracks) => call<TagsSummary>("track_tags", { tracks }),
+  correctTracks: (tracks, corrections) =>
+    call<undefined>("correct_tracks", { tracks, corrections }),
+  onTracksChanged: (listener): Promise<Unsubscribe> =>
+    listen("tracks-changed", () => {
+      listener();
     }),
 
   readSetting: (name: SettingName) => call<unknown>("read_setting", { name }),

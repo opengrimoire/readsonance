@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { AddedFile, Backend, BookEntry } from "./lib/backend/types.ts";
   import Library from "./lib/library/Library.svelte";
+  import MusicLibrary from "./lib/music/MusicLibrary.svelte";
   import { Notices } from "./lib/notices.svelte.ts";
   import { Preferences } from "./lib/preferences.svelte.ts";
   import Reader from "./lib/reading/Reader.svelte";
@@ -15,6 +16,7 @@
 
   /** The book on the screen, or `null` for the library. */
   let reading = $state.raw<BookEntry | null>(null);
+  let showsMusic = $state(false);
 
   async function openFile(file: AddedFile | null): Promise<void> {
     if (!file) return;
@@ -45,12 +47,23 @@
       reading = null;
     }}
   />
+{:else if showsMusic}
+  <MusicLibrary
+    {backend}
+    {notices}
+    onclose={() => {
+      showsMusic = false;
+    }}
+  />
 {:else}
   <Library
     {backend}
     {notices}
     onopen={(book) => {
       reading = book;
+    }}
+    onmusic={() => {
+      showsMusic = true;
     }}
   />
 {/if}

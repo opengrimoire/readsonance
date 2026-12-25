@@ -1,5 +1,7 @@
 import type { Locator } from "../reader/locator.ts";
 import { progressAt } from "../reader/progress.ts";
+import { FIXTURE_FOLDERS, FIXTURE_TRACKS, tagsOf } from "./music-fixtures.ts";
+import type { Correction, TagsSummary } from "./tags.ts";
 import type {
   AddedFile,
   AnalysisStatus,
@@ -7,8 +9,12 @@ import type {
   BookEntry,
   Chapter,
   Found,
+  MusicFolder,
+  MusicOverview,
+  ScanStatus,
   SettingName,
   Subject,
+  TrackEntry,
 } from "./types.ts";
 
 /** What Rust reads in a fixture. See `fixtures/README.md`. */
@@ -74,6 +80,10 @@ class FixtureBackend implements Backend {
   readonly #places = new Map<string, Locator>();
   readonly #settings = new Map<SettingName, unknown>();
   readonly #analysis: Record<Subject, AnalysisStatus>;
+  #folders: MusicFolder[];
+  #scan: ScanStatus = { state: "idle" };
+  readonly #said = new Map<string, readonly Correction[]>();
+  readonly #onTracks = new Set<() => void>();
   readonly #onAnalysis = new Map<Subject, (status: AnalysisStatus) => void>();
   /** What the reader asked for. The tests read it. */
   readonly links: string[] = [];
@@ -94,7 +104,11 @@ class FixtureBackend implements Backend {
     );
     this.#settings.set("reading", style);
     const book = ANALYSIS[options.get("analysis") ?? ""] ?? { state: "complete" };
-    this.#analysis = { book, music: { state: "idle" } };
+    const music = ANALYSIS[options.get("listening") ?? ""] ?? { state: "complete" };
+    this.#analysis = { book, music };
+    const isEmpty = options.get("music") === "none";
+    this.#folders = isEmpty ? [] : [...FIXTURE_FOLDERS];
+    if (options.get("scan") === "running") this.#scan = { state: "scanning", done: 40, total: 212 };
   }
 
   /** The last place that the reader saved. */
@@ -216,6 +230,62 @@ class FixtureBackend implements Backend {
     this.#analysis[subject] = status;
     this.#onAnalysis.get(subject)?.(status);
     return Promise.resolve();
+  }
+
+  musicOverview = (): Promise<MusicOverview> => {
+    const count = { tracks: this.#tracks().length, heard: 0, failed: 1 };
+    const failed = [{ path: "/home/ana/Music/old/interview.ra", problem: "unsupported" }] as const;
+    return Promise.resolve({ folders: [...this.#folders], count, failed });
+  };
+
+  chooseMusicFolder = (): Promise<boolean> => {
+    const folder = FIXTURE_FOLDERS.find(({ id }) => this.#folders.every((own) => own.id !== id));
+    if (folder) this.#folders.push(folder);
+    this.#tellTracks();
+    return Promise.resolve(folder !== undefined);
+  };
+
+  removeMusicFolder = (id: number): Promise<void> => {
+    this.#folders = this.#folders.filter((folder) => folder.id !== id);
+    this.#tellTracks();
+    return Promise.resolve();
+  };
+
+  scanMusic = (): Promise<void> => Promise.resolve();
+
+  scanStatus = (): Promise<ScanStatus> => Promise.resolve(this.#scan);
+
+  onScanChanged = (): Promise<() => void> => Promise.resolve(() => undefined);
+
+  listTracks = (): Promise<readonly TrackEntry[]> => Promise.resolve(this.#tracks());
+
+  trackTags = (tracks: readonly string[]): Promise<TagsSummary> =>
+    Promise.resolve(tagsOf(tracks.map((id) => this.#said.get(id) ?? [])));
+
+  correctTracks: Backend["correctTracks"] = (tracks, corrections) => {
+    for (const id of tracks) this.#said.set(id, [...(this.#said.get(id) ?? []), ...corrections]);
+    this.#tellTracks();
+    return Promise.resolve();
+  };
+
+  onTracksChanged: Backend["onTracksChanged"] = (listener) => {
+    this.#onTracks.add(listener);
+    return Promise.resolve(() => {
+      this.#onTracks.delete(listener);
+    });
+  };
+
+  #tracks(): readonly TrackEntry[] {
+    if (this.#folders.length === 0) return [];
+    return FIXTURE_TRACKS.map((track) => {
+      const tags = tagsOf([this.#said.get(track.id) ?? []]);
+      const vocals = tags.vocals.chosen ? tags.vocals.value : track.vocals;
+      return { ...track, vocals, blocked: tags.blocked };
+    });
+  }
+
+  #tellTracks(): void {
+    for (const listener of this.#onTracks) listener();
   }
 
   readSetting = (name: SettingName): Promise<unknown> =>

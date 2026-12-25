@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MusicIcon from "@lucide/svelte/icons/music";
   import Plus from "@lucide/svelte/icons/plus";
   import Trash from "@lucide/svelte/icons/trash-2";
 
@@ -14,9 +15,11 @@
     backend: Backend;
     notices: Notices;
     onopen: (book: BookEntry) => void;
+    /** Shows the music. */
+    onmusic: () => void;
   }
 
-  const { backend, notices, onopen }: Props = $props();
+  const { backend, notices, onopen, onmusic }: Props = $props();
 
   /** The books, or `null` until the backend answers. */
   let books = $state.raw<readonly BookEntry[] | null>(null);
@@ -80,6 +83,7 @@
 <main>
   <header>
     <h1>{t("library.title")}</h1>
+    <IconButton icon={MusicIcon} label={t("music.title")} onclick={onmusic} />
     {#if books?.length !== 0}
       <Button
         onclick={() => {
@@ -170,12 +174,13 @@
     top: 0;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 8px;
     padding: 20px 0 16px;
     background: var(--surface);
   }
 
   h1 {
+    flex: 1;
     margin: 0;
     font-size: 24px;
     letter-spacing: -0.01em;

@@ -1,4 +1,5 @@
 import type { Locator } from "../reader/locator.ts";
+import type { Correction, TagsSummary, Vocals } from "./tags.ts";
 
 /** A book in the library. */
 export interface BookEntry {
@@ -110,6 +111,44 @@ export type AnalysisStatus =
       readonly detail: string;
     };
 
+/** What the scan of the music folders does now. */
+export type ScanStatus =
+  | { readonly state: "idle" }
+  /** `total` is 0 until the scan knows which files it has to open. */
+  | { readonly state: "scanning"; readonly done: number; readonly total: number }
+  | { readonly state: "failed"; readonly detail: string };
+
+/** A folder with music. */
+export interface MusicFolder {
+  readonly id: number;
+  readonly path: string;
+}
+
+/** Why the app cannot use a music file. Each one has a text in the catalogs. */
+export type FileProblem = "unsupported" | "damaged" | "empty" | "limit" | "unreadable" | "name";
+
+/** The folders, and how much of the music works. */
+export interface MusicOverview {
+  readonly folders: readonly MusicFolder[];
+  readonly count: { readonly tracks: number; readonly heard: number; readonly failed: number };
+  readonly failed: readonly { readonly path: string; readonly problem: FileProblem }[];
+}
+
+/** A track with a file on this device. */
+export interface TrackEntry {
+  readonly id: string;
+  readonly title: string;
+  readonly artist: string | null;
+  readonly album: string | null;
+  /** The number of the track in its album. */
+  readonly number: number | null;
+  readonly vocals: Vocals | null;
+  /** Where its tags come from, or `null` when it has none. */
+  readonly tags_from: "person" | "sound" | "assistant" | "words" | null;
+  /** The person said that it never plays. */
+  readonly blocked: boolean;
+}
+
 /** The groups of choices that the backend keeps. */
 export type SettingName = "reading" | "interface";
 
@@ -160,6 +199,22 @@ export interface Backend {
     subject: Subject,
     listener: (status: AnalysisStatus) => void,
   ): Promise<Unsubscribe>;
+
+  musicOverview(): Promise<MusicOverview>;
+  /** Lets the person choose a folder with music. The answer is whether they chose one. */
+  chooseMusicFolder(): Promise<boolean>;
+  /** Forgets a folder. Its files stay as they are. */
+  removeMusicFolder(id: number): Promise<void>;
+  /** Looks for files that changed in the folders. */
+  scanMusic(): Promise<void>;
+  scanStatus(): Promise<ScanStatus>;
+  onScanChanged(listener: (status: ScanStatus) => void): Promise<Unsubscribe>;
+  listTracks(): Promise<readonly TrackEntry[]>;
+  /** The tags of a track, or what several tracks have in common. */
+  trackTags(tracks: readonly string[]): Promise<TagsSummary>;
+  correctTracks(tracks: readonly string[], corrections: readonly Correction[]): Promise<void>;
+  /** Tells when the tracks or their tags changed. */
+  onTracksChanged(listener: () => void): Promise<Unsubscribe>;
 
   /** Reads choices. The caller checks them, because an older version can have written them. */
   readSetting(name: SettingName): Promise<unknown>;
