@@ -32,8 +32,10 @@ struct Pair {
     scene_first: bool,
 }
 
-/// Chooses `count` places at random, the same number in each book, and two tracks for each one. A
-/// track is used only once.
+/// Chooses `count` places at random, the same number in each book, and two tracks for each one.
+///
+/// Both ways choose from the same tracks, which no earlier pair used. When they choose the same one,
+/// there is nothing to compare, so the place is only counted.
 pub fn run(
     data: &Path,
     books: &Path,
@@ -60,15 +62,24 @@ pub fn run(
     let per_book = count.div_ceil(names.len().max(1));
     let mut used = BTreeSet::new();
     let mut pairs = Vec::new();
+    let mut equal = 0;
     for name in names {
-        for scene in scenes
-            .iter()
-            .filter(|scene| scene.source == name)
-            .take(per_book)
-        {
+        let mut missing = per_book;
+        for scene in scenes.iter().filter(|scene| scene.source == name) {
+            if missing == 0 {
+                break;
+            }
+            let by_scene = best(&scene.scene, &tracks, &used)?;
+            let by_book = best(&scene.book, &tracks, &used)?;
+            if by_scene == by_book {
+                equal += 1;
+                continue;
+            }
+            used.extend([by_scene.clone(), by_book.clone()]);
+            missing -= 1;
             pairs.push(Pair {
-                scene: best(&scene.scene, &tracks, &mut used)?,
-                whole: best(&scene.book, &tracks, &mut used)?,
+                scene: by_scene,
+                whole: by_book,
                 scene_first: random.below(2) == 0,
                 span: scene.span.clone(),
                 book: name.clone(),
@@ -77,26 +88,28 @@ pub fn run(
         }
     }
     write_lines(output, &pairs)?;
-    println!("{} scenes, {} tracks", pairs.len(), tracks.len());
+    println!(
+        "{} scenes, {equal} more with the same track for both, {} tracks",
+        pairs.len(),
+        tracks.len()
+    );
     Ok(())
 }
 
-/// The track with the highest score among those that nobody used, which becomes used.
+/// The track with the highest score among those that nobody used.
 fn best(
     wanted: &Tags,
     tracks: &[(String, Tags)],
-    used: &mut BTreeSet<String>,
+    used: &BTreeSet<String>,
 ) -> Result<String, LabError> {
     let weights = Weights::default();
-    let id = tracks
+    tracks
         .iter()
         .filter(|(id, _)| !used.contains(id))
         .map(|(id, tags)| (id, fit(wanted, tags, &weights).score))
         .max_by(|left, right| left.1.total_cmp(&right.1))
         .map(|(id, _)| id.clone())
-        .ok_or("there are not enough tracks")?;
-    used.insert(id.clone());
-    Ok(id)
+        .ok_or_else(|| "there are not enough tracks".into())
 }
 
 #[cfg(test)]
@@ -112,8 +125,10 @@ mod tests {
         ];
         let mut used = BTreeSet::new();
         let wanted: Tags = tags(-0.7);
-        assert_eq!(best(&wanted, &tracks, &mut used).unwrap(), "dark");
-        assert_eq!(best(&wanted, &tracks, &mut used).unwrap(), "bright");
-        assert!(best(&wanted, &tracks, &mut used).is_err());
+        for expected in ["dark", "bright"] {
+            assert_eq!(best(&wanted, &tracks, &used).unwrap(), expected);
+            used.insert(expected.to_owned());
+        }
+        assert!(best(&wanted, &tracks, &used).is_err());
     }
 }

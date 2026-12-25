@@ -188,7 +188,7 @@ pub fn run(split: Split, paths: &Paths<'_>) -> Result<(), LabError> {
         read_tracks(tracks_of, paths)?,
     );
     let (outcome, rows) = judge(split, commit, &gate, &scenes, &tracks)?;
-    write_lines(paths.choices, &rows)?;
+    // The gate counts as opened before anything shows what it found.
     if is_gate {
         let mut file = std::fs::OpenOptions::new()
             .create(true)
@@ -197,6 +197,7 @@ pub fn run(split: Split, paths: &Paths<'_>) -> Result<(), LabError> {
         serde_json::to_writer(&mut file, &outcome)?;
         file.write_all(b"\n")?;
     }
+    write_lines(paths.choices, &rows)?;
     print(&outcome);
     Ok(())
 }

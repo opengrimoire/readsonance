@@ -65,11 +65,8 @@ pub fn load(folder: &Path, entry: &BookEntry) -> Result<Book, LabError> {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     if hash != entry.sha256 {
-        // Project Gutenberg builds its files again from time to time. Locators find their text.
-        eprintln!(
-            "warning: {} is not the file that was measured",
-            path.display()
-        );
+        // Project Gutenberg builds its files again from time to time. The labels belong to one file.
+        return Err(in_file(&"this is not the file that was labeled").into());
     }
     file.rewind()?;
     Ok(Book::read(file, Limits::default()).map_err(|error| in_file(&error))?)
