@@ -33,8 +33,9 @@ pub struct Embedded {
 }
 
 /// Writes one line per passage. A training book only gives the passages of its spans and their
-/// neighbors. The books of the gates are never read here.
+/// neighbors. Books of another split are not read.
 pub fn run(
+    splits: &[Split],
     list: &Path,
     folder: &Path,
     spans: &Path,
@@ -49,7 +50,7 @@ pub fn run(
     let mut lines = Vec::new();
     let (mut words, start) = (0, Instant::now());
     for entry in read_json::<Vec<BookEntry>>(list)? {
-        if !matches!(entry.split, Split::Development | Split::Training) {
+        if !splits.contains(&entry.split) {
             continue;
         }
         let mut passages = passages(&load(folder, &entry)?);

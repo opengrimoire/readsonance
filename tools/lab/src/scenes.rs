@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use readsonance_book::Locator;
+use readsonance_book::Book;
 use readsonance_music::vocabulary::Tags;
-use readsonance_scenes::{CueSheet, Impression, Scene, cue_sheet, passages};
+use readsonance_scenes::{CueSheet, Impression, Passage, Scene, cue_sheet, passages};
 use serde::{Deserialize, Serialize};
 
 use crate::books::{BookEntry, load};
@@ -33,30 +33,14 @@ pub fn run(
     labels: &Path,
     output: &Path,
 ) -> Result<(), LabError> {
-    let mut vectors: BTreeMap<String, Vec<Embedded>> = BTreeMap::new();
-    for passage in read_lines::<Embedded>(embedded)? {
-        vectors
-            .entry(passage.book.clone())
-            .or_default()
-            .push(passage);
-    }
+    let vectors = read_vectors(embedded)?;
     let mut sheets = Vec::new();
     for entry in read_json::<Vec<BookEntry>>(list)? {
         let Some(vectors) = vectors.get(&entry.id) else {
             continue;
         };
         let book = load(folder, &entry)?;
-        let passages = passages(&book);
-        let same = |(passage, old): (&readsonance_scenes::Passage, &Embedded)| {
-            (passage.section, passage.start, passage.end) == (old.section, old.start, old.end)
-        };
-        if passages.len() != vectors.len() || !passages.iter().zip(vectors).all(same) {
-            return Err(format!("the passages of {} changed, embed them again", entry.id).into());
-        }
-        let impressions: Vec<Impression> = vectors
-            .iter()
-            .map(|passage| Impression::from_vector(&passage.vector))
-            .collect();
+        let (passages, impressions) = impressions(&book, &entry.id, vectors)?;
         let sheet = cue_sheet(&book, &passages, &impressions);
         print_lengths(&entry.id, &sheet);
         sheets.push(Cues {
@@ -68,17 +52,55 @@ pub fn run(
     write_lines(output, &sheets)
 }
 
+/// The passages of a file, by book.
+pub fn read_vectors(path: &Path) -> Result<BTreeMap<String, Vec<Embedded>>, LabError> {
+    let mut vectors: BTreeMap<String, Vec<Embedded>> = BTreeMap::new();
+    for passage in read_lines::<Embedded>(path)? {
+        vectors
+            .entry(passage.book.clone())
+            .or_default()
+            .push(passage);
+    }
+    Ok(vectors)
+}
+
+/// The passages of a book and what the app thinks of each one.
+///
+/// # Errors
+///
+/// The vectors belong to another version of the passages.
+pub fn impressions(
+    book: &Book,
+    id: &str,
+    vectors: &[Embedded],
+) -> Result<(Vec<Passage>, Vec<Impression>), LabError> {
+    let passages = passages(book);
+    let same = |(passage, old): (&Passage, &Embedded)| {
+        (passage.section, passage.start, passage.end) == (old.section, old.start, old.end)
+    };
+    if passages.len() != vectors.len() || !passages.iter().zip(vectors).all(same) {
+        return Err(format!("the passages of {id} changed, embed them again").into());
+    }
+    let impressions = vectors
+        .iter()
+        .map(|passage| Impression::from_vector(&passage.vector))
+        .collect();
+    Ok((passages, impressions))
+}
+
 /// The scene at the middle of a span.
 pub fn scene_at<'a>(sheet: &'a CueSheet, span: &Span) -> Option<&'a Scene> {
-    let middle = Locator {
-        offset: span.start.offset.midpoint(span.end.offset),
-        ..span.start
-    };
-    let place = |locator: Locator| (locator.section, locator.offset);
+    let middle = middle(span);
     let after = sheet
         .scenes
-        .partition_point(|scene| place(scene.start) <= place(middle));
+        .partition_point(|scene| (scene.start.section, scene.start.offset) <= middle);
     sheet.scenes.get(after.checked_sub(1)?)
+}
+
+/// The section and the character in the middle of a span.
+pub fn middle(span: &Span) -> (u32, u32) {
+    let offset = span.start.offset.midpoint(span.end.offset);
+    (span.start.section, offset)
 }
 
 fn print_lengths(book: &str, sheet: &CueSheet) {

@@ -10,6 +10,6 @@ mod fixture;
 mod passages;
 mod split;
 
-pub use analysis::{Impression, cue_sheet, impression, method};
+pub use analysis::{Impression, cue_sheet, impression, method, summary};
 pub use cue::{CueSheet, Peak, Scene};
 pub use passages::{Passage, passages};
