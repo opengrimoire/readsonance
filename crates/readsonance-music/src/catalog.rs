@@ -289,12 +289,42 @@ fn read_line(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vocabulary::{Function, Mood};
+    use crate::vocabulary::{Function, Mood, TagList};
+
+    const LEAST_PER_FUNCTION: usize = 5;
 
     const LINE: &str = r#"{"id":"abcdefgh2345","title":"A title","artist":"Somebody","links":[{"youtube":"AAAAAAAAAAA"}],"claims":{"assistant":{"tags":{"mood":0.5,"functions":{"rest":1.0}},"vocals":"none"}}}"#;
 
     fn problem(text: &str) -> String {
         read_catalog(text).unwrap_err().to_string()
+    }
+
+    /// The files in `catalog/` at the root of the repository.
+    fn starter() -> Vec<CatalogTrack> {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../catalog");
+        let mut text = String::new();
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "jsonl")
+            {
+                text += &std::fs::read_to_string(path).unwrap();
+            }
+        }
+        read_catalog(&text).unwrap()
+    }
+
+    #[test]
+    fn the_starter_catalog_covers_every_function() {
+        let tracks = starter();
+        for function in Function::ALL {
+            let count = tracks
+                .iter()
+                .filter(|track| track.known().tags.functions.contains_key(function))
+                .count();
+            assert!(count >= LEAST_PER_FUNCTION, "{}: {count}", function.name());
+        }
     }
 
     #[test]
