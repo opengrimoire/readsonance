@@ -23,7 +23,8 @@ Numbers = npt.NDArray[np.float64]
 
 RATE = 48_000
 WINDOW_SECONDS = 10.0
-FRAME, HOP = 4096, 2048
+# Samples in a frame at the usual rate. Other rates have frames of the same length in time.
+FRAME, USUAL_RATE = 4096, 44_100
 SILENCE = -80.0
 KEYS = {
     "major": [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88],
@@ -51,19 +52,21 @@ def measure(sound: Sound, rate: int) -> dict[str, float]:
     dict
         Loudness, dynamics, brightness and mode, as the app defines them.
     """
-    frames = np.lib.stride_tricks.sliding_window_view(sound, FRAME)[::HOP]
+    size = 2 * round(FRAME // 2 * rate / USUAL_RATE)
+    bins = min(size, FRAME) // 2
+    frames = np.lib.stride_tricks.sliding_window_view(sound, size)[:: size // 2]
     levels, centers = [], []
     notes = np.zeros(12)
-    hertz = np.fft.rfftfreq(FRAME, 1 / rate)[1 : FRAME // 2]
+    hertz = np.fft.rfftfreq(size, 1 / rate)[1:bins]
     clear = (hertz >= 110) & (hertz < 2000)
     pitch = np.mod(np.rint(12 * np.log2(hertz[clear] / 440)), 12).astype(int)
-    shape = np.hanning(FRAME + 1)[:-1]
+    shape = np.hanning(size + 1)[:-1]
     # In parts, because a long track would need a lot of memory.
     for start in range(0, len(frames), 512):
         part = frames[start : start + 512].astype(np.float64)
         power = np.maximum(np.mean(part**2, axis=1), 1e-12)
         levels.append(np.maximum(10 * np.log10(power), SILENCE))
-        spectrum = np.abs(np.fft.rfft(part * shape, axis=1))[:, 1 : FRAME // 2]
+        spectrum = np.abs(np.fft.rfft(part * shape, axis=1))[:, 1:bins]
         total = spectrum.sum(axis=1)
         center = np.divide(spectrum @ hertz, total, out=np.zeros_like(total), where=total > 0)
         centers.append(np.log2(np.maximum(center / 100, 1)))

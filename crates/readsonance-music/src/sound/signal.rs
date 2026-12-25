@@ -8,8 +8,10 @@ use serde::{Deserialize, Serialize};
 /// Most points of the energy curve of a track.
 pub const CURVE_POINTS: usize = 64;
 
+/// The rate of most music. Its frames have [`LENGTH`] samples, and at other rates a frame has the same
+/// length in time, so a file at another rate gives the same measures.
+const USUAL_RATE: f32 = 44_100.0;
 const LENGTH: usize = 4096;
-const HOP: usize = 2048;
 const SILENCE_DB: f32 = -80.0;
 /// The range where notes are clear, in hertz.
 const NOTES_HZ: std::ops::Range<f32> = 110.0..2_000.0;
@@ -43,6 +45,8 @@ pub struct Signal {
 
 /// Measures sound block by block.
 pub(super) struct SignalMeter {
+    /// Samples in a frame at the rate of the sound. The next frame starts after half of them.
+    length: usize,
     rate: f32,
     fft: Arc<dyn Fft<f32>>,
     window: Vec<f32>,
@@ -62,14 +66,17 @@ struct Frame {
 
 impl SignalMeter {
     pub(super) fn new(rate: u32) -> Self {
+        let rate = rate as f32;
+        let length = 2 * ((LENGTH / 2) as f32 * rate / USUAL_RATE).round().max(1.0) as usize;
         Self {
-            rate: rate as f32,
-            fft: FftPlanner::new().plan_fft_forward(LENGTH),
-            window: (0..LENGTH)
-                .map(|index| 0.5 - 0.5 * (2.0 * PI * index as f32 / LENGTH as f32).cos())
+            length,
+            rate,
+            fft: FftPlanner::new().plan_fft_forward(length),
+            window: (0..length)
+                .map(|index| 0.5 - 0.5 * (2.0 * PI * index as f32 / length as f32).cos())
                 .collect(),
             pending: Vec::new(),
-            buffer: vec![Complex::new(0.0, 0.0); LENGTH],
+            buffer: vec![Complex::new(0.0, 0.0); length],
             before: vec![0.0; LENGTH / 2],
             notes: [0.0; 12],
             frames: Vec::new(),
@@ -79,27 +86,29 @@ impl SignalMeter {
     pub(super) fn add(&mut self, block: &[f32]) {
         self.pending.extend_from_slice(block);
         let mut start = 0;
-        while self.pending.len() - start >= LENGTH {
+        while self.pending.len() - start >= self.length {
             self.measure(start);
-            start += HOP;
+            start += self.length / 2;
         }
         self.pending.drain(..start);
     }
 
     fn measure(&mut self, start: usize) {
-        let sound = &self.pending[start..start + LENGTH];
-        let power = sound.iter().map(|sample| sample * sample).sum::<f32>() / LENGTH as f32;
+        let sound = &self.pending[start..start + self.length];
+        let power = sound.iter().map(|sample| sample * sample).sum::<f32>() / self.length as f32;
         for ((slot, sample), weight) in self.buffer.iter_mut().zip(sound).zip(&self.window) {
             *slot = Complex::new(sample * weight, 0.0);
         }
         self.fft.process(&mut self.buffer);
+        let scale = LENGTH as f32 / self.length as f32;
         let (mut change, mut total, mut center) = (0.0, 0.0, 0.0);
-        for bin in 1..LENGTH / 2 {
-            let magnitude = self.buffer[bin].norm();
+        // The sounds above the range of the usual rate do not count.
+        for bin in 1..(self.length / 2).min(LENGTH / 2) {
+            let magnitude = self.buffer[bin].norm() * scale;
             let level = (1.0 + 10.0 * magnitude).ln();
             change += (level - self.before[bin]).max(0.0);
             self.before[bin] = level;
-            let hz = bin as f32 * self.rate / LENGTH as f32;
+            let hz = bin as f32 * self.rate / self.length as f32;
             total += magnitude;
             center += magnitude * hz;
             if NOTES_HZ.contains(&hz) {
@@ -107,9 +116,10 @@ impl SignalMeter {
                 self.notes[note.rem_euclid(12) as usize] += magnitude;
             }
         }
+        let frames_per_second = self.rate / (self.length / 2) as f32;
         self.frames.push(Frame {
             decibels: (10.0 * power.max(1e-12).log10()).max(SILENCE_DB),
-            activity: change / (LENGTH / 2) as f32 * self.rate / HOP as f32,
+            activity: change / (LENGTH / 2) as f32 * frames_per_second,
             brightness: if total > 0.0 {
                 (center / total / 100.0).max(1.0).log2()
             } else {
@@ -120,7 +130,7 @@ impl SignalMeter {
 
     pub(super) fn finish(mut self) -> Signal {
         if self.frames.is_empty() {
-            self.pending.resize(LENGTH, 0.0);
+            self.pending.resize(self.length, 0.0);
             self.measure(0);
         }
         let heard: Vec<Frame> = self
@@ -216,9 +226,13 @@ mod tests {
     const RATE: u32 = 44_100;
 
     fn chord(notes: &[f32], seconds: f32, volume: f32) -> Vec<f32> {
-        (0..(seconds * RATE as f32) as usize)
+        chord_at(RATE, notes, seconds, volume)
+    }
+
+    fn chord_at(rate: u32, notes: &[f32], seconds: f32, volume: f32) -> Vec<f32> {
+        (0..(seconds * rate as f32) as usize)
             .map(|index| {
-                let time = index as f32 / RATE as f32;
+                let time = index as f32 / rate as f32;
                 notes
                     .iter()
                     .map(|hz| (2.0 * PI * hz * time).sin())
@@ -229,7 +243,11 @@ mod tests {
     }
 
     fn measure(sound: &[f32]) -> Signal {
-        let mut meter = SignalMeter::new(RATE);
+        measure_at(RATE, sound)
+    }
+
+    fn measure_at(rate: u32, sound: &[f32]) -> Signal {
+        let mut meter = SignalMeter::new(rate);
         for block in sound.chunks(1000) {
             meter.add(block);
         }
@@ -255,6 +273,39 @@ mod tests {
         assert!(signal.curve.iter().all(|value| (0.0..=1.0).contains(value)));
     }
 
+    #[test]
+    fn the_rate_of_a_file_does_not_change_the_measures() {
+        let at = |rate: u32| {
+            let sound: Vec<f32> = [[261.63, 329.63, 392.0], [220.0, 261.63, 329.63]]
+                .iter()
+                .cycle()
+                .take(24)
+                .flat_map(|notes| chord_at(rate, notes, 0.25, 0.1))
+                .collect();
+            measure_at(rate, &sound)
+        };
+        let usual = at(RATE);
+        for rate in [32_000, 48_000, 96_000, 192_000] {
+            let other = at(rate);
+            for (name, one, two, most) in [
+                ("loudness", usual.loudness, other.loudness, 0.1),
+                ("dynamics", usual.dynamics, other.dynamics, 0.2),
+                (
+                    "activity",
+                    usual.activity,
+                    other.activity,
+                    0.05 * usual.activity,
+                ),
+                ("brightness", usual.brightness, other.brightness, 0.05),
+                ("mode", usual.mode, other.mode, 0.02),
+            ] {
+                assert!(
+                    (one - two).abs() <= most,
+                    "{rate} Hz, {name}: {one} and {two}"
+                );
+            }
+        }
+    }
     #[test]
     fn a_very_short_or_silent_sound_is_not_a_problem() {
         for sound in [vec![0.0; 10], vec![0.0; 100_000]] {
