@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use readsonance_book::Locator;
 use readsonance_music::catalog::TrackId;
-use readsonance_music::vocabulary::{Tags, Vocals};
+use readsonance_music::vocabulary::Tags;
 use readsonance_scenes::CueSheet;
 
 use crate::choice::{self, Moment};
@@ -391,6 +391,8 @@ fn moves(
 #[cfg(test)]
 mod tests {
     use readsonance_scenes::Scene;
+
+    use readsonance_music::vocabulary::Vocals;
 
     use super::*;
     use crate::{FileId, Source};
