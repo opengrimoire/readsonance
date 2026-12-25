@@ -1,0 +1,40 @@
+/// What a book may ask for. The defaults leave room for large illustrated books.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// Files in the archive.
+    pub entries: usize,
+    /// Size of one file after decompression, in bytes.
+    pub entry_bytes: u64,
+    /// Size of one text file after decompression, in bytes.
+    pub text_bytes: u64,
+    /// Everything that is read from one archive, in bytes.
+    pub total_bytes: u64,
+    /// How many times larger than its compressed form a file can be.
+    pub compression_ratio: u64,
+    /// Files smaller than this are not checked for their ratio, because repeated markup compresses
+    /// very well.
+    pub ratio_free_bytes: u64,
+    /// Nodes in one document.
+    pub nodes: usize,
+    /// Elements inside each other in one document.
+    pub depth: usize,
+    /// Documents in the reading order.
+    pub sections: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        const MEBIBYTE: u64 = 1024 * 1024;
+        Self {
+            entries: 20_000,
+            entry_bytes: 256 * MEBIBYTE,
+            text_bytes: 32 * MEBIBYTE,
+            total_bytes: 2048 * MEBIBYTE,
+            compression_ratio: 200,
+            ratio_free_bytes: MEBIBYTE,
+            nodes: 1_000_000,
+            depth: 512,
+            sections: 10_000,
+        }
+    }
+}
