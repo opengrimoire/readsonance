@@ -121,9 +121,14 @@ impl Rules {
             .iter()
             .filter(|rule| rule.words.iter().any(|word| words.contains(word.as_str())))
             .map(|rule| &rule.tags);
-        let matched: Vec<&Tags> = feels
+        // An artist without a list of feelings uses the same words in the description.
+        let matched: Vec<&Tags> = self
+            .feels
             .iter()
-            .filter_map(|feel| self.feels.get(feel))
+            .filter(|(feel, _)| {
+                feels.contains(feel) || words.contains(feel.to_lowercase().as_str())
+            })
+            .map(|(_, tags)| tags)
             .chain(from_words)
             .collect();
         let average =
