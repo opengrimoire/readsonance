@@ -41,4 +41,4 @@ jobs:
       - name: Build the interface
         run: pnpm install --frozen-lockfile && pnpm run build:web
       - name: Test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
