@@ -230,8 +230,10 @@ export interface Backend {
   chooseBooks(): Promise<readonly AddedFile[]>;
   removeBook(id: string): Promise<void>;
   cover(id: string): Promise<Blob | null>;
-  /** The file that the person opened together with the app. */
+  /** Gives the file that the person opened from the system, once. */
   openedWith(): Promise<AddedFile | null>;
+  /** Tells when the person opened one more file from the system. */
+  onBookOpened(listener: () => void): Promise<Unsubscribe>;
 
   /**
    * Opens a book, and closes the one before.

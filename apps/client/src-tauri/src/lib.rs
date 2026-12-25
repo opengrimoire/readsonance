@@ -9,6 +9,8 @@ mod reading;
 mod resources;
 mod scenes;
 mod settings;
+#[cfg(desktop)]
+mod single;
 mod state;
 mod videos;
 mod youtube;
@@ -17,13 +19,16 @@ use std::path::PathBuf;
 
 use readsonance_book::Limits;
 use readsonance_library::{Library, SystemTime};
-use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
+use tauri::{DragDropEvent, Emitter, Manager, WebviewWindowBuilder, WindowEvent};
 
 use crate::music::Music;
 use crate::state::App;
 
 /// The folder of the library inside the data folder of the app.
 const LIBRARY: &str = "library";
+/// The folder of the only running app inside the local data folder of the app.
+#[cfg(desktop)]
+const SINGLE: &str = "single";
 
 /// Starts the app and returns when it closes.
 ///
@@ -37,6 +42,16 @@ pub fn run() -> Result<(), tauri::Error> {
         .setup(|tauri| {
             let folder = tauri.path().app_data_dir()?.join(LIBRARY);
             let file = std::env::args_os().nth(1).map(PathBuf::from);
+            #[cfg(desktop)]
+            let first = {
+                let folder = tauri.path().app_local_data_dir()?.join(SINGLE);
+                let first = single::begin(&folder, file.as_deref());
+                match tauri::async_runtime::block_on(first)? {
+                    Some(first) => first,
+                    // The app that runs has the file now.
+                    None => std::process::exit(0),
+                }
+            };
             let (library, opened_with) = tauri::async_runtime::block_on(async {
                 std::fs::create_dir_all(&folder)?;
                 let library = Library::open(&folder, Limits::default(), SystemTime).await?;
@@ -50,6 +65,12 @@ pub fn run() -> Result<(), tauri::Error> {
             let music = Music::start(tauri.handle(), library.clone(), &analysis);
             let music = tauri::async_runtime::block_on(music)?;
             tauri.manage(App::new(library, analysis, music, opened_with));
+            #[cfg(desktop)]
+            books::follow_starts(tauri.handle(), first);
+            // The window comes last, because it uses all of this at once.
+            for window in &tauri.config().app.windows {
+                WebviewWindowBuilder::from_config(tauri.handle(), window)?.build()?;
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

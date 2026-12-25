@@ -64,8 +64,13 @@
       (now.status.silence === "no-tracks" || now.status.silence === "no-fit"),
   );
 
-  function choose(choice: BookChoice): void {
-    if (music) backend.chooseForBook(music.id, choice).catch(onfail);
+  /** `box` goes back when the choice is not stored. */
+  function choose(choice: BookChoice, box?: HTMLInputElement): void {
+    if (!music) return;
+    backend.chooseForBook(music.id, choice).catch((reason: unknown) => {
+      if (box) box.checked = !box.checked;
+      onfail(reason);
+    });
   }
 
   /** The choice that keeps a track for the scene, or releases it. */
@@ -81,13 +86,13 @@
     };
   }
 
-  function keepForScene(id: string | null): void {
+  function keepForScene(id: string | null, box?: HTMLInputElement): void {
     const choice = forScene(id);
-    if (choice) choose(choice);
+    if (choice) choose(choice, box);
   }
 
-  function keepForBook(id: string | null): void {
-    choose({ field: "lock", value: id });
+  function keepForBook(id: string | null, box?: HTMLInputElement): void {
+    choose({ field: "lock", value: id }, box);
   }
 
   async function block(): Promise<void> {
@@ -96,18 +101,22 @@
     const scene = music?.scene?.lock?.track === id ? forScene(id) : null;
     const choices: BookChoice[] = scene ? [scene] : [];
     if (music?.lock?.track === id) choices.push({ field: "lock", value: id });
-    blocked = { track: id, title: now.track.title, choices };
+    const next = { track: id, title: now.track.title, choices };
+    // The scene and the book let the track go only when it is blocked.
+    await backend.correctTracks([id], [{ field: "blocked", value: true }]);
+    blocked = next;
     if (scene) keepForScene(null);
     if (choices.some(({ field }) => field === "lock")) keepForBook(null);
-    await backend.correctTracks([id], [{ field: "blocked", value: true }]);
   }
 
   async function undo(): Promise<void> {
     if (!blocked) return;
     const { track: id, choices } = blocked;
-    blocked = null;
     await backend.correctTracks([id], [{ field: "blocked", value: false }]);
-    choices.forEach(choose);
+    blocked = null;
+    choices.forEach((choice) => {
+      choose(choice);
+    });
   }
 </script>
 
@@ -115,7 +124,7 @@
   kept: Kept | null,
   label: string,
   other: "player.keptScene" | "player.keptBook",
-  set: (id: string | null) => void,
+  set: (id: string | null, box?: HTMLInputElement) => void,
 )}
   {#if kept && kept.track !== track?.track}
     <div class="row">
@@ -137,7 +146,7 @@
         type="checkbox"
         checked={kept !== null}
         onchange={(event) => {
-          set(event.currentTarget.checked ? track.track : null);
+          set(event.currentTarget.checked ? track.track : null, event.currentTarget);
         }}
       />
     </label>
@@ -298,7 +307,7 @@
         type="checkbox"
         checked={music.lyrics}
         onchange={(event) => {
-          choose({ field: "lyrics", value: event.currentTarget.checked });
+          choose({ field: "lyrics", value: event.currentTarget.checked }, event.currentTarget);
         }}
       />
     </label>

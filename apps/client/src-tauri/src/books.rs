@@ -16,6 +16,8 @@ use crate::state::App;
 
 /// The event with the result of adding files.
 pub const BOOKS_ADDED: &str = "books-added";
+/// The event that says that a second start of the app brought a book.
+pub const BOOK_OPENED: &str = "book-opened";
 /// The event that says whether files are over the window.
 pub const FILES_OVER: &str = "files-over";
 
@@ -146,8 +148,33 @@ pub async fn book_cover(app: State<'_, App>, id: String) -> Result<Response, App
     ))
 }
 
-/// The book that the person opened from the system together with the app.
+/// Gives the book that the person opened from the system, once. The app can start with it, or get
+/// it later from a second start.
 #[tauri::command]
-pub fn opened_with(app: State<'_, App>) -> Option<AddedFile> {
-    app.opened_with.clone()
+pub fn opened_with(app: State<'_, App>) -> Result<Option<AddedFile>, AppError> {
+    app.take_opened()
+}
+
+/// Follows the next starts of the app: shows the window, and opens their files.
+#[cfg(desktop)]
+pub fn follow_starts(handle: &AppHandle, mut first: crate::single::First) {
+    let handle = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let file = first.next().await;
+            for window in handle.webview_windows().values() {
+                // The system decides whether the window can come to the front.
+                if let Err(error) = window.unminimize().and_then(|()| window.set_focus()) {
+                    eprintln!("The window cannot be shown: {error}");
+                }
+            }
+            let Some(file) = file else { continue };
+            let app = handle.state::<App>();
+            let added = add_file(&app.library, &file).await;
+            let told = app.open_later(added).map(|()| handle.emit(BOOK_OPENED, ()));
+            if !matches!(told, Ok(Ok(()))) {
+                eprintln!("The window did not get the book: {told:?}");
+            }
+        }
+    });
 }

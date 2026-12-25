@@ -57,7 +57,7 @@ impl Link {
         Ok(Self { key, listener })
     }
 
-    /// Waits for the next connection. Check it with [`Link::key`] before you use it.
+    /// Waits for the next connection. Check it with [`Link::is_known`] before you use it.
     ///
     /// # Errors
     ///
@@ -66,8 +66,13 @@ impl Link {
         self.listener.accept().await
     }
 
+    /// Whether the other side of a new connection knows the key. It has a short time to show it.
+    pub async fn is_known(&self, stream: &mut Stream) -> bool {
+        is_ours(stream, &self.key).await
+    }
+
     /// The key that each connection must show.
-    pub fn key(&self) -> &Mark {
+    pub(crate) fn key(&self) -> &Mark {
         &self.key
     }
 }
@@ -284,11 +289,13 @@ mod system {
         }
 
         pub async fn accept(&mut self) -> io::Result<Stream> {
-            self.next.connect().await?;
+            let connected = self.next.connect().await;
+            // A new copy also replaces a pipe that failed, so the next call does not fail with it.
             let next = ServerOptions::new()
                 .reject_remote_clients(true)
                 .create(&self.name)?;
-            Ok(Stream::App(std::mem::replace(&mut self.next, next)))
+            let pipe = std::mem::replace(&mut self.next, next);
+            connected.map(|()| Stream::App(pipe))
         }
     }
 

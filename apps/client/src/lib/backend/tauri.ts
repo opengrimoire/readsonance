@@ -68,6 +68,10 @@ export const tauriBackend: Backend = {
     return image && new Blob([image]);
   },
   openedWith: () => call<AddedFile | null>("opened_with"),
+  onBookOpened: (listener): Promise<Unsubscribe> =>
+    listen("book-opened", () => {
+      listener();
+    }),
 
   openBook: (id, session) => call<OpenedBook>("open_book", { id, session }),
   closeBook: (session) => call<undefined>("close_book", { session }),

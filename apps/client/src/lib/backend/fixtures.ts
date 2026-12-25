@@ -106,7 +106,7 @@ class FixtureBackend implements Backend {
   /** Other content for some files of the books. `null` makes a file fail. */
   readonly changes = new Map<string, string | null>();
   readonly #books: string[];
-  readonly #opened: string | null;
+  #opened: string | null;
   readonly #places = new Map<string, Locator>();
   readonly #settings = new Map<SettingName, unknown>();
   readonly #analysis: Record<Subject, AnalysisStatus>;
@@ -117,6 +117,7 @@ class FixtureBackend implements Backend {
   readonly #said = new Map<string, readonly Correction[]>();
   #videos: readonly FixtureVideo[];
   readonly #onVideo = new Set<() => void>();
+  readonly #onOpened = new Set<() => void>();
   readonly #onTracks = new Set<() => void>();
   readonly #onAnalysis = new Map<Subject, (status: AnalysisStatus) => void>();
   /** The player. The tests change its state. */
@@ -212,8 +213,22 @@ class FixtureBackend implements Backend {
 
   openedWith: Backend["openedWith"] = () => {
     const book = this.#opened;
+    this.#opened = null;
     return Promise.resolve(book ? { name: book, book, new: false, error: null } : null);
   };
+
+  onBookOpened: Backend["onBookOpened"] = (listener) => {
+    this.#onOpened.add(listener);
+    return Promise.resolve(() => {
+      this.#onOpened.delete(listener);
+    });
+  };
+
+  /** Opens a book from outside, as a second start of the app does. */
+  openFromSystem(book: string): void {
+    this.#opened = book;
+    for (const listener of this.#onOpened) listener();
+  }
 
   openBook: Backend["openBook"] = async (id) => {
     const { sections, chapters } = this.#expected(id);

@@ -80,8 +80,8 @@ pub struct App {
     pub analysis: Analysis,
     /// The music and its player.
     pub music: Music,
-    /// The file that the system asked the app to open.
-    pub opened_with: Option<AddedFile>,
+    /// The file that the system asked the app to open, until the interface takes it.
+    opened_with: Mutex<Option<AddedFile>>,
     /// Held from the moment that the choices of a book change or are read until the player has them,
     /// so an old answer never replaces a new one.
     pub choices: tokio::sync::Mutex<()>,
@@ -100,10 +100,21 @@ impl App {
             library,
             analysis,
             music,
-            opened_with,
+            opened_with: Mutex::new(opened_with),
             choices: tokio::sync::Mutex::new(()),
             open: Mutex::new(Sessions::new()),
         }
+    }
+
+    /// Takes the file that the system asked the app to open.
+    pub fn take_opened(&self) -> Result<Option<AddedFile>, AppError> {
+        Ok(self.opened_with.lock().map_err(|_| stopped())?.take())
+    }
+
+    /// Keeps a file that came after the start, until the interface takes it.
+    pub fn open_later(&self, file: AddedFile) -> Result<(), AppError> {
+        *self.opened_with.lock().map_err(|_| stopped())? = Some(file);
+        Ok(())
     }
 
     /// Starts to open a book, and closes the one before.
@@ -152,10 +163,12 @@ impl App {
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, Sessions<OpenArchive>>, AppError> {
-        self.open
-            .lock()
-            .map_err(|_| AppError::new(ErrorCode::Internal, "a command stopped in the middle"))
+        self.open.lock().map_err(|_| stopped())
     }
+}
+
+fn stopped() -> AppError {
+    AppError::new(ErrorCode::Internal, "a command stopped in the middle")
 }
 
 fn closed() -> AppError {

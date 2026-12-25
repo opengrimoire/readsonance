@@ -175,3 +175,25 @@ test("the volume follows the control", async ({ page }) => {
   await expect(volume).toHaveValue("30");
   expect(await page.evaluate(() => window.fixtureBackend.music.player.volume)).toBe(0.3);
 });
+
+test("a choice that is not stored goes back", async ({ page }) => {
+  await page.goto(READING);
+  await openPanel(page);
+  await page.evaluate(() => {
+    window.fixtureBackend.chooseForBook = () => Promise.reject(new Error("no space"));
+  });
+  const lyrics = page.getByRole("checkbox", { name: "Songs with lyrics" });
+  await lyrics.click();
+  await expect(lyrics).not.toBeChecked();
+});
+
+test("a book from a second start replaces the open one", async ({ page }) => {
+  await page.goto(READING);
+  const title = page.getByRole("heading", { level: 1 });
+  const before = await title.textContent();
+  await page.evaluate(() => {
+    window.fixtureBackend.openFromSystem("quiroga");
+  });
+  await expect(title).not.toHaveText(before ?? "");
+  await expect(page.locator("footer .percent")).toHaveText(/\d+%/);
+});

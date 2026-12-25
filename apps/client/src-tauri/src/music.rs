@@ -11,7 +11,7 @@ use readsonance_library::{Correction, Library, MusicCount, ScanProgress};
 use readsonance_music::catalog::{TrackId, starter};
 use readsonance_music::folder::FileProblem;
 use readsonance_music::vocabulary::Vocals;
-use readsonance_playback::{Input, Session, SystemOutput, TagsFrom, TagsSummary, View};
+use readsonance_playback::{Input, Pool, Session, SystemOutput, TagsFrom, TagsSummary, View};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
@@ -383,6 +383,22 @@ pub fn track_tags(app: State<'_, App>, tracks: Vec<TrackId>) -> TagsSummary {
     TagsSummary::of(&tracks)
 }
 
+/// Every ID of some tracks. The same track can have an ID in the catalog and another one on this
+/// device. A later catalog can lose the first one, so a correction is about both.
+fn every_id(pool: &Pool, tracks: Vec<TrackId>) -> Vec<TrackId> {
+    tracks
+        .into_iter()
+        .flat_map(|id| match pool.track(&id) {
+            Some(track) => {
+                let ids = std::iter::once(&track.track.id).chain(&track.also);
+                ids.cloned().collect()
+            }
+            // The pool does not have a new track yet.
+            None => vec![id],
+        })
+        .collect()
+}
+
 /// Changes what the person says about some tracks.
 #[tauri::command]
 pub async fn correct_tracks(
@@ -391,14 +407,7 @@ pub async fn correct_tracks(
     corrections: Vec<Correction>,
 ) -> Result<(), AppError> {
     let pool = Arc::clone(&app.music.session.pool().borrow());
-    // The same track can have an ID in the catalog and another one on this device. A later catalog
-    // can lose the first one, so both get the correction.
-    let every: Vec<TrackId> = tracks
-        .iter()
-        .filter_map(|id| pool.track(id))
-        .flat_map(|track| std::iter::once(&track.track.id).chain(&track.also))
-        .cloned()
-        .collect();
+    let every = every_id(&pool, tracks);
     app.library.correct_tracks(&every, &corrections).await?;
     app.music.session.music_changed();
     Ok(())
@@ -414,4 +423,17 @@ pub fn player_view(app: State<'_, App>) -> View {
 #[tauri::command]
 pub fn control_player(app: State<'_, App>, control: Control) {
     app.music.session.send(control.into());
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+
+    use super::*;
+
+    #[test]
+    fn a_track_that_the_player_does_not_know_yet_keeps_its_correction() {
+        let id: TrackId = "000000000001".to_owned().try_into().unwrap();
+        assert_eq!(every_id(&Pool::default(), vec![id.clone()]), [id]);
+    }
 }
