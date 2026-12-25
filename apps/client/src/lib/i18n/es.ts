@@ -5,6 +5,8 @@ export const es: Catalog = {
   "action.back": "Volver",
   "action.cancel": "Cancelar",
   "action.close": "Cerrar",
+  "action.copied": "Copiado",
+  "action.copy": "Copiar",
   "action.less": "Menos",
   "action.more": "Más",
   "action.remove": "Eliminar",
@@ -82,6 +84,24 @@ export const es: Catalog = {
   "tracks.blocked": "Nunca suena",
   "tracks.lyrics": "Con letra",
   "tracks.speech": "Voz hablada",
+
+  "youtube.setup": "Configurar",
+  "youtube.browser": "Navegador para la música",
+  "youtube.noBrowser": "Instala Brave, Chrome, Chromium o Edge para usar YouTube.",
+  "youtube.closed":
+    "{name} viene de Snap o Flatpak, que no le permiten conectarse con la app. Instálalo desde su sitio oficial.",
+  "youtube.page": "Abre esta dirección en {name} y activa «Modo de desarrollador»:",
+  "youtube.load":
+    "Pulsa «Cargar descomprimida» o «Cargar extensión sin empaquetar» y elige esta carpeta:",
+  "youtube.folder": "Mostrar la carpeta",
+  "youtube.start": "Abrir YouTube",
+  "youtube.waiting": "Esperando al navegador",
+  "youtube.silent":
+    "La extensión no responde. Comprueba en {page} que está ahí y activada, y abre YouTube otra vez.",
+  "youtube.outdated": "La extensión se actualizó. Abre YouTube otra vez.",
+  "youtube.strange":
+    "La página de YouTube cambió y la app no la conoce. La música de tus archivos sigue sonando.",
+  "youtube.connected": "Conectado",
 
   "tags.mood": "Ánimo",
   "tags.mood.low": "Oscuro",
@@ -164,6 +184,7 @@ export const es: Catalog = {
   "error.protected": "{name} tiene DRM. La app solo abre archivos sin él.",
   "error.too-large": "{name} es más grande de lo que permite la app.",
   "error.file": "La app no puede leer {name}.",
+  "error.browser": "La app no puede conectarse con el navegador.",
   "error.unknown-book": "Este libro ya no está en la biblioteca.",
   "error.request": "La app no puede hacer eso.",
   "error.internal": "Algo falló en la app.",

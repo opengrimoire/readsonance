@@ -6,8 +6,10 @@ mod books;
 mod error;
 mod music;
 mod reading;
+mod resources;
 mod settings;
 mod state;
+mod youtube;
 
 use std::path::PathBuf;
 
@@ -92,6 +94,10 @@ pub fn run() -> Result<(), tauri::Error> {
             music::correct_tracks,
             music::player_view,
             music::control_player,
+            youtube::youtube_overview,
+            youtube::choose_browser,
+            youtube::start_youtube,
+            youtube::show_extension,
             settings::read_setting,
             settings::save_setting,
         ])

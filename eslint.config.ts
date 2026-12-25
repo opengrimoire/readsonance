@@ -10,6 +10,7 @@ export default defineConfig(
     "**/node_modules/",
     "**/gen/",
     "**/target/",
+    "**/src-tauri/browser/",
     "**/.venv/",
     "fixtures/",
     "goal/",

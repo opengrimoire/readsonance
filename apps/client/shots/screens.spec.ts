@@ -101,6 +101,19 @@ const SCREENS: readonly Screen[] = [
     prepare: openPanel("music.title"),
   },
   {
+    name: "music-youtube",
+    options: { music: "none", youtube: "silent" },
+    async prepare(page, texts) {
+      await openPanel("music.title")(page, texts);
+      await page.getByRole("button", { name: texts["youtube.setup"] }).click();
+    },
+  },
+  {
+    name: "music-youtube-ready",
+    options: { youtube: "ready" },
+    prepare: openPanel("music.title"),
+  },
+  {
     name: "music-tags",
     options: {},
     async prepare(page, texts) {

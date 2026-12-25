@@ -16,6 +16,8 @@ import type {
   Subject,
   TrackEntry,
   Unsubscribe,
+  YoutubeOverview,
+  YoutubeStatus,
 } from "./types.ts";
 import { BackendError, ERROR_CODES } from "./types.ts";
 
@@ -96,6 +98,15 @@ export const tauriBackend: Backend = {
   onTracksChanged: (listener): Promise<Unsubscribe> =>
     listen("tracks-changed", () => {
       listener();
+    }),
+
+  youtubeOverview: () => call<YoutubeOverview | null>("youtube_overview"),
+  chooseBrowser: (kind) => call<undefined>("choose_browser", { kind }),
+  startYoutube: () => call<undefined>("start_youtube"),
+  showExtension: () => call<undefined>("show_extension"),
+  onYoutubeChanged: (listener): Promise<Unsubscribe> =>
+    listen<YoutubeStatus>("youtube-changed", (event) => {
+      listener(event.payload);
     }),
 
   readSetting: (name: SettingName) => call<unknown>("read_setting", { name }),

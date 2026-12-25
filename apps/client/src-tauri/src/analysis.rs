@@ -1,14 +1,14 @@
 //! Commands of the analysis of the open book and of the music.
 
-use std::path::PathBuf;
+use std::path::Path;
 
 use readsonance_analysis::{Analysis, AnalysisError, InstalledModel, Status, Subject};
 use readsonance_library::Library;
 use serde::Serialize;
-use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::error::{AppError, ErrorCode};
+use crate::resources::resource;
 use crate::state::App;
 
 /// The event with a new [`Status`] of one subject.
@@ -31,7 +31,7 @@ struct Changed {
 
 /// Starts the analysis, and sends its changes to the window.
 pub fn start(tauri: &AppHandle, library: Library) -> Result<Analysis, Box<dyn std::error::Error>> {
-    let runtime = runtime(tauri)?;
+    let runtime = resource(tauri, Path::new(RUNTIME).join(RUNTIME_FILE))?;
     let models = tauri.path().app_local_data_dir()?.join(MODELS);
     let analysis = Analysis::start(
         library,
@@ -51,19 +51,6 @@ pub fn start(tauri: &AppHandle, library: Library) -> Result<Analysis, Box<dyn st
         });
     }
     Ok(analysis)
-}
-
-/// Where the runtime of the models is. A build for development has no resources, so it uses the
-/// folder of the source code.
-fn runtime(tauri: &AppHandle) -> Result<PathBuf, tauri::Error> {
-    let installed = tauri
-        .path()
-        .resolve(format!("{RUNTIME}/{RUNTIME_FILE}"), BaseDirectory::Resource)?;
-    if cfg!(debug_assertions) && !installed.exists() {
-        let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        return Ok(source.join(RUNTIME).join(RUNTIME_FILE));
-    }
-    Ok(installed)
 }
 
 /// What an analysis does now.

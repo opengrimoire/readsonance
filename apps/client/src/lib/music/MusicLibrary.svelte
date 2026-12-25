@@ -25,6 +25,7 @@
   import type { Album } from "./albums.ts";
   import { albumsOf, findTracks } from "./albums.ts";
   import TagEditor from "./TagEditor.svelte";
+  import YoutubeSetup from "./YoutubeSetup.svelte";
 
   interface Props {
     backend: Backend;
@@ -141,6 +142,7 @@
         {t("tracks.add")}
       </Button>
     </section>
+    <YoutubeSetup {backend} onfail={explain} />
   {:else if overview}
     <ul class="folders">
       {#each overview.folders as folder (folder.id)}
@@ -175,6 +177,8 @@
         </button>
       {/if}
     </div>
+
+    <YoutubeSetup {backend} onfail={explain} />
 
     {#if !["idle", "complete"].includes(analysis.status.state)}
       <section class="analysis"><AnalysisState subject="music" {analysis} /></section>

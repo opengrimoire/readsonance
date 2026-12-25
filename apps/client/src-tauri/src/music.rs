@@ -19,6 +19,7 @@ use tokio::sync::{Notify, oneshot, watch};
 
 use crate::error::{AppError, ErrorCode};
 use crate::state::App;
+use crate::youtube::{CHANGED, Youtube};
 
 /// The event with a new [`View`] of the player.
 const PLAYER_CHANGED: &str = "player-changed";
@@ -53,6 +54,8 @@ pub enum ScanStatus {
 pub struct Music {
     /// Plays the music.
     pub session: Session,
+    /// The way to YouTube, on a system where it can work.
+    pub youtube: Option<Youtube>,
     scan: watch::Receiver<ScanStatus>,
     scan_wanted: Arc<Notify>,
 }
@@ -64,9 +67,25 @@ impl Music {
         library: Library,
         analysis: &Analysis,
     ) -> Result<Self, Box<dyn std::error::Error>> {
+        // Local music plays also when the way to the browser does not work.
+        let link = Youtube::start(tauri, library.clone()).unwrap_or_else(|error| {
+            eprintln!("YouTube cannot be used: {error}");
+            None
+        });
+        let (youtube, news) = link.unzip();
+        let tab = youtube.clone();
+        let orders = move |order| {
+            if let Some(tab) = &tab {
+                tab.order(order);
+            }
+        };
         let (session, run) =
-            Session::start(library.clone(), starter()?, SystemOutput, |_| {}).await?;
+            Session::start(library.clone(), starter()?, SystemOutput, orders).await?;
         tauri::async_runtime::spawn(run);
+        if let (Some(youtube), Some(news)) = (&youtube, news) {
+            youtube.follow(&session, news);
+            send_changes(tauri.clone(), youtube.status(), CHANGED, |status| *status);
+        }
         follow_analysis(session.clone(), analysis);
         send_changes(tauri.clone(), session.view(), PLAYER_CHANGED, View::clone);
         send_changes(tauri.clone(), session.pool(), TRACKS_CHANGED, |_| ());
@@ -85,6 +104,7 @@ impl Music {
         send_changes(tauri.clone(), scan.clone(), SCAN_CHANGED, ScanStatus::clone);
         Ok(Self {
             session,
+            youtube,
             scan,
             scan_wanted,
         })

@@ -15,6 +15,8 @@ import type {
   SettingName,
   Subject,
   TrackEntry,
+  YoutubeOverview,
+  YoutubeStatus,
 } from "./types.ts";
 
 /** What Rust reads in a fixture. See `fixtures/README.md`. */
@@ -71,6 +73,23 @@ const ANALYSIS: Readonly<Record<string, AnalysisStatus>> = {
   failed: { state: "failed", problem: "download", detail: "" },
 };
 
+const BRAVE = { kind: "brave", name: "Brave", access: "new" } as const;
+const SNAP = { kind: "chromium", name: "Chromium", access: "closed" } as const;
+const NEW_YOUTUBE: YoutubeOverview = {
+  browsers: [BRAVE, { kind: "chrome", name: "Google Chrome", access: "new" }, SNAP],
+  chosen: null,
+  connected_before: false,
+  folder: "/home/ana/.local/share/org.opengrimoire.readsonance/browser/extension",
+  status: "idle",
+};
+/** The states that `?youtube=` can choose. */
+const YOUTUBE: Readonly<Record<string, YoutubeOverview | null>> = {
+  never: null,
+  "no-browser": { ...NEW_YOUTUBE, browsers: [SNAP] },
+  silent: { ...NEW_YOUTUBE, chosen: "brave", status: "silent" },
+  ready: { ...NEW_YOUTUBE, chosen: "brave", connected_before: true },
+};
+
 /** The state of the fake library. An address such as `?books=alice,quiroga&place=alice:1:200` sets it. */
 class FixtureBackend implements Backend {
   /** Other content for some files of the books. `null` makes a file fail. */
@@ -82,6 +101,8 @@ class FixtureBackend implements Backend {
   readonly #analysis: Record<Subject, AnalysisStatus>;
   #folders: MusicFolder[];
   #scan: ScanStatus = { state: "idle" };
+  #youtube: YoutubeOverview | null;
+  readonly #onYoutube = new Set<(status: YoutubeStatus) => void>();
   readonly #said = new Map<string, readonly Correction[]>();
   readonly #onTracks = new Set<() => void>();
   readonly #onAnalysis = new Map<Subject, (status: AnalysisStatus) => void>();
@@ -106,6 +127,8 @@ class FixtureBackend implements Backend {
     const book = ANALYSIS[options.get("analysis") ?? ""] ?? { state: "complete" };
     const music = ANALYSIS[options.get("listening") ?? ""] ?? { state: "complete" };
     this.#analysis = { book, music };
+    const youtube = YOUTUBE[options.get("youtube") ?? ""];
+    this.#youtube = youtube === undefined ? NEW_YOUTUBE : youtube;
     const isEmpty = options.get("music") === "none";
     this.#folders = isEmpty ? [] : [...FIXTURE_FOLDERS];
     if (options.get("scan") === "running") this.#scan = { state: "scanning", done: 40, total: 212 };
@@ -286,6 +309,35 @@ class FixtureBackend implements Backend {
 
   #tellTracks(): void {
     for (const listener of this.#onTracks) listener();
+  }
+
+  youtubeOverview = (): Promise<YoutubeOverview | null> => Promise.resolve(this.#youtube);
+
+  chooseBrowser: Backend["chooseBrowser"] = (kind) => {
+    if (this.#youtube) this.#youtube = { ...this.#youtube, chosen: kind, connected_before: false };
+    return Promise.resolve();
+  };
+
+  startYoutube = (): Promise<void> => {
+    this.tellYoutube("waiting");
+    return Promise.resolve();
+  };
+
+  showExtension = (): Promise<void> => Promise.resolve();
+
+  onYoutubeChanged: Backend["onYoutubeChanged"] = (listener) => {
+    this.#onYoutube.add(listener);
+    return Promise.resolve(() => {
+      this.#onYoutube.delete(listener);
+    });
+  };
+
+  /** Changes the state of the session, as the browser does. */
+  tellYoutube(status: YoutubeStatus): void {
+    if (!this.#youtube) return;
+    const connected = status === "connected" || this.#youtube.connected_before;
+    this.#youtube = { ...this.#youtube, status, connected_before: connected };
+    for (const listener of this.#onYoutube) listener(status);
   }
 
   readSetting = (name: SettingName): Promise<unknown> =>

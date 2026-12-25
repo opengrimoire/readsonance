@@ -3,6 +3,8 @@ export const en = {
   "action.back": "Back",
   "action.cancel": "Cancel",
   "action.close": "Close",
+  "action.copied": "Copied",
+  "action.copy": "Copy",
   "action.less": "Less",
   "action.more": "More",
   "action.remove": "Remove",
@@ -79,6 +81,23 @@ export const en = {
   "tracks.blocked": "Never plays",
   "tracks.lyrics": "Lyrics",
   "tracks.speech": "Speech",
+
+  "youtube.setup": "Set up",
+  "youtube.browser": "Browser for the music",
+  "youtube.noBrowser": "Install Brave, Chrome, Chromium or Edge to use YouTube.",
+  "youtube.closed":
+    "{name} comes from Snap or Flatpak, which do not let it connect with the app. Install it from its official site instead.",
+  "youtube.page": "Open this address in {name}, and turn on “Developer mode”:",
+  "youtube.load": "Press “Load unpacked”, and choose this folder:",
+  "youtube.folder": "Show the folder",
+  "youtube.start": "Open YouTube",
+  "youtube.waiting": "Waiting for the browser",
+  "youtube.silent":
+    "The extension does not answer. Check in {page} that it is there and turned on, and open YouTube again.",
+  "youtube.outdated": "The extension updated itself. Open YouTube again.",
+  "youtube.strange":
+    "The page of YouTube changed, and the app does not know it. Music from your files still plays.",
+  "youtube.connected": "Connected",
 
   "tags.mood": "Mood",
   "tags.mood.low": "Dark",
@@ -161,6 +180,7 @@ export const en = {
   "error.protected": "{name} has DRM. The app opens only files without it.",
   "error.too-large": "{name} is larger than the app allows.",
   "error.file": "The app cannot read {name}.",
+  "error.browser": "The app cannot connect with the browser.",
   "error.unknown-book": "This book is no longer in the library.",
   "error.request": "The app cannot do that.",
   "error.internal": "Something failed in the app.",

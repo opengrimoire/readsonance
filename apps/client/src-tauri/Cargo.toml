@@ -22,6 +22,7 @@ tauri-build.workspace = true
 [dependencies]
 readsonance-analysis.workspace = true
 readsonance-book.workspace = true
+readsonance-browser.workspace = true
 readsonance-director.workspace = true
 readsonance-library.workspace = true
 readsonance-music.workspace = true

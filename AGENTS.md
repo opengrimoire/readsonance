@@ -116,8 +116,9 @@ The YouTube rules come from its [terms of service](https://www.youtube.com/stati
 | `pnpm run shots`, `shots:app [BOOK]` | Saves pictures in `apps/client/dist-shots`: each screen with sample books, or the real app on a virtual display. `shots:app` needs a debug build, `xvfb` and `ffmpeg`. |
 | `pnpm run build:web` | Builds the interface. The Rust code of the app needs it before it compiles. |
 | `pnpm run build:extension` | Builds the browser extension in `extensions/chromium/dist`. |
+| `pnpm run build:browser` | Builds the native host and the extension for the app, which needs them to use YouTube. |
 | `pnpm run fetch:runtime` | Gets the official ONNX Runtime, which runs the models, and checks its hash. Run it once per checkout. |
-| `pnpm run build:app` | Builds the packages of the app for this system. It needs the runtime. |
+| `pnpm run build:app` | Builds the packages of the app for this system. It gets the runtime and builds the parts for the browser. |
 | `pnpm --filter @readsonance/client tauri dev` | Runs the app. |
 
 `validate` needs `cargo-deny` (`cargo install --locked cargo-deny`), `uv`, the [system libraries of Tauri](https://v2.tauri.app/start/prerequisites/) and Chromium (`pnpm --filter @readsonance/client exec playwright install chromium`). CI runs `validate` on Linux and the Rust tests on Windows, only for pull requests into `dev`.

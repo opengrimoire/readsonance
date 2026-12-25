@@ -18,6 +18,7 @@ export const ERROR_CODES = [
   "protected",
   "too-large",
   "file",
+  "browser",
   "unknown-book",
   "request",
   "internal",
@@ -149,6 +150,38 @@ export interface TrackEntry {
   readonly blocked: boolean;
 }
 
+/** A family of browsers that can load the extension. */
+export type BrowserKind = "brave" | "chrome" | "chromium" | "edge";
+
+/** What the session with a YouTube tab does now. */
+export type YoutubeStatus =
+  | "idle"
+  /** The browser opens a tab. */
+  | "waiting"
+  /** The extension did not answer in time. It still can. */
+  | "silent"
+  /** The extension had another version. It loads the new one alone. */
+  | "outdated"
+  /** The page does not look as the extension expects. */
+  | "strange"
+  | "connected";
+
+/** The browsers of this computer, and what the person chose. */
+export interface YoutubeOverview {
+  readonly browsers: readonly {
+    readonly kind: BrowserKind;
+    readonly name: string;
+    /** A `closed` one comes from Snap or Flatpak, which do not let it reach the app. */
+    readonly access: "ready" | "new" | "closed";
+  }[];
+  readonly chosen: BrowserKind | null;
+  /** The extension answered at least once in the chosen browser. */
+  readonly connected_before: boolean;
+  /** The folder with the extension. */
+  readonly folder: string;
+  readonly status: YoutubeStatus;
+}
+
 /** The groups of choices that the backend keeps. */
 export type SettingName = "reading" | "interface";
 
@@ -215,6 +248,15 @@ export interface Backend {
   correctTracks(tracks: readonly string[], corrections: readonly Correction[]): Promise<void>;
   /** Tells when the tracks or their tags changed. */
   onTracksChanged(listener: () => void): Promise<Unsubscribe>;
+
+  /** What the setup of YouTube shows, or `null` where it cannot work, such as on a phone. */
+  youtubeOverview(): Promise<YoutubeOverview | null>;
+  chooseBrowser(kind: BrowserKind): Promise<void>;
+  /** Opens a tab for the music in the chosen browser. */
+  startYoutube(): Promise<void>;
+  /** Shows the folder of the extension in the file manager. */
+  showExtension(): Promise<void>;
+  onYoutubeChanged(listener: (status: YoutubeStatus) => void): Promise<Unsubscribe>;
 
   /** Reads choices. The caller checks them, because an older version can have written them. */
   readSetting(name: SettingName): Promise<unknown>;

@@ -3571,6 +3571,7 @@ version = "0.1.0"
 dependencies = [
  "readsonance-analysis",
  "readsonance-book",
+ "readsonance-browser",
  "readsonance-director",
  "readsonance-library",
  "readsonance-music",

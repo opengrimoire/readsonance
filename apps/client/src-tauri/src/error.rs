@@ -18,6 +18,8 @@ pub enum ErrorCode {
     File,
     /// The book is not on this device.
     UnknownBook,
+    /// The browser of the person cannot be set up or opened.
+    Browser,
     /// The interface sent something that is not valid.
     Request,
     /// Something inside the app failed.

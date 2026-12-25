@@ -58,7 +58,9 @@
   }
 
   span {
-    display: block;
+    display: grid;
+    place-items: center;
+    height: 100%;
     padding: 7px 10px;
     border-radius: 6px;
     text-align: center;
