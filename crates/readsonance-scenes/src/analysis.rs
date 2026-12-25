@@ -100,10 +100,11 @@ fn scene(
 
 /// One set of tags for a part of a book, such as a chapter or the whole book.
 ///
-/// This is the simple alternative to scenes: one mood that does not follow the text.
-pub fn summary(passages: &[Passage], impressions: &[Impression]) -> Tags {
-    let values = mean(passages, impressions, 0..passages.len());
-    tags(&values, &values)
+/// This is the simple alternative to scenes: one mood that does not follow the text. As in a scene,
+/// the period comes from the whole book.
+pub fn summary(passages: &[Passage], impressions: &[Impression], part: Range<usize>) -> Tags {
+    let whole = mean(passages, impressions, 0..passages.len());
+    tags(&mean(passages, impressions, part), &whole)
 }
 
 /// The mean of a range of passages, by words.

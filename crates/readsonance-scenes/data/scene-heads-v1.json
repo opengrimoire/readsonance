@@ -3,115 +3,127 @@
   "heads": [
     {
       "name": "mood",
-      "bias": -0.032223
+      "bias": 0.568001
     },
     {
       "name": "energy",
-      "bias": 0.342094
+      "bias": 0.369856
     },
     {
       "name": "tension",
-      "bias": 0.335222
+      "bias": -0.226656
     },
     {
       "name": "functions.combat",
-      "bias": 0.180324
+      "bias": 0.255491
     },
     {
       "name": "functions.chase",
-      "bias": 0.176111
+      "bias": 0.195511
     },
     {
       "name": "functions.danger",
-      "bias": 0.034288
+      "bias": -0.192409
     },
     {
       "name": "functions.mystery",
-      "bias": 0.300344
+      "bias": -0.262813
     },
     {
       "name": "functions.grief",
-      "bias": 0.02945
+      "bias": -0.191739
     },
     {
       "name": "functions.romance",
-      "bias": -0.006936
+      "bias": -0.139217
     },
     {
       "name": "functions.wonder",
-      "bias": -0.085697
+      "bias": 0.183894
     },
     {
       "name": "functions.triumph",
-      "bias": 0.0788
+      "bias": 0.269194
     },
     {
       "name": "functions.travel",
-      "bias": -0.19148
+      "bias": -0.310332
     },
     {
       "name": "functions.rest",
-      "bias": -0.030139
+      "bias": 0.048566
     },
     {
       "name": "functions.daily_life",
-      "bias": 0.484775
+      "bias": 0.748515
     },
     {
       "name": "functions.comedy",
-      "bias": 0.322306
+      "bias": 0.136679
     },
     {
       "name": "functions.ceremony",
-      "bias": -0.001016
+      "bias": -0.025112
+    },
+    {
+      "name": "settings.tavern",
+      "bias": -0.013452
     },
     {
       "name": "settings.town",
-      "bias": -0.076021
+      "bias": -0.035259
     },
     {
       "name": "settings.castle",
-      "bias": -0.042012
+      "bias": -0.06766
     },
     {
       "name": "settings.forest",
-      "bias": -0.200777
+      "bias": -0.337061
     },
     {
       "name": "settings.sea",
-      "bias": 0.025511
+      "bias": 0.041141
     },
     {
       "name": "settings.mountain",
-      "bias": 0.036785
+      "bias": 0.096083
     },
     {
       "name": "settings.snow",
-      "bias": 0.069383
+      "bias": 0.097068
     },
     {
       "name": "settings.ruins",
-      "bias": -0.030053
+      "bias": -0.148523
     },
     {
       "name": "settings.sacred_place",
-      "bias": 0.045472
+      "bias": 0.060762
     },
     {
       "name": "settings.night",
-      "bias": 0.052259
+      "bias": -0.334007
     },
     {
       "name": "settings.rain",
-      "bias": 0.12979
+      "bias": 0.141944
+    },
+    {
+      "name": "settings.technology",
+      "bias": -0.075422
     },
     {
       "name": "colors.medieval",
-      "bias": 0.141036
+      "bias": 0.109868
     },
     {
       "name": "colors.classical",
-      "bias": 0.572225
+      "bias": 0.390714
+    },
+    {
+      "name": "colors.middle_eastern",
+      "bias": -0.089223
     }
   ]
 }

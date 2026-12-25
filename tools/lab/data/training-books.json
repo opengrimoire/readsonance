@@ -286,5 +286,293 @@
     "language": "es",
     "split": "training",
     "sha256": "a8fe84c6d0ecc472fa6ad31ae46cb4f58b8ecd69612fc13736b9e3e6b4a48972"
+  },
+  {
+    "id": "frankenstein",
+    "gutenberg": 84,
+    "title": "Frankenstein; or, The modern Prometheus",
+    "author": "Shelley, Mary Wollstonecraft, 1797-1851",
+    "language": "en",
+    "split": "training",
+    "sha256": "4af39abf2fce568360b493c01d3d1a1be8cdf01ab2d819cac58c32b9320af4d6"
+  },
+  {
+    "id": "time-machine",
+    "gutenberg": 35,
+    "title": "The Time Machine",
+    "author": "Wells, H. G. (Herbert George), 1866-1946",
+    "language": "en",
+    "split": "training",
+    "sha256": "9b453c2a14fe9490b866105dd9ef8a1e475911c4e83218cbe62ec648c9ef82de"
+  },
+  {
+    "id": "castle-of-otranto",
+    "gutenberg": 696,
+    "title": "The Castle of Otranto",
+    "author": "Walpole, Horace, 1717-1797",
+    "language": "en",
+    "split": "training",
+    "sha256": "1889f13b85a02452dd8fb30135876f15930013f28585f1f83494b1a155620f3a"
+  },
+  {
+    "id": "peter-pan",
+    "gutenberg": 16,
+    "title": "Peter Pan",
+    "author": "Barrie, J. M. (James Matthew), 1860-1937",
+    "language": "en",
+    "split": "training",
+    "sha256": "7a2c1afe187121a0a3782538b95c54e298a25a920c588e3fa3be7ac92a451046"
+  },
+  {
+    "id": "green-gables",
+    "gutenberg": 45,
+    "title": "Anne of Green Gables",
+    "author": "Montgomery, L. M. (Lucy Maud), 1874-1942",
+    "language": "en",
+    "split": "training",
+    "sha256": "e001df19fc1ae88ca6aa4131e56a51625c50257b95fff1ff3c2dbeb58b4a8bfe"
+  },
+  {
+    "id": "scarlet-pimpernel",
+    "gutenberg": 60,
+    "title": "The Scarlet Pimpernel",
+    "author": "Orczy, Emmuska Orczy, Baroness, 1865-1947",
+    "language": "en",
+    "split": "training",
+    "sha256": "caaa90af58b20ab294c7fc0fa0ad99bb78763b00437c0d8b73e1e2bacecf79c6"
+  },
+  {
+    "id": "lost-world",
+    "gutenberg": 139,
+    "title": "The Lost World",
+    "author": "Doyle, Arthur Conan, 1859-1930",
+    "language": "en",
+    "split": "training",
+    "sha256": "6a69532578e1471cdf23517b6f6f156f66e749b3fa9266e73c8e3da32f91d68a"
+  },
+  {
+    "id": "twenty-thousand-leagues",
+    "gutenberg": 164,
+    "title": "Twenty Thousand Leagues under the Sea",
+    "author": "Verne, Jules, 1828-1905",
+    "language": "en",
+    "split": "training",
+    "sha256": "189756168b7fbfdfe2af9d8e29dec9628641874550d1d5a02b7d1dcc09a77519"
+  },
+  {
+    "id": "well-worlds-end",
+    "gutenberg": 169,
+    "title": "The Well at the World's End: A Tale",
+    "author": "Morris, William, 1834-1896",
+    "language": "en",
+    "split": "training",
+    "sha256": "af2fcd1c0a72f243bf44f6ea04b147c56aaf3bf22962c5265665faac7d75add2"
+  },
+  {
+    "id": "jungle-book",
+    "gutenberg": 236,
+    "title": "The Jungle Book",
+    "author": "Kipling, Rudyard, 1865-1936",
+    "language": "en",
+    "split": "training",
+    "sha256": "51f0c5d2bfeb0a86e22d2f8a93a1d7978699d17bf95edad2bdf8168863f3d6f9"
+  },
+  {
+    "id": "black-beauty",
+    "gutenberg": 271,
+    "title": "Black Beauty",
+    "author": "Sewell, Anna, 1820-1878",
+    "language": "en",
+    "split": "training",
+    "sha256": "cbedad10bd9386336b9ac23aba68569a6c811ada4b26c8e30ee9e7fe41b410ae"
+  },
+  {
+    "id": "monte-cristo",
+    "gutenberg": 1184,
+    "title": "The Count of Monte Cristo",
+    "author": "Dumas, Alexandre, 1802-1870",
+    "language": "en",
+    "split": "training",
+    "sha256": "2c1cf672690fb902f488bf597b80974b58b95acdab42c7e2911aea27290f5b4b"
+  },
+  {
+    "id": "great-expectations",
+    "gutenberg": 1400,
+    "title": "Great Expectations",
+    "author": "Dickens, Charles, 1812-1870",
+    "language": "en",
+    "split": "training",
+    "sha256": "51d9687f436c00787383fab830890cd3a8c1f51224f29e7b7e3350f2b1284886"
+  },
+  {
+    "id": "heidi",
+    "gutenberg": 1448,
+    "title": "Heidi",
+    "author": "Spyri, Johanna, 1827-1901",
+    "language": "en",
+    "split": "training",
+    "sha256": "43b03289a86e9a6065f5ff7e0c1eb4ed0ec5844250f6294535a63a55f963bace"
+  },
+  {
+    "id": "carmilla",
+    "gutenberg": 10007,
+    "title": "Carmilla",
+    "author": "Le Fanu, Joseph Sheridan, 1814-1873",
+    "language": "en",
+    "split": "training",
+    "sha256": "44037f96b2873d88a4a1a7efea7ddfbf0a47d043f056d944f4bb8919fe366a99"
+  },
+  {
+    "id": "king-in-yellow",
+    "gutenberg": 8492,
+    "title": "The King in Yellow",
+    "author": "Chambers, Robert W. (Robert William), 1865-1933",
+    "language": "en",
+    "split": "training",
+    "sha256": "f83e835a3ce593ef913f47118ad2b78bae9c001726a5043427dcdff358e2e818"
+  },
+  {
+    "id": "jeeves",
+    "gutenberg": 10554,
+    "title": "Right Ho, Jeeves",
+    "author": "Wodehouse, P. G. (Pelham Grenville), 1881-1975",
+    "language": "en",
+    "split": "training",
+    "sha256": "aaf8819af67ee206a5299984912adbd3af67294917665666df1a0246e4f6b4d0"
+  },
+  {
+    "id": "shanti-andia",
+    "gutenberg": 12848,
+    "title": "Las inquietudes de Shanti Andia",
+    "author": "Baroja, Pío, 1872-1956",
+    "language": "es",
+    "split": "training",
+    "sha256": "6509e6777f52e6b4b31dc5ed32fafadfb3e12409da9e29afee9e7e1969a61f7e"
+  },
+  {
+    "id": "marianela",
+    "gutenberg": 17340,
+    "title": "Marianela",
+    "author": "Pérez Galdós, Benito, 1843-1920",
+    "language": "es",
+    "split": "training",
+    "sha256": "7e56ef7bdd6f32515ee9ec8c65bc931308ae3b14ca40b5c721dd67b672bf868c"
+  },
+  {
+    "id": "la-barraca",
+    "gutenberg": 14944,
+    "title": "La Barraca",
+    "author": "Blasco Ibáñez, Vicente, 1867-1928",
+    "language": "es",
+    "split": "training",
+    "sha256": "78f542e6440884304b01d30136ba7b9a192e2dd3e853b53af8b72d5ab3f4cd6d"
+  },
+  {
+    "id": "sombrero-de-tres-picos",
+    "gutenberg": 29506,
+    "title": "El sombrero de tres picos Historia verdadera de un sucedido que anda en romances escrita ahora tal y como pasó",
+    "author": "Alarcón, Pedro Antonio de, 1833-1891",
+    "language": "es",
+    "split": "training",
+    "sha256": "75fb1fd32df41e9253e17582780f79600be772f8df8b7358ff0848afeb06ada7"
+  },
+  {
+    "id": "espectros",
+    "gutenberg": 29799,
+    "title": "Los espectros: Novelas breves",
+    "author": "Andreyev, Leonid, 1871-1919",
+    "language": "es",
+    "split": "training",
+    "sha256": "967c4c78ae57e38dcee7621e3325586ec037c0c33f8137eaa2e57a0f3d5f38d8"
+  },
+  {
+    "id": "mare-nostrum",
+    "gutenberg": 23236,
+    "title": "Mare nostrum",
+    "author": "Blasco Ibáñez, Vicente, 1867-1928",
+    "language": "es",
+    "split": "training",
+    "sha256": "ec0d831f5a3354effda4312195d604574e23e02921e8160f0a40a0f8ef6a0320"
+  },
+  {
+    "id": "navidad-en-las-montanas",
+    "gutenberg": 10825,
+    "title": "La Navidad en las Montañas",
+    "author": "Altamirano, Ignacio Manuel, 1834-1893",
+    "language": "es",
+    "split": "training",
+    "sha256": "40dff5afaa56a2cc3872bbb55c0b8259bd4127a88e6a46ddac889e521d9ed14e"
+  },
+  {
+    "id": "monja-y-casada",
+    "gutenberg": 49560,
+    "title": "Monja y casada, vírgen y mártir",
+    "author": "Riva Palacio, Vicente, 1832-1896",
+    "language": "es",
+    "split": "training",
+    "sha256": "3910d7ce4c82788c0e2ba106f01135c78fd90f4f59a177a99318114558f4fff6"
+  },
+  {
+    "id": "sotileza",
+    "gutenberg": 49388,
+    "title": "Sotileza",
+    "author": "Pereda, José María de, 1833-1906",
+    "language": "es",
+    "split": "training",
+    "sha256": "7549259f60e79eb7a7886ef737f28824ba02b52e4de19420586e06012cd54239"
+  },
+  {
+    "id": "cuentos-del-norte",
+    "gutenberg": 46196,
+    "title": "Cuentos Clásicos del Norte, Primera Serie",
+    "author": "Poe, Edgar Allan, 1809-1849",
+    "language": "es",
+    "split": "training",
+    "sha256": "a52575c31cef4ddf5a2578bbcd4a6604d7c5845c02d1a8e8335a1b3704a1eac4"
+  },
+  {
+    "id": "infierno-del-amor",
+    "gutenberg": 28978,
+    "title": "El infierno del amor: leyenda fantastica",
+    "author": "Fernández y González, Manuel, 1821-1888",
+    "language": "es",
+    "split": "training",
+    "sha256": "f8553c3b908520171fd399bcd4b297ddaef0eb4ef50908f1e601b635d23625e6"
+  },
+  {
+    "id": "fuerzas-extranas",
+    "gutenberg": 65689,
+    "title": "Las Fuerzas Extrañas",
+    "author": "Lugones, Leopoldo, 1874-1938",
+    "language": "es",
+    "split": "training",
+    "sha256": "92fa106b05bac31011ef3ba2e3263521f4557eb1f3251dae7c0f689f7823f1ca"
+  },
+  {
+    "id": "corazon",
+    "gutenberg": 73486,
+    "title": "Corazón",
+    "author": "De Amicis, Edmondo, 1846-1908",
+    "language": "es",
+    "split": "training",
+    "sha256": "6719a868bc475f3abb5204ffae3e65900e48c19fb46f812855f9f153f7a77e74"
+  },
+  {
+    "id": "salambo",
+    "gutenberg": 66285,
+    "title": "Salambó",
+    "author": "Flaubert, Gustave, 1821-1880",
+    "language": "es",
+    "split": "training",
+    "sha256": "f31df3f31d5ae5fa1a122063f7448dfe46d1782c42f381c2c935ad6b183d4b55"
+  },
+  {
+    "id": "zaragoza",
+    "gutenberg": 49433,
+    "title": "Zaragoza",
+    "author": "Pérez Galdós, Benito, 1843-1920",
+    "language": "es",
+    "split": "training",
+    "sha256": "467365491493c8f69591725fa86c23fb5c935b5af7ade706a510912601869c72"
   }
 ]

@@ -6,6 +6,7 @@ mod files;
 mod labels;
 mod listen;
 mod matching;
+mod pairs;
 mod random;
 mod scenes;
 mod spans;
@@ -34,9 +35,11 @@ usage: lab COMMAND
       Chooses more tracks that teach the light classifier. None of them is in the first list.
   scenes BOOKS_JSON BOOKS_DIR PASSAGES_JSONL SPANS_JSONL LABELS_JSONL CUES_JSONL
       Splits the books of the passages into scenes and compares their tags with the labels.
-  match SPLIT DATA_DIR BOOKS_DIR PASSAGES_JSONL HEARD_JSONL RUNTIME_LIBRARY MODELS_DIR
+  match SPLIT DATA_DIR BOOKS_DIR PASSAGES_JSONL HEARD_JSONL CHOICES_JSONL RUNTIME_LIBRARY MODELS_DIR
       Chooses music for the labeled scenes and judges it. SPLIT is development, test_a or test_b.
       A test opens once, only with everything committed, and its result goes to DATA_DIR.
+  pairs DATA_DIR BOOKS_DIR PASSAGES_JSONL HEARD_JSONL COUNT PAIRS_JSONL
+      Chooses two tracks per scene, one for the scene and one for the whole book, to compare them.
   labels SPANS_JSONL FIRST_JSONL SECOND_JSONL LABELS_JSONL
       Joins two independent labels per scene and prints their agreement.";
 
@@ -82,13 +85,17 @@ fn run(arguments: &[&str]) -> Result<(), LabError> {
         ("scenes", [list, folder, embedded, spans, labels, output]) => {
             scenes::run(list, folder, embedded, spans, labels, output)
         }
-        ("match", [_, data, books, passages, heard, runtime, models]) => matching::run(
+        ("pairs", [data, books, passages, heard, _, output]) => {
+            pairs::run(data, books, passages, heard, values[4].parse()?, output)
+        }
+        ("match", [_, data, books, passages, heard, choices, runtime, models]) => matching::run(
             serde_json::from_value(values[0].into())?,
             &matching::Paths {
                 data,
                 books,
                 passages,
                 heard,
+                choices,
                 runtime,
                 models,
             },

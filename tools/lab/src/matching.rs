@@ -10,12 +10,12 @@ use std::process::Command;
 use readsonance_director::{Weights, fit};
 use readsonance_music::describe;
 use readsonance_music::vocabulary::{Tags, VERSION};
-use readsonance_scenes::{cue_sheet, summary};
+use readsonance_scenes::{Passage, cue_sheet, summary};
 use serde::{Deserialize, Serialize};
 
 use crate::books::{BookEntry, Split, load};
 use crate::embed;
-use crate::files::{LabError, read_json, read_lines};
+use crate::files::{LabError, read_json, read_lines, write_lines};
 use crate::labels::Label;
 use crate::listen::Heard;
 use crate::random::Random;
@@ -28,6 +28,7 @@ const CHAPTERS: &str = "one mood per chapter";
 const RANDOM: &str = "random";
 /// Results of the gates, next to the definitions. A gate with a line here cannot be opened again.
 const RESULTS: &str = "gate-results.jsonl";
+const BOOKS: &str = "books.json";
 
 /// The definitions in `gate.json`.
 #[derive(Debug, Deserialize)]
@@ -89,6 +90,8 @@ pub struct Paths<'a> {
     pub passages: &'a Path,
     /// Output of `lab listen` for the tracks of the split.
     pub heard: &'a Path,
+    /// Receives what each way chose for each scene.
+    pub choices: &'a Path,
     /// Library of ONNX Runtime.
     pub runtime: &'a Path,
     /// Folder of the models.
@@ -98,6 +101,8 @@ pub struct Paths<'a> {
 /// The rates of one way to choose, per scene.
 struct Choice {
     name: &'static str,
+    /// Positions of the chosen tracks.
+    chosen: Vec<Vec<usize>>,
     fits: Vec<f64>,
     clashes: Vec<f64>,
 }
@@ -117,6 +122,19 @@ struct Line {
     choice: String,
     fits: Rate,
     clashes: Rate,
+}
+
+/// What one way chose for one scene.
+#[derive(Debug, Serialize)]
+struct Row {
+    span: String,
+    book: String,
+    /// First passage of the chapter, and the one after its last.
+    chapter: (usize, usize),
+    choice: &'static str,
+    tracks: Vec<String>,
+    fits: f64,
+    clashes: f64,
 }
 
 /// What a run found.
@@ -141,7 +159,7 @@ struct Outcome {
 /// Judges every way to choose on one split. The books of a gate are opened only here, and once.
 pub fn run(split: Split, paths: &Paths<'_>) -> Result<(), LabError> {
     let gate: Gate = read_json(&paths.data.join("gate.json"))?;
-    let list = paths.data.join("books.json");
+    let list = paths.data.join(BOOKS);
     let results = paths.data.join(RESULTS);
     let tracks_of = match split {
         Split::Training => return Err("the training books are never measured".into()),
@@ -166,10 +184,11 @@ pub fn run(split: Split, paths: &Paths<'_>) -> Result<(), LabError> {
         "not a gate".to_owned()
     };
     let (scenes, tracks) = (
-        read_scenes(split, &list, paths)?,
+        read_scenes(split, paths.data, paths.books, paths.passages)?,
         read_tracks(tracks_of, paths)?,
     );
-    let outcome = judge(split, commit, &gate, &scenes, &tracks)?;
+    let (outcome, rows) = judge(split, commit, &gate, &scenes, &tracks)?;
+    write_lines(paths.choices, &rows)?;
     if is_gate {
         let mut file = std::fs::OpenOptions::new()
             .create(true)
@@ -221,37 +240,52 @@ fn check_order(split: Split, results: &[Outcome]) -> Result<(), LabError> {
 }
 
 /// A labeled scene and what each method says about it.
-struct SceneCase {
+pub struct SceneCase {
+    /// ID of the labeled place.
+    pub span: String,
+    /// ID of the book.
+    pub source: String,
+    /// First passage of the chapter, and the one after its last.
+    passages: (usize, usize),
     label: Tags,
-    scene: Tags,
+    /// What the method says about the scene.
+    pub scene: Tags,
     chapter: Tags,
-    book: Tags,
+    /// The mean of the whole book.
+    pub book: Tags,
 }
 
 struct TrackCase {
+    id: String,
     reference: Tags,
     heard: Tags,
 }
 
-fn read_scenes(split: Split, list: &Path, paths: &Paths<'_>) -> Result<Vec<SceneCase>, LabError> {
-    let spans: Vec<Span> = read_lines(&paths.data.join("spans.jsonl"))?;
-    let labels: BTreeMap<String, Tags> = read_lines::<Label>(&paths.data.join("labels.jsonl"))?
+/// Reads the labeled scenes of a split and describes them with the method.
+pub fn read_scenes(
+    split: Split,
+    data: &Path,
+    books: &Path,
+    passages: &Path,
+) -> Result<Vec<SceneCase>, LabError> {
+    let spans: Vec<Span> = read_lines(&data.join("spans.jsonl"))?;
+    let labels: BTreeMap<String, Tags> = read_lines::<Label>(&data.join("labels.jsonl"))?
         .into_iter()
         .map(|label| (label.id, label.tags))
         .collect();
-    let vectors = read_vectors(paths.passages)?;
+    let vectors = read_vectors(passages)?;
     let mut cases = Vec::new();
-    for entry in read_json::<Vec<BookEntry>>(list)? {
+    for entry in read_json::<Vec<BookEntry>>(&data.join(BOOKS))? {
         if entry.split != split {
             continue;
         }
         let vectors = vectors
             .get(&entry.id)
             .ok_or_else(|| format!("{} has no vectors", entry.id))?;
-        let book = load(paths.books, &entry)?;
+        let book = load(books, &entry)?;
         let (passages, impressions) = impressions(&book, &entry.id, vectors)?;
         let sheet = cue_sheet(&book, &passages, &impressions);
-        let whole = summary(&passages, &impressions);
+        let whole = summary(&passages, &impressions, 0..passages.len());
         let chapters: Vec<(u32, u32)> = book
             .chapters()
             .iter()
@@ -264,16 +298,17 @@ fn read_scenes(split: Split, list: &Path, paths: &Paths<'_>) -> Result<Vec<Scene
             };
             let scene = scene_at(&sheet, span).ok_or("a span is outside every scene")?;
             let wanted = chapter_of(middle(span));
-            let (inside, felt): (Vec<_>, Vec<_>) = passages
-                .iter()
-                .zip(&impressions)
-                .filter(|(passage, _)| chapter_of((passage.section, passage.start)) == wanted)
-                .map(|(passage, impression)| (passage.clone(), impression.clone()))
-                .unzip();
+            let inside =
+                |passage: &Passage| chapter_of((passage.section, passage.start)).cmp(&wanted);
+            let first = passages.partition_point(|passage| inside(passage).is_lt());
+            let last = passages.partition_point(|passage| inside(passage).is_le());
             cases.push(SceneCase {
                 label: label.clone(),
                 scene: scene.tags.clone(),
-                chapter: summary(&inside, &felt),
+                chapter: summary(&passages, &impressions, first..last),
+                passages: (first, last),
+                span: span.id.clone(),
+                source: entry.id.clone(),
                 book: whole.clone(),
             });
         }
@@ -294,6 +329,7 @@ fn read_tracks(split: TrackSplit, paths: &Paths<'_>) -> Result<Vec<TrackCase>, L
                 .get(&track.id)
                 .ok_or_else(|| format!("{} was not heard", track.id))?;
             Ok(TrackCase {
+                id: track.id,
                 heard: describe(&heard.windows, &heard.signal).tags,
                 reference: track.reference,
             })
@@ -342,7 +378,7 @@ fn judge(
     gate: &Gate,
     scenes: &[SceneCase],
     tracks: &[TrackCase],
-) -> Result<Outcome, LabError> {
+) -> Result<(Outcome, Vec<Row>), LabError> {
     let verdicts: Vec<Vec<(bool, bool)>> = scenes
         .iter()
         .map(|scene| {
@@ -355,7 +391,7 @@ fn judge(
     let every = Choice::new(
         RANDOM,
         &verdicts,
-        &vec![(0..tracks.len()).collect(); scenes.len()],
+        vec![(0..tracks.len()).collect(); scenes.len()],
     );
     let weights = Weights::default();
     let best = |name, scene_tags: fn(&SceneCase) -> &Tags, track_tags: fn(&TrackCase) -> &Tags| {
@@ -372,7 +408,7 @@ fn judge(
                 order.into_iter().map(|(track, _)| track).collect()
             })
             .collect();
-        Choice::new(name, &verdicts, &chosen)
+        Choice::new(name, &verdicts, chosen)
     };
     let choices = [
         every,
@@ -410,7 +446,8 @@ fn judge(
     let fits_times_random = rate(&|rows| ratio(&full.fits, &random.fits, rows));
     let clashes_times_random = rate(&|rows| ratio(&full.clashes, &random.clashes, rows));
     let above_chapter = rate(&|rows| gain(full, rows) - gain(chapters, rows));
-    Ok(Outcome {
+    let rows = rows(scenes, tracks, &choices);
+    let outcome = Outcome {
         split,
         commit,
         definitions: gate.version,
@@ -431,16 +468,44 @@ fn judge(
         fits_times_random,
         clashes_times_random,
         above_chapter,
-    })
+    };
+    Ok((outcome, rows))
+}
+
+/// The choices scene by scene. The random choice takes every track, so its list is left empty.
+fn rows(scenes: &[SceneCase], tracks: &[TrackCase], choices: &[Choice]) -> Vec<Row> {
+    let mut rows = Vec::new();
+    for choice in choices {
+        for (index, scene) in scenes.iter().enumerate() {
+            let chosen = if choice.name == RANDOM {
+                Vec::new()
+            } else {
+                choice.chosen[index]
+                    .iter()
+                    .map(|track| tracks[*track].id.clone())
+                    .collect()
+            };
+            rows.push(Row {
+                span: scene.span.clone(),
+                book: scene.source.clone(),
+                chapter: scene.passages,
+                choice: choice.name,
+                tracks: chosen,
+                fits: choice.fits[index],
+                clashes: choice.clashes[index],
+            });
+        }
+    }
+    rows
 }
 
 impl Choice {
     /// Rates of the chosen tracks of each scene.
-    fn new(name: &'static str, verdicts: &[Vec<(bool, bool)>], chosen: &[Vec<usize>]) -> Self {
+    fn new(name: &'static str, verdicts: &[Vec<(bool, bool)>], chosen: Vec<Vec<usize>>) -> Self {
         let share = |read: fn(&(bool, bool)) -> bool| {
             verdicts
                 .iter()
-                .zip(chosen)
+                .zip(&chosen)
                 .map(|(row, tracks)| {
                     let count = tracks.iter().filter(|track| read(&row[**track])).count();
                     count as f64 / tracks.len().max(1) as f64
@@ -451,6 +516,7 @@ impl Choice {
             name,
             fits: share(|verdict| verdict.0),
             clashes: share(|verdict| verdict.1),
+            chosen,
         }
     }
 }

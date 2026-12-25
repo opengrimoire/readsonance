@@ -9,7 +9,7 @@ use std::ops::Range;
 use crate::Passage;
 
 /// Price of a scene. One word whose tags are one deviation away from its scene costs 1.
-const SCENE_PRICE: f64 = 300.0;
+const SCENE_PRICE: f64 = 420.0;
 /// Part of the price that remains after a title, a break or a new section.
 const PRICE_AFTER_BREAK: f64 = 0.35;
 /// A scene with fewer words, about one minute of reading, pays more.
