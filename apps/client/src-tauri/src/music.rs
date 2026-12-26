@@ -219,6 +219,8 @@ struct Scanner {
 
 impl Scanner {
     async fn run(self) {
+        // A stopped scan can already have found music that the next one does not tell again.
+        let mut has_changed = false;
         loop {
             self.wanted.notified().await;
             // It runs after each change of the folders.
@@ -235,10 +237,13 @@ impl Scanner {
                 self.session.music_heard();
             };
             let status = match self.library.scan_music(progress).await {
-                // A change of the folders stopped it, and also asked for a new one.
-                Ok(scan) if !scan.complete => continue,
                 Ok(scan) => {
-                    if scan.changed {
+                    has_changed |= scan.changed;
+                    // A change of the folders stopped it, and also asked for a new one.
+                    if !scan.complete {
+                        continue;
+                    }
+                    if std::mem::take(&mut has_changed) {
                         self.session.music_changed();
                         crate::analysis::or_log(self.analysis.new_music());
                     }
