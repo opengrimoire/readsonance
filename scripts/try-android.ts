@@ -299,6 +299,9 @@ async function main(): Promise<void> {
   const file = process.argv[2];
   if (file === undefined) throw new Error("Give the path of the package");
   mkdirSync(output, { recursive: true });
+  // The emulator is slow when it starts. Without this, the system covers the app to say that some
+  // other app does not answer.
+  shell("settings put global hide_error_dialogs 1");
   adb("install", "-r", file);
   shell(`pm clear ${APP}`);
   copyFiles();
