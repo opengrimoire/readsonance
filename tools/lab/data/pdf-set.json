@@ -1,0 +1,290 @@
+[
+  {
+    "name": "novel-small",
+    "part": "dev",
+    "book": "time-machine",
+    "language": "en",
+    "skip": 2,
+    "words": 9000,
+    "layout": {
+      "engine": "typst",
+      "page": [129, 198],
+      "margin": [18, 16],
+      "font": "Libertinus Serif",
+      "size": 10.5,
+      "header": "running",
+      "number": "top",
+      "chapter_page": true
+    }
+  },
+  {
+    "name": "report-notes",
+    "part": "dev",
+    "book": "marianela",
+    "language": "es",
+    "skip": 2,
+    "words": 9000,
+    "layout": {
+      "engine": "typst",
+      "page": [210, 297],
+      "margin": [25, 30],
+      "font": "New Computer Modern",
+      "size": 11,
+      "paragraphs": "space",
+      "justify": false,
+      "hyphenate": false,
+      "heading": "bold",
+      "notes_every": 9
+    }
+  },
+  {
+    "name": "journal",
+    "part": "dev",
+    "book": "alice",
+    "language": "en",
+    "skip": 3,
+    "words": 9000,
+    "layout": {
+      "engine": "typst",
+      "page": [210, 280],
+      "margin": [22, 17],
+      "font": "Libertinus Serif",
+      "size": 9.5,
+      "columns": 2,
+      "header": "title",
+      "heading": "bold",
+      "notes_every": 14
+    }
+  },
+  {
+    "name": "magazine-pictures",
+    "part": "dev",
+    "book": "la-barraca",
+    "language": "es",
+    "skip": 2,
+    "words": 9000,
+    "layout": {
+      "engine": "typst",
+      "page": [216, 279],
+      "margin": [20, 18],
+      "font": "New Computer Modern",
+      "size": 10,
+      "columns": 2,
+      "paragraphs": "space",
+      "heading": "large",
+      "pictures_every": 17
+    }
+  },
+  {
+    "name": "novel-capitals",
+    "part": "dev",
+    "book": "heidi",
+    "language": "en",
+    "skip": 4,
+    "words": 9000,
+    "layout": {
+      "engine": "weasyprint",
+      "page": [140, 216],
+      "margin": [20, 18],
+      "font": "DejaVu Serif Condensed",
+      "size": 9.5,
+      "header": "running",
+      "drop_capitals": true,
+      "chapter_page": true,
+      "pictures_every": 40
+    }
+  },
+  {
+    "name": "columns-web",
+    "part": "dev",
+    "book": "marianela",
+    "language": "es",
+    "skip": 9,
+    "words": 8000,
+    "layout": {
+      "engine": "weasyprint",
+      "page": [210, 297],
+      "margin": [22, 18],
+      "font": "DejaVu Sans Condensed",
+      "size": 9,
+      "columns": 2,
+      "header": "title",
+      "number": "top",
+      "heading": "capitals"
+    }
+  },
+  {
+    "name": "book-notes-web",
+    "part": "dev",
+    "book": "la-barraca",
+    "language": "es",
+    "skip": 6,
+    "words": 8000,
+    "layout": {
+      "engine": "weasyprint",
+      "page": [152, 229],
+      "margin": [20, 20],
+      "font": "DejaVu Serif Condensed",
+      "size": 9.5,
+      "header": "title",
+      "heading": "capitals",
+      "notes_every": 11
+    }
+  },
+  {
+    "name": "three-columns",
+    "part": "dev",
+    "book": "time-machine",
+    "language": "en",
+    "skip": 9,
+    "words": 7000,
+    "layout": {
+      "engine": "typst",
+      "page": [230, 300],
+      "margin": [18, 14],
+      "font": "Libertinus Serif",
+      "size": 9,
+      "columns": 3,
+      "heading": "bold",
+      "header": "running"
+    }
+  },
+  {
+    "name": "novel-pocket",
+    "part": "test",
+    "book": "niebla",
+    "language": "es",
+    "skip": 3,
+    "words": 9000,
+    "layout": {
+      "engine": "typst",
+      "page": [110, 178],
+      "margin": [14, 12],
+      "font": "New Computer Modern",
+      "size": 9.5,
+      "header": "title",
+      "number": "bottom",
+      "heading": "capitals",
+      "chapter_page": true
+    }
+  },
+  {
+    "name": "manual-notes",
+    "part": "test",
+    "book": "baskervilles",
+    "language": "en",
+    "skip": 2,
+    "words": 9000,
+    "layout": {
+      "engine": "typst",
+      "page": [216, 279],
+      "margin": [25, 28],
+      "font": "Libertinus Serif",
+      "size": 12,
+      "leading": 0.8,
+      "header": "running",
+      "number": "top",
+      "notes_every": 12,
+      "pictures_every": 30
+    }
+  },
+  {
+    "name": "journal-small",
+    "part": "test",
+    "book": "peter-pan",
+    "language": "en",
+    "skip": 3,
+    "words": 9000,
+    "layout": {
+      "engine": "typst",
+      "page": [190, 260],
+      "margin": [18, 14],
+      "font": "New Computer Modern",
+      "size": 9,
+      "columns": 2,
+      "header": "running",
+      "number": "top",
+      "heading": "capitals",
+      "notes_every": 16
+    }
+  },
+  {
+    "name": "bulletin-pictures",
+    "part": "test",
+    "book": "trafalgar",
+    "language": "es",
+    "skip": 3,
+    "words": 9000,
+    "layout": {
+      "engine": "typst",
+      "page": [210, 297],
+      "margin": [24, 20],
+      "font": "Libertinus Serif",
+      "size": 10.5,
+      "columns": 2,
+      "paragraphs": "space",
+      "justify": false,
+      "heading": "bold",
+      "pictures_every": 15,
+      "notes_every": 13
+    }
+  },
+  {
+    "name": "novel-web",
+    "part": "test",
+    "book": "oz",
+    "language": "en",
+    "skip": 3,
+    "words": 9000,
+    "layout": {
+      "engine": "weasyprint",
+      "page": [148, 210],
+      "margin": [18, 18],
+      "font": "DejaVu Serif Condensed",
+      "size": 10,
+      "header": "title",
+      "number": "top",
+      "drop_capitals": true
+    }
+  },
+  {
+    "name": "columns-notes-web",
+    "part": "test",
+    "book": "niebla",
+    "language": "es",
+    "skip": 14,
+    "words": 8000,
+    "layout": {
+      "engine": "weasyprint",
+      "page": [216, 279],
+      "margin": [20, 20],
+      "font": "DejaVu Serif Condensed",
+      "size": 9,
+      "columns": 2,
+      "paragraphs": "space",
+      "header": "running",
+      "heading": "bold"
+    }
+  },
+  {
+    "name": "plain-web",
+    "part": "test",
+    "book": "baskervilles",
+    "language": "en",
+    "skip": 8,
+    "words": 8000,
+    "layout": {
+      "engine": "weasyprint",
+      "page": [210, 297],
+      "margin": [25, 25],
+      "font": "DejaVu Sans Condensed",
+      "size": 10,
+      "paragraphs": "space",
+      "justify": false,
+      "hyphenate": false,
+      "heading": "large",
+      "pictures_every": 25,
+      "notes_every": 10
+    }
+  }
+]

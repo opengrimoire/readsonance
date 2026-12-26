@@ -64,6 +64,7 @@ The app downloads each model on first use and checks its size and hash, which ar
 | `cargo-deny` | MIT or Apache 2.0 | Checks licenses, sources and advisories of Rust packages. |
 | `uv`, `ruff`, `mypy`, `pytest` | MIT or Apache 2.0 | Run and check the Python lab. |
 | `onnxruntime`, `transformers`, `numpy`, `scipy`, `soundfile` | MIT, Apache 2.0, BSD | Reference analysis and metrics in the lab. |
+| `typst`, `weasyprint` | Apache 2.0, BSD | Make PDF files with a known answer, to measure how the app reads them. |
 
 ## Advisories that are ignored
 
