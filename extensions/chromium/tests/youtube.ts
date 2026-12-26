@@ -11,6 +11,8 @@ export const VIDEOS = {
   ad: "ad-at-start",
   /** An ad plays in the middle. */
   middle: "ad-in-middl",
+  /** It ends after a few seconds, and an ad plays before the page starts another one. */
+  after: "ad-at-end--",
   unavailable: "not-here---",
   broken: "error------",
   /** The page has no player that the extension knows. */
@@ -95,13 +97,17 @@ function page(videos: typeof VIDEOS): void {
           load(120, place);
         });
       }, 4000);
-    } else if (id === videos.short) {
+    } else if (id === videos.short || id === videos.after) {
+      const goOn = (): void => {
+        state.show(videos.other);
+      };
       load(4, 0);
       video.addEventListener(
         "ended",
         () => {
           setTimeout(() => {
-            state.show(videos.other);
+            if (id === videos.after) ad(goOn);
+            else goOn();
           }, 300);
         },
         { once: true },

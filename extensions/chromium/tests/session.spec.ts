@@ -105,6 +105,25 @@ test("lets an ad end before the next video", async ({ stage }) => {
   expect(await endedAds()).toBe("2");
 });
 
+test("lets the ad after a video end", async ({ stage }) => {
+  const { app } = stage;
+  const tab = await stage.begin();
+  const endedAds = (): Promise<string | null> => tab.run('sessionStorage.getItem("ended ads")');
+  app.say(`play 1 ${VIDEOS.after} 0`);
+  await app.hearsSignal(1, "Ended");
+  app.say(`play 2 ${VIDEOS.after} 0`);
+  await app.hearsSignal(2, "Holding");
+  expect((await tab.look()).isPaused).toBe(false);
+  await app.hearsSignal(2, "Sounding");
+  expect(await endedAds()).toBe("1");
+
+  // Nobody wants another video. The ad ends, and the next video of the page does not play.
+  await app.hearsSignal(2, "Ended");
+  await expect.poll(async () => (await tab.look()).address).toContain(VIDEOS.other);
+  expect(await endedAds()).toBe("2");
+  await tab.isPaused(true);
+});
+
 test("hears the end of a video that was paused just before", async ({ stage }) => {
   const { app } = stage;
   const tab = await stage.begin();

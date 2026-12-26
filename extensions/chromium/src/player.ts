@@ -19,6 +19,8 @@ const START_LIMIT = 30_000;
 /** A page pauses its video for a moment before an ad, and before the end. */
 const PAUSE_DOUBT = 300;
 const WAIT_DOUBT = 1_000;
+/** After the end of a video, an ad of that video can still come in this time. */
+const AD_DOUBT = 1_000;
 const FADE = 1_200;
 const FADE_STEP = 40;
 
@@ -40,9 +42,9 @@ type Asked = Pick<Wanted, "play" | "video" | "from">;
 type Stage =
   /**
    * The app asked for nothing. YouTube can start a video by itself this many times. With `hasAd`,
-   * the last video of the app stopped in the middle of an ad.
+   * an ad of the last video of the app is not over. `last` is that video, and when it ended.
    */
-  | { is: "quiet"; alone: number; hasAd?: boolean }
+  | { is: "quiet"; alone: number; hasAd?: boolean; last?: Last | undefined }
   /** The video must sound soon. */
   | { is: "starting"; asked: Asked; start: Start }
   | { is: "playing"; asked: Asked; length: number }
@@ -54,6 +56,11 @@ type Stage =
   | { is: "waiting"; then: () => void }
   /** The person uses the tab, or the page is not known. */
   | { is: "over" };
+
+interface Last {
+  readonly video: string;
+  readonly at: number;
+}
 
 /** What the player knows about a video that must sound soon. */
 interface Start {
@@ -118,8 +125,9 @@ export class Player {
 
   /** The app is gone. The tab stays quiet until the person uses it. */
   detach(): void {
-    if (this.#stage.is === "over") return;
-    if (this.#stage.is !== "quiet") {
+    const stage = this.#stage;
+    if (stage.is === "over") return;
+    if (stage.is !== "quiet" || stage.hasAd === true) {
       const alone = this.#isNew() ? 1 : 0;
       findVideo()?.pause();
       this.#giveVolumeBack();
@@ -200,6 +208,15 @@ export class Player {
   #leave(): void {
     const stage = this.#stage;
     if (stage.is === "fading" && stage.isLeaving) return;
+    if (stage.is === "quiet" && stage.last && !isAdShowing()) {
+      const rest = stage.last.at + AD_DOUBT - performance.now();
+      if (rest > 0) {
+        setTimeout(() => {
+          if (this.#stage.is !== "over") this.#leave();
+        }, rest);
+        return;
+      }
+    }
     const left = (): void => {
       this.#enter({ is: "quiet", alone: 1 });
       this.#send({ type: "left" });
@@ -233,10 +250,13 @@ export class Player {
     const stage = this.#stage;
     const isPerson = navigator.userActivation.isActive;
     if (stage.is === "quiet") {
-      if (isPerson || stage.alone === 0) {
+      if (this.#isAdOfLast(stage)) {
+        // YouTube shows an ad after the video too, and it must end like any other.
+        this.#enter({ ...stage, hasAd: true });
+      } else if (isPerson || stage.alone === 0) {
         this.#taken();
       } else {
-        this.#enter({ is: "quiet", alone: stage.alone - 1 });
+        this.#enter({ ...stage, alone: stage.alone - 1 });
         findVideo()?.pause();
       }
     } else if (stage.is === "paused") {
@@ -250,6 +270,11 @@ export class Player {
     } else {
       this.#settle();
     }
+  }
+
+  /** Whether an ad shows that belongs to the video that the app played before. */
+  #isAdOfLast(stage: Stage & { is: "quiet" }): boolean {
+    return stage.last !== undefined && currentVideo() === stage.last.video && isAdShowing();
   }
 
   /** Compares the page with the stage, after something changed. */
@@ -363,7 +388,12 @@ export class Player {
   /** The video does not move. The page can need a click before it plays sound. */
   #checkSilence(asked: Asked, start: Start, video: HTMLVideoElement): void {
     const now = performance.now();
-    if (start.wasHeard || this.#last === "blocked" || now - start.waitedAt < START_ALONE) return;
+    if (this.#last === "blocked" || now - start.waitedAt < START_ALONE) return;
+    if (start.wasHeard) {
+      // After the last ad of a video, nothing else comes.
+      if (video.ended) this.#finished(asked, "ended");
+      return;
+    }
     if (!start.didTry) {
       start.didTry = true;
       this.#play();
@@ -435,7 +465,8 @@ export class Player {
     }
     const asked = this.#asked();
     if (asked && currentVideo() !== asked.video) {
-      this.#finished(asked, stage.is === "starting" ? "failed" : "ended");
+      const isNew = stage.is === "starting" && !stage.start.wasHeard;
+      this.#finished(asked, isNew ? "failed" : "ended");
     }
   }
 
@@ -447,7 +478,7 @@ export class Player {
   /** The video is over. YouTube can start its next one, which must not play. */
   #finished(asked: Asked, signal: Signal): void {
     this.#giveVolumeBack();
-    this.#enter({ is: "quiet", alone: 1 });
+    this.#enter({ is: "quiet", alone: 1, last: { video: asked.video, at: performance.now() } });
     this.#signal(asked, signal);
     // The next one can already play.
     const video = findVideo();
