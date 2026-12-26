@@ -3,6 +3,7 @@
  * app and no way to its page. It gets one file through a port and sends back the parts of an EPUB.
  */
 import "./watch.ts";
+import { completePlatform } from "../lib/platform.ts";
 import { writeBook } from "./book.ts";
 import { openFb2 } from "./fb2.ts";
 import { openMobi } from "./mobi.ts";
@@ -26,6 +27,8 @@ function open(format: SourceFormat, content: ArrayBuffer): ReturnType<typeof ope
       throw new ConversionError("internal", "there is no converter for PDF");
   }
 }
+
+completePlatform();
 
 addEventListener(
   "message",

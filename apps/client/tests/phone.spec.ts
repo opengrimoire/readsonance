@@ -59,3 +59,49 @@ test("a phone says what YouTube needs, and does not ask to drop files", async ({
   await page.getByRole("button", { name: "Music", exact: true }).click();
   await expect(page.getByText(/^YouTube plays on a computer\./)).toBeVisible();
 });
+
+test("an old web view of a phone shows the music and a book", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    // What came to Chromium after version 113, which a phone can still have.
+    const missing: [object, string[]][] = [
+      [Object, ["groupBy"]],
+      [Map, ["groupBy"]],
+      [Promise, ["withResolvers", "try"]],
+      [URL, ["canParse", "parse"]],
+      [Array, ["fromAsync"]],
+      [AbortSignal, ["any"]],
+      [ArrayBuffer.prototype, ["transfer", "transferToFixedLength"]],
+      [Map.prototype, ["getOrInsert", "getOrInsertComputed"]],
+      [Set.prototype, ["union", "intersection", "difference", "isSubsetOf", "isDisjointFrom"]],
+      [Uint8Array, ["fromBase64", "fromHex"]],
+    ];
+    const arrays = Object.getPrototypeOf([].values()) as object;
+    missing.push([
+      Object.getPrototypeOf(arrays) as object,
+      [
+        "map",
+        "filter",
+        "take",
+        "drop",
+        "flatMap",
+        "reduce",
+        "toArray",
+        "forEach",
+        "some",
+        "every",
+        "find",
+      ],
+    ]);
+    for (const [owner, names] of missing) {
+      for (const name of names) Reflect.deleteProperty(owner, name);
+    }
+  });
+  await page.goto("/?phone&open=alice&place=alice:1:2000");
+  await expect(page.locator("footer .percent")).toHaveText(/\d+%/);
+  await pressBack(page);
+  await page.getByRole("button", { name: "Music", exact: true }).click();
+  await expect(page.getByRole("searchbox")).toBeVisible();
+  expect(errors).toEqual([]);
+});
