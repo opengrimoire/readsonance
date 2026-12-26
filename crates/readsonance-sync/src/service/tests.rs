@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 
 use std::io::Write as _;
+use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -68,7 +69,7 @@ impl TestDevice {
         .unwrap();
         let options = Options {
             port: 0,
-            network: Network::Loopback,
+            network: Network::Loopback(Ipv4Addr::LOCALHOST),
             calm: SHORT_CALM,
         };
         let (devices, events, _calls) =
@@ -146,7 +147,7 @@ impl TestDevice {
             identity: Arc::new(Identity::open(&self.root.join("key")).unwrap()),
             name: "Raw".to_owned(),
             port: 0,
-            network: Network::Loopback,
+            network: Network::Loopback(Ipv4Addr::LOCALHOST),
         }
     }
 
@@ -550,7 +551,7 @@ async fn a_device_keeps_its_key_and_its_name() {
     phone.sees(|view| view.name == "Reader").await;
     assert_eq!(*phone.local().identity.fingerprint(), before);
     let options = Options {
-        network: Network::Loopback,
+        network: Network::Loopback(Ipv4Addr::LOCALHOST),
         ..Options::default()
     };
     let key = phone.root.join("key");

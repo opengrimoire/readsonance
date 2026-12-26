@@ -11,8 +11,9 @@ use if_addrs::{IfAddr, IfOperStatus, get_if_addrs};
 pub enum Network {
     /// The devices of the local network.
     Local,
-    /// Only this computer, without a search for others. The tests use it.
-    Loopback,
+    /// Only this computer, at one of its own addresses and without a search for others. The tests
+    /// use it.
+    Loopback(Ipv4Addr),
 }
 
 /// The private addresses that a person has at home, the most usual first. The last ones are of a
@@ -42,7 +43,7 @@ impl Network {
         };
         match self {
             Self::Local => rank(address).is_some(),
-            Self::Loopback => address.is_loopback(),
+            Self::Loopback(_) => address.is_loopback(),
         }
     }
 
@@ -50,7 +51,7 @@ impl Network {
     pub(crate) fn listens_at(self) -> Ipv4Addr {
         match self {
             Self::Local => Ipv4Addr::UNSPECIFIED,
-            Self::Loopback => Ipv4Addr::LOCALHOST,
+            Self::Loopback(address) => address,
         }
     }
 
@@ -147,8 +148,9 @@ mod tests {
         ] {
             assert!(!allows(Network::Local, text), "{text}");
         }
-        assert!(allows(Network::Loopback, "127.0.0.1"));
-        assert!(!allows(Network::Loopback, "192.168.1.5"));
+        let loopback = Network::Loopback(Ipv4Addr::LOCALHOST);
+        assert!(allows(loopback, "127.0.0.1"));
+        assert!(!allows(loopback, "192.168.1.5"));
     }
 
     #[cfg(target_os = "linux")]

@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 
-use std::net::SocketAddr;
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -30,6 +30,9 @@ const TIMES: Times = Times {
     pause: Duration::from_millis(100),
     answer: Duration::from_secs(10),
 };
+/// Where a device listens behind a cable. Everyone else knows only the usual address of this
+/// computer, where the cable is.
+const BEHIND_A_CABLE: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 2);
 /// Where the second scene of the book starts.
 const SECOND: u32 = 5_000;
 
@@ -60,6 +63,7 @@ struct Home {
     root: PathBuf,
     name: String,
     library: Library,
+    address: Ipv4Addr,
     port: u16,
 }
 
@@ -106,8 +110,15 @@ impl Home {
             root,
             name: name.to_owned(),
             library,
+            address: Ipv4Addr::LOCALHOST,
             port,
         }
+    }
+
+    /// Puts a cable between this device and all the others. It must not run yet.
+    async fn plug_in(&mut self) -> Cable {
+        self.address = BEHIND_A_CABLE;
+        Cable::to(self.port).await
     }
 
     fn key(&self) -> PathBuf {
@@ -117,7 +128,7 @@ impl Home {
     async fn start(&self) -> App {
         let options = Options {
             port: self.port,
-            network: Network::Loopback,
+            network: Network::Loopback(self.address),
             calm: Duration::from_millis(100),
         };
         let (devices, events, calls) =
@@ -168,15 +179,6 @@ impl Home {
             ],
             _events: events,
         }
-    }
-
-    /// Makes another device call this address from now on. It must not run.
-    async fn calls_through(&self, other: &DeviceId, address: SocketAddr) {
-        let address = address.to_string();
-        self.library
-            .found_peer(other, "PC", Some(&address))
-            .await
-            .unwrap();
     }
 
     async fn lock(&self, number: u32) {
@@ -318,16 +320,15 @@ fn at(offset: u32) -> Locator {
     }
 }
 
-/// A cable between two devices. The test can pull it out.
+/// A cable between a device and the others. The test can pull it out.
 struct Cable {
-    address: SocketAddr,
     is_in: watch::Sender<bool>,
 }
 
 impl Cable {
     async fn to(port: u16) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await;
+        let listener = listener.unwrap();
         let (is_in, state) = watch::channel(true);
         tokio::spawn(async move {
             while let Ok((mut near, _)) = listener.accept().await {
@@ -337,7 +338,7 @@ impl Cable {
                         return;
                     }
                     // The other device can be away.
-                    let Ok(mut far) = TcpStream::connect(("127.0.0.1", port)).await else {
+                    let Ok(mut far) = TcpStream::connect((BEHIND_A_CABLE, port)).await else {
                         return;
                     };
                     tokio::select! {
@@ -347,14 +348,15 @@ impl Cable {
                 });
             }
         });
-        Self { address, is_in }
+        Self { is_in }
     }
 }
 
 /// A phone that reads and a computer, with one track for the whole book. The phone calls the
 /// computer over a cable.
 async fn phone_and_computer() -> (Home, App, Home, App, Cable) {
-    let (phone_home, computer_home) = (Home::new("Phone").await, Home::new("PC").await);
+    let (phone_home, mut computer_home) = (Home::new("Phone").await, Home::new("PC").await);
+    let cable = computer_home.plug_in().await;
     phone_home.lock(1).await;
     let (phone, computer) = (phone_home.start().await, computer_home.start().await);
     phone.pair_with(&computer).await;
@@ -371,12 +373,6 @@ async fn phone_and_computer() -> (Home, App, Home, App, Cable) {
         }
     };
     timeout(PATIENCE, choices).await.unwrap();
-    phone.kill().await;
-    let cable = Cable::to(computer_home.port).await;
-    phone_home
-        .calls_through(computer_home.library.device(), cable.address)
-        .await;
-    let phone = phone_home.start().await;
     phone.reads().await;
     (phone_home, phone, computer_home, computer, cable)
 }
