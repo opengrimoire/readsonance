@@ -168,10 +168,26 @@ declare module "*/vendor/foliate-js/mobi.js" {
 
   export class MOBI {
     constructor(options: { unzlib: (content: Uint8Array) => Uint8Array });
+    /** The headers of the book that is open. */
+    headers: {
+      readonly palmdoc: { readonly compression: number };
+      readonly mobi: {
+        /** The record with the codes, how many records it and the phrases have. */
+        readonly huffcdic: number;
+        readonly numHuffcdic: number;
+        readonly trailingFlags: number;
+      };
+    };
+    loadRecord(index: number): Promise<ArrayBuffer>;
+    /** Gives a part of the text, open. */
+    loadText(index: number): Promise<Uint8Array>;
     open(file: Blob): Promise<MobiBook>;
   }
 }
 
 declare module "*/vendor/foliate-js/vendor/fflate.js" {
-  export function unzlibSync(content: Uint8Array): Uint8Array;
+  export function unzlibSync(
+    content: Uint8Array,
+    options: { readonly out: Uint8Array },
+  ): Uint8Array;
 }

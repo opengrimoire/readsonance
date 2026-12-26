@@ -19,8 +19,7 @@ export async function convert(
   let frame: HTMLIFrameElement | null = null;
   try {
     const content = await backend.conversionFile(job);
-    frame = await openFrame(backend.converterPage);
-    signal.throwIfAborted();
+    frame = await openFrame(backend.converterPage, signal);
     const end = await follow(
       frame,
       { wants: "book", format, content },

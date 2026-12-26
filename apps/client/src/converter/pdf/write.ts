@@ -1,7 +1,7 @@
 /** Writes the text of a PDF file as the parts of an EPUB. A worker has no document to build pages. */
 import type { Output } from "../output.ts";
 import type { OutlinePage, Picture, Warning } from "../protocol.ts";
-import { escapeXml, validXml } from "../text.ts";
+import { escapeXml } from "../text.ts";
 import type { Block, Flow, Inline, Note, PictureBlock, WholePage } from "./blocks.ts";
 import { pageId } from "./marks.ts";
 import type { Box } from "./page.ts";
@@ -84,14 +84,14 @@ class PageWriter {
   #document(body: string): string {
     const { title, language } = this.#details;
     const lang = language ? ` lang="${escapeXml(language)}" xml:lang="${escapeXml(language)}"` : "";
-    return validXml(`<?xml version="1.0" encoding="UTF-8"?>
+    return `<?xml version="1.0" encoding="UTF-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"${lang}>
 <head><title>${escapeXml(title ?? "")}</title><link rel="stylesheet" href="${STYLE_NAME}"/></head>
 <body>
 ${body}
 </body>
 </html>
-`);
+`;
   }
 
   async #section({ name, blocks }: Section): Promise<string> {

@@ -681,7 +681,15 @@ async fn a_file_of_another_format_is_converted_again_on_the_next_device() {
     let waiting = original(two.finish_arrival(&book).await.unwrap());
     assert_eq!(waiting.name, "A title");
     assert_eq!(two.books_elsewhere().await.unwrap().len(), 1);
+    drop(two.convert(waiting).unwrap());
+    // After a conversion that stopped, the file does not have to arrive again.
+    let (_, here) = two.arriving_file(&book).unwrap();
+    assert_eq!(here, FB2.len() as u64);
+    let waiting = original(two.finish_arrival(&book).await.unwrap());
     assert_eq!(convert(&two, waiting, None).await.book, book);
+    two.forget_arrival(&book).unwrap();
+    two.forget_arrival(&book).unwrap();
+    assert_eq!(files_in(&folders[1].0.join("library/books")), 2);
     assert_eq!(
         two.books().await.unwrap()[0].title.as_deref(),
         Some("A title")

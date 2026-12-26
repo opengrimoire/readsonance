@@ -24,8 +24,7 @@ export class OriginalPages {
    */
   static async open(backend: Backend, id: string, signal: AbortSignal): Promise<OriginalPages> {
     const content = await backend.originalFile(id);
-    signal.throwIfAborted();
-    const frame = await openFrame(backend.converterPage);
+    const frame = await openFrame(backend.converterPage, signal);
     const { port1: port, port2 } = new MessageChannel();
     const close = (): void => {
       port.close();

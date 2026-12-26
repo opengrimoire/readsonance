@@ -50,6 +50,14 @@ pub struct AppError {
 }
 
 impl AppError {
+    /// Whether the content of a file causes the error, so that another attempt ends the same.
+    pub const fn is_of_file(&self) -> bool {
+        matches!(
+            self.code,
+            ErrorCode::NotABook | ErrorCode::TooLarge | ErrorCode::Password | ErrorCode::NoText
+        )
+    }
+
     /// Creates an error with its technical reason.
     pub fn new(code: ErrorCode, detail: impl ToString) -> Self {
         Self {

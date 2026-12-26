@@ -58,14 +58,19 @@ export function watchAddresses(): void {
  * Reads the file of an address.
  *
  * @param address - A `blob:` or `data:` address.
- * @returns The content, or `null` when the address goes anywhere else.
+ * @returns The content, or `null` when the address goes anywhere else or its data is damaged.
  */
 export async function readAddress(address: string): Promise<ArrayBuffer | null> {
   const file = made.get(address);
   if (file) return file.arrayBuffer();
   const [, options, data] = /^data:([^,]*),([^]*)$/.exec(address) ?? [];
   if (options === undefined || !data) return null;
-  if (!options.endsWith(";base64"))
-    return new TextEncoder().encode(decodeURIComponent(data)).buffer;
-  return Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0)).buffer;
+  try {
+    if (!options.endsWith(";base64"))
+      return new TextEncoder().encode(decodeURIComponent(data)).buffer;
+    return Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0)).buffer;
+  } catch {
+    // One damaged picture must not stop the whole book. The caller counts it as lost.
+    return null;
+  }
 }

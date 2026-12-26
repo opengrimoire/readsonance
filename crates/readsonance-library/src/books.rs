@@ -492,7 +492,12 @@ impl Library {
         Ok(())
     }
 
-    pub(crate) async fn has_file(&self, book: &BookId) -> Result<bool, LibraryError> {
+    /// Says whether the file of a book is on this device.
+    ///
+    /// # Errors
+    ///
+    /// The database fails.
+    pub async fn has_file(&self, book: &BookId) -> Result<bool, LibraryError> {
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM book_files WHERE book = ?")
             .bind(book.as_str())
             .fetch_one(&self.pool)

@@ -123,6 +123,24 @@ describe("toFlow", () => {
     expect(text.match(/keeper/g)).toHaveLength(6);
   });
 
+  it("keeps the first and the last line of each page of a book with double space", () => {
+    const LEADING = 23;
+    const pages = Array.from({ length: 8 }, (_, page) =>
+      inventedPage(
+        Array.from({ length: 25 }, (_, line) => {
+          const name = `${"abcdefgh"[page] ?? ""}${line === 0 ? "first" : line === 24 ? "last" : "middle"}`;
+          const text = `${name} ${otherLines(page * 25 + line)
+            .join(" ")
+            .slice(0, 60)}`;
+          return wordsOfLine({ left: 80, baseline: 90 + line * LEADING, text });
+        }).flat(),
+      ),
+    );
+    const text = toFlow(pages).blocks.map(textOf).join(" ");
+    expect(text.match(/first/g)).toHaveLength(8);
+    expect(text.match(/last/g)).toHaveLength(8);
+  });
+
   it("finds the titles by their size", () => {
     const { blocks } = toFlow([
       inventedPage([

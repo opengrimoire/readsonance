@@ -1,6 +1,6 @@
-import { unzlibSync } from "../vendor/foliate-js/vendor/fflate.js";
-import { MOBI } from "../vendor/foliate-js/mobi.js";
+import type { MOBI } from "../vendor/foliate-js/mobi.js";
 import type { SourceBook, SourceEntry } from "./book.ts";
+import { MobiFile } from "./mobi-file.ts";
 import { oneLine } from "./text.ts";
 import { readAddress } from "./files.ts";
 import { ConversionError } from "./protocol.ts";
@@ -52,7 +52,7 @@ function toEntry({ label, href, subitems }: Entry): SourceEntry {
  * @param content - The file, without DRM.
  */
 export async function openMobi(content: ArrayBuffer): Promise<SourceBook> {
-  const book = await new MOBI({ unzlib: unzlibSync }).open(new Blob([content]));
+  const book = await new MobiFile().open(new Blob([content]));
   const { title, author, language } = book.metadata;
   const { sections } = book;
   return {

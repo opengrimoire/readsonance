@@ -100,7 +100,8 @@ pub struct Converter {
 }
 
 impl Converter {
-    /// Converts a file and adds its book. Other files wait until it ends.
+    /// Converts a file and adds its book. Other files wait until it ends, and one of them can be the
+    /// same.
     pub async fn convert(
         &self,
         tauri: &AppHandle,
@@ -109,6 +110,13 @@ impl Converter {
         original: Original,
     ) -> Result<(Added, Vec<Warning>), AppError> {
         let mut turn = self.turn.lock().await;
+        if library.has_file(&original.book).await? {
+            let added = Added {
+                book: original.book.clone(),
+                new: false,
+            };
+            return Ok((added, Vec::new()));
+        }
         *turn += 1;
         let (done, made) = oneshot::channel();
         let view = ConversionView {
@@ -116,12 +124,12 @@ impl Converter {
             name: name.to_owned(),
             format: original.format,
         };
-        tell(tauri, Some(&view));
         *self.job.lock().await = Some(Job {
-            view,
+            view: view.clone(),
             step: Step::Waiting(original),
             done,
         });
+        tell(tauri, Some(&view));
         let made = match made.await {
             Ok(made) => made,
             Err(error) => Err(AppError::new(ErrorCode::Internal, error)),
@@ -177,16 +185,25 @@ impl Converter {
         }
     }
 
-    /// Adds a part.
+    /// Adds a part. A part that the book cannot have ends the conversion.
     async fn add(&self, number: u32, name: &str, content: &[u8]) -> Result<(), AppError> {
-        match self.job.lock().await.as_mut() {
+        let mut slot = self.job.lock().await;
+        let added = match slot.as_mut() {
             Some(Job {
                 view,
                 step: Step::Running(conversion),
                 ..
-            }) if view.job == number => Ok(conversion.add(name, content)?),
-            _ => Err(over()),
-        }
+            }) if view.job == number => conversion.add(name, content),
+            _ => return Err(over()),
+        };
+        added.map_err(|error| {
+            let error = AppError::from(error);
+            if let Some(job) = slot.take() {
+                // Who added the file goes away only with the app.
+                let _ = job.done.send(Err(error.clone()));
+            }
+            error
+        })
     }
 
     /// Ends a conversion. The book then goes to the library.
@@ -211,10 +228,12 @@ impl Converter {
         Ok(())
     }
 
-    async fn fail(&self, number: u32, failure: Failure, detail: String) -> Result<(), AppError> {
-        let job = take(&mut *self.job.lock().await, number)?;
-        let _ = job.done.send(Err(AppError::new(failure.into(), detail)));
-        Ok(())
+    /// Ends a conversion without a book. It does nothing when this side ended it before, because then
+    /// the person knows the reason already.
+    async fn fail(&self, number: u32, failure: Failure, detail: String) {
+        if let Ok(job) = take(&mut *self.job.lock().await, number) {
+            let _ = job.done.send(Err(AppError::new(failure.into(), detail)));
+        }
     }
 }
 
@@ -281,7 +300,8 @@ pub async fn fail_conversion(
     reason: Failure,
     detail: String,
 ) -> Result<(), AppError> {
-    app.converter.fail(job, reason, detail).await
+    app.converter.fail(job, reason, detail).await;
+    Ok(())
 }
 
 /// Gives the files of the page of the converters, which holds its own content policy.

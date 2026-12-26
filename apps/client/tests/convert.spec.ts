@@ -159,6 +159,56 @@ test("a MOBI file becomes pages with its text, links and spaces", async ({ page 
   expect(parts["page-0002.xhtml"]).toContain("<p>End<br />of it.</p>");
 });
 
+test("a compressed MOBI file opens, and one that never ends does not", async ({ page }) => {
+  const html = "<html><body><h1>One</h1><p>The \x01 and the \x02.</p></body></html>";
+  const packed = { 1: Buffer.from("light"), 2: Buffer.from("\x01house") };
+  const good = await convert(page, "a.mobi", "mobi", makeMobi("Light", html, packed));
+  expect(good.failure).toBeNull();
+  expect(good.parts["page-0001.xhtml"]).toContain("<p>The light and the lighthouse.</p>");
+
+  // Each phrase is the next one two times, so a few bytes would fill the memory.
+  const doubling = Object.fromEntries(
+    Array.from({ length: 40 }, (_, index) => [128 + index, Buffer.of(129 + index, 129 + index)]),
+  );
+  const bomb = makeMobi("Bomb", "<html><body>\x01</body></html>", {
+    ...doubling,
+    1: Buffer.of(128),
+  });
+  expect((await convert(page, "b.mobi", "mobi", bomb)).failure?.reason).toBe("too-large");
+  const circle = makeMobi("Circle", "<html><body>\x01</body></html>", { 1: Buffer.of(1) });
+  expect((await convert(page, "c.mobi", "mobi", circle)).failure?.reason).toBe("damaged");
+});
+
+test("nothing hidden in a text becomes part of the page", async ({ page }) => {
+  const html = `<html><body><p>One<!-- -\x01-> <script>alert(1)</script><img src="https://example.org/a.png"> --> end</p>
+    <p style="background:url(https://example.org/b.png)">Two</p>
+    <svg><path d="M0 0"></path></svg><svg><text>A map</text></svg></body></html>`;
+  const { parts, warnings } = await convert(page, "h.mobi", "mobi", makeMobi("Hidden", html));
+  const text = String(parts["page-0001.xhtml"]);
+  expect(text).toMatch(/<p[^>]*>One end<\/p>/);
+  expect(text).toContain("A map");
+  expect(text).not.toMatch(/script|example\.org|<!--/);
+  expect(warnings).toEqual([{ kind: "lost-pictures", count: 1 }]);
+});
+
+test("an FB2 file keeps its poems, its notes and its text when a picture is damaged", async ({
+  page,
+}) => {
+  const text = `<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink">
+    <body><section><title><p>Uno</p></title><annotation><p>Una nota</p></annotation>
+    <poem><title><p>El mar</p></title><stanza><v>Azul</v></stanza></poem>
+    <image l:href="#bad"/><p>Fin</p></section></body>
+    <binary id="bad" content-type="image/png">not Base64!</binary></FictionBook>`;
+  // Some files are in UTF-16 and do not say it.
+  for (const content of [text, Buffer.from(text, "utf16le")]) {
+    const { failure, parts, warnings } = await convert(page, "mar.fb2", "fb2", content);
+    expect(failure).toBeNull();
+    const first = String(parts["page-0001.xhtml"]);
+    for (const part of ["Una nota", "El mar", "Azul", "Fin"]) expect(first).toContain(part);
+    expect(warnings).toEqual([{ kind: "lost-pictures", count: 1 }]);
+  }
+});
+
 const FIRST_LINES = [
   "  The keeper of the lamp climbed the stairs before the night came over the bay and",
   "looked for the small boat that had left the harbor with the first light, but the",

@@ -124,6 +124,14 @@ fn convert_arrived(tauri: &AppHandle, original: Original) {
             .converter
             .convert(&tauri, &app.library, &name, original)
             .await;
+        // After a stop, the person can try again without another download.
+        if converted
+            .as_ref()
+            .map_or_else(AppError::is_of_file, |_| true)
+            && let Err(error) = app.library.forget_arrival(&book)
+        {
+            eprintln!("The file that arrived is still here: {error}");
+        }
         delete_removed(&app).await;
         let told = match converted {
             Ok(_) => tauri.emit(BOOKS_CHANGED, [book]),

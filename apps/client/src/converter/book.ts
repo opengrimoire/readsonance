@@ -2,7 +2,7 @@ import { isPicture, kindOf, readAddress } from "./files.ts";
 import type { Output } from "./output.ts";
 import type { Outline, OutlineEntry, Warning } from "./protocol.ts";
 import { ConversionError } from "./protocol.ts";
-import { hasContent, inlinePictures, tidy, toPage } from "./markup.ts";
+import { clean, hasContent, inlinePictures, tidy, toPage } from "./markup.ts";
 import { oneLine } from "./text.ts";
 
 /** The place of a link: a section, and the way to an element of it. */
@@ -44,7 +44,8 @@ const OUTSIDE = /^(https?|mailto):/i;
 /** The most entries of the table of contents. Rust has the same limit. */
 const MOST_ENTRIES = 10_000;
 const DEEPEST = 8;
-const STYLE_ADDRESS = /url\(\s*(["']?)(blob:[^"')\s]+)\1\s*\)/g;
+const STYLE_ADDRESS = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^"')\s]*))\s*\)/gi;
+const STYLE_IMPORT = /@import\b[^;]*;?/gi;
 /** How much of the work is to read the original. The rest is to write the pages. */
 const READING = 0.3;
 
@@ -79,7 +80,8 @@ class BookWriter {
     for (const [index, section] of sections.entries()) {
       await rest();
       const page = await section.read();
-      inlinePictures(page);
+      clean(page);
+      this.#lost += inlinePictures(page);
       this.#pages.push(hasContent(page) ? page : null);
       this.#output.progress((READING * (index + 1)) / sections.length);
     }
@@ -216,14 +218,16 @@ class BookWriter {
     const name = `style-${String(this.#styles.size + 1)}.css`;
     this.#styles.set(text, name);
     const files = new Map<string, string>();
-    for (const [, , address] of text.matchAll(STYLE_ADDRESS)) {
+    const own = text.replace(STYLE_IMPORT, "");
+    for (const [, double, single, bare] of own.matchAll(STYLE_ADDRESS)) {
+      const address = double ?? single ?? bare;
       const file = address && (await this.#file(address, () => true));
       if (file) files.set(address, file);
     }
     await this.#output.add(
       name,
-      text.replace(STYLE_ADDRESS, (_, _quote, address: string) => {
-        return `url("${files.get(address) ?? "about:blank"}")`;
+      own.replace(STYLE_ADDRESS, (_, double?: string, single?: string, bare?: string) => {
+        return `url("${files.get(double ?? single ?? bare ?? "") ?? "about:blank"}")`;
       }),
     );
     return name;

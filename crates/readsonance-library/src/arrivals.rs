@@ -116,6 +116,8 @@ impl Library {
     }
 
     /// Adds a book whose file arrived complete, or gives the file back when it needs a conversion.
+    /// Then what arrived stays until [`Library::forget_arrival`], so that another attempt does not
+    /// bring it again.
     ///
     /// # Errors
     ///
@@ -128,11 +130,29 @@ impl Library {
             .await;
         if matches!(
             stored,
-            Ok(_) | Err(LibraryError::OtherBook | LibraryError::Book(_))
+            Ok(Stored::Added(_))
+                | Err(LibraryError::OtherBook
+                    | LibraryError::Book(_)
+                    | LibraryError::TooLarge { .. })
         ) {
-            std::fs::remove_file(&path).map_err(|source| LibraryError::Io { path, source })?;
+            self.forget_arrival(book)?;
         }
         stored
+    }
+
+    /// Deletes what arrived of a book.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be deleted.
+    pub fn forget_arrival(&self, book: &BookId) -> Result<(), LibraryError> {
+        let path = self.arriving_path(book);
+        match std::fs::remove_file(&path) {
+            Err(source) if source.kind() != std::io::ErrorKind::NotFound => {
+                Err(LibraryError::Io { path, source })
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The books with a file that did not arrive to its end.

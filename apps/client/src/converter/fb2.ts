@@ -13,7 +13,10 @@ const CONTROLS = /[\0-\x08\x0b\x0c\x0e-\x1f]/g;
 
 function decode(content: ArrayBuffer): string {
   const start = new Uint8Array(content.slice(0, 200));
-  const mark = start[0] === 0xff ? "utf-16le" : start[0] === 0xfe ? "utf-16be" : null;
+  // The mark of the encoding, or the first `<` when there is no mark.
+  const isLittle = start[0] === 0xff || (start[0] === 0x3c && start[1] === 0);
+  const isBig = start[0] === 0xfe || (start[0] === 0 && start[1] === 0x3c);
+  const mark = isLittle ? "utf-16le" : isBig ? "utf-16be" : null;
   const declared = /^[^>]*\bencoding\s*=\s*["']([\w.-]+)["']/.exec(
     String.fromCharCode(...start),
   )?.[1];
@@ -24,9 +27,31 @@ function decode(content: ArrayBuffer): string {
   }
 }
 
-function isXml(text: string): boolean {
+function parse(text: string): Document | null {
   const page = new DOMParser().parseFromString(text, "application/xml");
-  return page.querySelector("parsererror") === null;
+  return page.querySelector("parsererror") ? null : page;
+}
+
+/** Gives an element another name. */
+function rename(element: Element, name: string): Element {
+  const other = element.ownerDocument.createElementNS(element.namespaceURI, name);
+  if (element.id) other.id = element.id;
+  other.append(...element.childNodes);
+  element.replaceWith(other);
+  return other;
+}
+
+/** Writes the titles of poems and the notes of sections in a way that the parser does not lose. */
+function withKnownNames(text: string, page: Document): string {
+  const titles = page.querySelectorAll("poem > title");
+  const notes = page.querySelectorAll("section > annotation");
+  if (titles.length + notes.length === 0) return text;
+  for (const title of titles) {
+    const lines = Array.from(title.children).filter(({ localName }) => localName === "p");
+    title.replaceWith(...lines.map((line) => rename(line, "subtitle")));
+  }
+  for (const note of notes) rename(note, "cite");
+  return new XMLSerializer().serializeToString(page);
 }
 
 /** The character of a name of HTML, which many files use without a right to it. */
@@ -38,12 +63,14 @@ function character(name: string): string {
 /** The text as XML in Unicode. It repairs the mistakes that are frequent and have one answer. */
 function readXml(content: ArrayBuffer): string {
   const text = decode(content).replace(/^\s*<\?xml[^>]*\?>/, "");
-  if (isXml(text)) return text;
+  const page = parse(text);
+  if (page) return withKnownNames(text, page);
   const repaired = text
     .replace(CONTROLS, "")
     .replace(LOOSE_AND, "&amp;")
     .replace(NAMED, (_, name: string) => character(name));
-  if (isXml(repaired)) return repaired;
+  const other = parse(repaired);
+  if (other) return withKnownNames(repaired, other);
   throw new ConversionError("damaged", "the file is not valid XML");
 }
 

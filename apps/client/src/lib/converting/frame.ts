@@ -3,22 +3,44 @@ import type { Order } from "../../converter/protocol.ts";
 /** How long the frame can say nothing. A very slow page takes seconds, so this means a problem. */
 const SILENCE_MS = 120_000;
 
-/** Opens the page of the converters in a frame that can only run its own code. */
-export function openFrame(address: string): Promise<HTMLIFrameElement> {
+/**
+ * Opens the page of the converters in a frame that can only run its own code.
+ *
+ * @param address - The page.
+ * @param signal - It stops the wait.
+ * @returns The frame. When it does not load, nothing of it stays.
+ */
+export async function openFrame(address: string, signal: AbortSignal): Promise<HTMLIFrameElement> {
+  signal.throwIfAborted();
   const frame = document.createElement("iframe");
   // Without `allow-same-origin` it has no origin: it cannot reach this page nor the app.
   frame.setAttribute("sandbox", "allow-scripts");
   frame.hidden = true;
   frame.src = address;
-  return new Promise((resolve, reject) => {
-    frame.onload = () => {
-      resolve(frame);
-    };
-    frame.onerror = () => {
-      reject(new Error("the page of the converters did not load"));
-    };
-    document.body.append(frame);
-  });
+  const { promise, resolve, reject } = Promise.withResolvers<undefined>();
+  const silence = new Silence(reject);
+  const stop = (): void => {
+    reject(new Error("the person stopped it"));
+  };
+  signal.addEventListener("abort", stop);
+  frame.onload = () => {
+    resolve(undefined);
+  };
+  frame.onerror = () => {
+    reject(new Error("the page of the converters did not load"));
+  };
+  silence.wait();
+  document.body.append(frame);
+  try {
+    await promise;
+    return frame;
+  } catch (error) {
+    frame.remove();
+    throw error;
+  } finally {
+    silence.end();
+    signal.removeEventListener("abort", stop);
+  }
 }
 
 /** Gives the first message to a frame, with the way for all the others. */

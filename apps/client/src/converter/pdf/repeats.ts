@@ -9,7 +9,9 @@ const SAME_PLACE = 2;
 const LEAST_PAGES = 3;
 /** When so many rows of a place repeat, the others there are headers too. */
 const MOSTLY = 0.6;
-/** The space between a header and the text, and its largest letters, in sizes of the text. */
+/** The space between a header and the text, in the usual spaces between two lines. */
+const APART_LINES = 1.5;
+/** The least of that space, and the largest letters of a header, in sizes of the text. */
 const APART = 1.9;
 const HEADER = 1.05;
 
@@ -62,6 +64,14 @@ function byPlace(rows: readonly EdgeRow[]): EdgeRow[][] {
   return groups;
 }
 
+/** The usual space between the baselines of two lines. Some books have double space. */
+function usualLeading(pages: readonly (readonly Line[])[]): number {
+  const spaces = pages.flatMap((rows) =>
+    rows.slice(1).map(({ baseline }, index) => baseline - (rows[index]?.baseline ?? baseline)),
+  );
+  return spaces.sort((a, b) => a - b)[Math.floor(spaces.length / 2)] ?? 0;
+}
+
 /** Finds the rows of one place that are in many pages, or that count the pages. */
 function repeated(
   group: readonly EdgeRow[],
@@ -102,15 +112,16 @@ export function withoutRepeats(
   size: number,
 ): Line[][] {
   const least = pages.length <= 2 * LEAST_PAGES ? 2 : LEAST_PAGES;
+  const wholes = pages.map((lines) => joinRows(lines));
+  const apart = Math.max(APART * size, APART_LINES * usualLeading(wholes));
   const removed = new Set<string>();
   const nameOf = (page: number, baseline: number) => `${String(page)} ${baseline.toFixed(2)}`;
   for (const edge of ["top", "bottom"] as const) {
-    const rows = pages.flatMap((lines, page) => {
-      const whole = joinRows(lines);
+    const rows = wholes.flatMap((whole, page) => {
       const outer = edge === "top" ? whole.slice(0, MOST_ROWS) : whole.slice(-MOST_ROWS).reverse();
       return outer.map((row, rank) => {
         const next = outer[rank + 1];
-        const isApart = next !== undefined && Math.abs(next.baseline - row.baseline) > APART * size;
+        const isApart = next !== undefined && Math.abs(next.baseline - row.baseline) > apart;
         const place = edge === "top" ? row.baseline : (heights[page] ?? 0) - row.baseline;
         return toEdgeRow(row, page, rank, place, isApart);
       });
@@ -125,7 +136,7 @@ export function withoutRepeats(
     }
   }
   return pages.map((lines, page) => {
-    const gone = joinRows(lines).filter(({ baseline }) => removed.has(nameOf(page, baseline)));
+    const gone = (wholes[page] ?? []).filter(({ baseline }) => removed.has(nameOf(page, baseline)));
     return lines.filter(
       (line) => !gone.some((row) => Math.abs(row.baseline - line.baseline) <= 0.12 * line.size),
     );
