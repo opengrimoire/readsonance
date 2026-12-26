@@ -29,6 +29,7 @@ Each dependency has a reason. Check the license, the maintenance and the advisor
 | `libc` | MIT or Apache 2.0 | Two calls. One gives the memory of a model back to the system on Linux. The other lets the interface go before the analysis on Linux and Android. It was already in the app through other packages. |
 | `rustls` | MIT or Apache 2.0 | The encryption of `reqwest`, with `ring`, which builds on every platform without more tools. `ring` has no post-quantum key exchange. That is enough for public files with a known hash, and between two devices of one person on a local network. |
 | `base64` | MIT or Apache 2.0 | Carries the parts of a converted book from the interface. Tauri brings it already. |
+| `webkit2gtk` | MIT | One setting of the web view on Linux: plain drawing on a computer without a graphics card, which saves more than 100 MB. Tauri brings it already. |
 | `getrandom` | MIT or Apache 2.0 | Random numbers of the system, for the secrets between the app and the browser extension. It was already in the app through other packages. |
 | `tokio-rustls` | MIT or Apache 2.0 | Joins `rustls` with the connections of `tokio`, for the devices of a person. `reqwest` brings it already. |
 | `ring` | Apache 2.0 and ISC | The proof that both devices know the code of the pairing. `rustls` uses it already. |

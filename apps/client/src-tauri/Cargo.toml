@@ -38,5 +38,8 @@ tauri-plugin-opener.workspace = true
 tokio.workspace = true
 url.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk.workspace = true
+
 [lints]
 workspace = true

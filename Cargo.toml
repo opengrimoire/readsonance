@@ -53,6 +53,7 @@ tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring
 tokenizers = { version = "1.0.1", default-features = false, features = ["convert", "normalizers", "regex", "unigram"] }
 unicode-normalization = "0.1.26"
 url = "2.5.9"
+webkit2gtk = { version = "3.1.0", features = ["v2_16"] }
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [workspace.lints.rust]

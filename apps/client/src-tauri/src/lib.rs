@@ -8,6 +8,8 @@ mod characters;
 mod controls;
 mod convert;
 mod devices;
+#[cfg(target_os = "linux")]
+mod drawing;
 mod error;
 mod music;
 #[cfg(mobile)]
@@ -105,7 +107,11 @@ pub fn run() -> Result<(), tauri::Error> {
             phone::phone(handle).follow(handle.state::<App>().music.stage.clone());
             // The window comes last, because it uses all of this at once.
             for window in &tauri.config().app.windows {
-                WebviewWindowBuilder::from_config(tauri.handle(), window)?.build()?;
+                let window = WebviewWindowBuilder::from_config(tauri.handle(), window)?.build()?;
+                #[cfg(target_os = "linux")]
+                drawing::choose(&window)?;
+                #[cfg(not(target_os = "linux"))]
+                drop(window);
             }
             if let Some((name, original)) = waiting {
                 books::open_waiting(tauri.handle(), name, original);
