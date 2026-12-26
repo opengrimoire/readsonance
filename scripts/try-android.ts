@@ -337,11 +337,13 @@ async function useControls(): Promise<void> {
 async function goBack(): Promise<void> {
   await find(/^Characters$/);
   press("BACK");
-  await find(/^Scenes of the book$/);
+  // While a track plays, the panel is longer than the screen, and only its first part is listed.
+  await find(/^Never play it$/);
   press("BACK");
   await wait(PAUSE_MS);
   press("BACK");
-  await find(/^Add books$/);
+  // The label of an icon that only the library has.
+  await find(/^Devices$/);
   press("BACK");
   await until("the app leaves the screen", () =>
     shell("dumpsys activity activities").includes(`ResumedActivity: ActivityRecord{`) &&
@@ -352,7 +354,7 @@ async function goBack(): Promise<void> {
   if (mediaState() !== "PLAYING") throw new Error("The music stopped when the app left the screen");
   await waitForSound();
   shell(`am start -W -n ${ACTIVITY}`);
-  await find(/^Add books$/);
+  await find(/^Devices$/);
   takePicture("again");
 }
 
