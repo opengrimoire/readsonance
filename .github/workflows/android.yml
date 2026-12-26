@@ -117,6 +117,11 @@ jobs:
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name phone --package "$EMULATOR_IMAGE" --device pixel_4
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
           timeout 300 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          # They fill the first minutes of the emulator with work. When the system closes the first
+          # one because it does not answer, it also closes each app that got a font from it.
+          for app in com.google.android.gms com.google.android.googlequicksearchbox; do
+            "$ANDROID_HOME/platform-tools/adb" shell pm disable-user --user 0 "$app"
+          done
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Try the package
         run: node scripts/try-android.ts apps/client/src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
