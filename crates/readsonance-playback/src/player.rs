@@ -1,4 +1,5 @@
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::thread::{self, JoinHandle};
@@ -279,7 +280,11 @@ impl<O: Output, R: FnMut(Report)> Player<O, R> {
             device: self.opened,
             messages: self.messages.clone(),
         };
-        let mut device = match self.output.open(lost) {
+        // A panic in a library of the system must not end this thread, because the director would
+        // wait for a track that never sounds.
+        let opened = catch_unwind(AssertUnwindSafe(|| self.output.open(lost)))
+            .unwrap_or_else(|_| Err(OutputError("it failed while it opened".to_owned())));
+        let mut device = match opened {
             Ok(device) => device,
             Err(error) => {
                 self.engine = Engine::new(0, self.volume);

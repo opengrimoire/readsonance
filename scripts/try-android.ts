@@ -178,6 +178,15 @@ function mediaState(): string | undefined {
 const waitForMedia = (state: string): Promise<true> =>
   until(`the media controls say ${state}`, () => (mediaState() === state ? true : undefined));
 
+/** Waits until the system plays sound of the app. The media controls show only what the app says. */
+const waitForSound = (): Promise<true> =>
+  until("the app gives sound to the system", () => {
+    const process = shell(`pidof ${APP}`).trim();
+    return new RegExp(`u/pid:\\d+/${process} state:started`).test(shell("dumpsys audio"))
+      ? true
+      : undefined;
+  });
+
 /** Makes a quiet tone. The words of its name are its only tags. */
 function makeTrack(file: string): void {
   const samples = TRACK_SECONDS * TRACK_RATE;
@@ -303,6 +312,7 @@ async function play(): Promise<void> {
     }
     return true;
   });
+  await waitForSound();
   takePicture("playing");
 }
 
@@ -311,6 +321,7 @@ async function useControls(): Promise<void> {
   await waitForMedia("PAUSED");
   press("MEDIA_PLAY");
   await waitForMedia("PLAYING");
+  await waitForSound();
   shell("cmd statusbar expand-notifications");
   await wait(PAUSE_MS * 2);
   takePicture("notification");
@@ -339,6 +350,7 @@ async function goBack(): Promise<void> {
       : undefined,
   );
   if (mediaState() !== "PLAYING") throw new Error("The music stopped when the app left the screen");
+  await waitForSound();
   shell(`am start -W -n ${ACTIVITY}`);
   await find(/^Add books$/);
   takePicture("again");

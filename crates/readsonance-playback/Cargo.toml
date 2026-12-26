@@ -15,10 +15,15 @@ readsonance-director.workspace = true
 readsonance-library.workspace = true
 readsonance-music.workspace = true
 readsonance-scenes.workspace = true
-rodio.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk.workspace = true
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rodio.workspace = true
 
 [dev-dependencies]
 readsonance-analysis.workspace = true

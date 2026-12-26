@@ -3810,6 +3810,7 @@ dependencies = [
 name = "readsonance-playback"
 version = "0.1.0"
 dependencies = [
+ "ndk",
  "readsonance-analysis",
  "readsonance-book",
  "readsonance-browser",

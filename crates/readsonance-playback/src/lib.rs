@@ -16,6 +16,7 @@ mod pool;
 mod scenes;
 mod session;
 mod summary;
+#[cfg_attr(target_os = "android", path = "system_android.rs")]
 mod system;
 mod twins;
 mod youtube;

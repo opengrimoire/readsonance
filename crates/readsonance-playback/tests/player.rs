@@ -19,6 +19,8 @@ const DEADLINE: Duration = Duration::from_secs(30);
 struct Room {
     /// The rate and the channels of the next output, or nothing without a device.
     next: Option<(u32, usize)>,
+    /// The library of the output has an error.
+    panics: bool,
     tap: Option<(Tap, usize)>,
     lost: Option<Lost>,
 }
@@ -34,6 +36,7 @@ struct MadeDevice {
 
 impl Output for MadeOutput {
     fn open(&mut self, lost: Lost) -> Result<Box<dyn Device>, OutputError> {
+        assert!(!self.0.lock().unwrap().panics, "a panic of the test");
         let mut room = self.0.lock().unwrap();
         let (rate, channels) = room.next.ok_or(OutputError("nothing".to_owned()))?;
         room.lost = Some(lost);
@@ -232,6 +235,18 @@ fn a_lost_output_is_replaced_and_no_output_is_said() {
     test.play(3, "vorbis.ogg", 0.0);
     test.until_said("3 Ended");
     assert_eq!(test.said, ["no output", "output", "3 Sounding", "3 Ended"]);
+}
+
+#[test]
+fn a_panic_of_the_output_is_said_and_the_player_goes_on() {
+    let mut test = Test::new(Some((48_000, 2)));
+    test.output.0.lock().unwrap().panics = true;
+    test.play(1, "vorbis.ogg", 0.0);
+    test.until_said("no output");
+    test.output.0.lock().unwrap().panics = false;
+    test.play(2, "vorbis.ogg", 0.0);
+    test.until_said("2 Ended");
+    assert_eq!(test.said, ["no output", "output", "2 Sounding", "2 Ended"]);
 }
 
 #[test]
