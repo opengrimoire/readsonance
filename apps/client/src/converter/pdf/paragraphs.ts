@@ -192,7 +192,13 @@ function isHeadingLike(line: Line, style: Style): boolean {
 }
 
 /** Decides whether a line starts another paragraph than the line before it. */
-function startsNew(before: Line, line: Line, context: Context, style: Style): boolean {
+function startsNew(
+  before: Line,
+  line: Line,
+  isAllBold: boolean,
+  context: Context,
+  style: Style,
+): boolean {
   if (before.isPicture || line.isPicture) return true;
   const step = context.step(Math.max(line.size, before.size));
   const distance = (line.baseline - before.baseline) / step;
@@ -211,6 +217,8 @@ function startsNew(before: Line, line: Line, context: Context, style: Style): bo
     return distance > WIDE || isBoldLine(before) !== isBoldLine(line);
   }
   if (isBoldLine(before) !== isBoldLine(line) && (short || distance > 1.1)) return true;
+  // A bold title can fill its line. The text after it starts with a capital letter.
+  if (isAllBold && !isBoldLine(line) && !isLowercase && !isSentence) return true;
   if (distance > (isLowercase && !short ? VERY_WIDE : WIDE)) return true;
   const move = line.left - before.left;
   if (Math.abs(move) > SAME_EDGE && Math.abs(line.right - before.right + move) < 2 * SAME_EDGE)
@@ -278,7 +286,8 @@ export function toParagraphs(pages: readonly (readonly Column[])[], style: Style
     for (const line of lines) {
       const last = groups.at(-1);
       const before = last?.at(-1);
-      if (last && before && !startsNew(before, line, context, style)) last.push(line);
+      if (last && before && !startsNew(before, line, last.every(isBoldLine), context, style))
+        last.push(line);
       else groups.push([line]);
     }
     return groups.map((group, at) =>

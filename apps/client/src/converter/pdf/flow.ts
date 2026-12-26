@@ -24,6 +24,8 @@ const UNKNOWN = /[\p{Co}\p{Cn}\u0000-\u0008\u000e-\u001f\ufffd]/gu;
 /** Headings have few words. */
 const MOST_HEADING_LETTERS = 180;
 const MOST_HEADING_LINES = 4;
+/** A title in bold is not smaller than this part of the size of the text. */
+const SMALLEST_TITLE = 0.85;
 const LARGER = 1.12;
 const CAPTION =
   /^(?:fig(?:ures?|uras?|s?\.)|l[áa]minas?|plates?|tables?|tablas?|cuadros?|schemes?|esquemas?|gr[áa]ficos?|maps?|mapas?|illustrations?|ilustraci[óo]n(?:es)?)\s*\.?\s*(?:\d|[ivxlc]+\b)/i;
@@ -80,6 +82,10 @@ function kindOf(
   ) {
     return "paragraph";
   }
+  // A title in bold can be a little smaller than the text, and have no space around it. A label
+  // before a text ends with a period.
+  const isTitle = /\p{L}{3}/u.test(text) && !/\p{P}$/u.test(text);
+  if (paragraph.isBold && isTitle && paragraph.size > SMALLEST_TITLE * style.size) return "heading";
   if (isSmall) return "paragraph";
   if (paragraph.size > LARGER * style.size) return "heading";
   if (/[,;]$/.test(text)) return "paragraph";
