@@ -68,7 +68,12 @@ jobs:
       - name: Check the code
         run: cargo clippy --package readsonance-app --lib --locked --target aarch64-linux-android -- -D warnings
       - name: Build the package
-        run: pnpm run build:android
+        timeout-minutes: 35
+        run: |
+          (while sleep 240; do date -u; free -m | sed -n 2p; ps -eo pid,ppid,etime,time,stat,args --sort=-time | cut -c-200 | head -25; done) &
+          watcher=$!
+          trap "kill $watcher" EXIT
+          pnpm run build:android < /dev/null
       - name: Keep the package
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
