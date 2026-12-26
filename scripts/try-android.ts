@@ -18,6 +18,9 @@ const ACTIVITY = `${APP}/org.opengrimoire.readsonance.MainActivity`;
 /** An emulator that translates the code of another processor is slow. */
 const PATIENCE_MS = 180_000;
 const PAUSE_MS = 1500;
+/** How long a new device can be busy, and the load of a calm one, in waiting processes. */
+const CALM_MS = 480_000;
+const CALM_LOAD = 2;
 /** Longer than a phone keeps a sound without a service. */
 const DARK_MS = 15_000;
 const LARGEST_ANSWER = 64 * 1024 * 1024;
@@ -92,6 +95,24 @@ function isRunning(): boolean {
     return shell(`pidof ${APP}`).trim() !== "";
   } catch {
     return false;
+  }
+}
+
+/**
+ * Waits until the device has little to do. A new one works for minutes after it starts, and the
+ * system closes an app that has to wait for the processor.
+ */
+async function waitForCalm(): Promise<void> {
+  const end = Date.now() + CALM_MS;
+  for (;;) {
+    const load = Number(shell("cat /proc/loadavg").split(" ")[0]);
+    console.log(`load ${String(load)}`);
+    if (load < CALM_LOAD) return;
+    if (Date.now() > end) {
+      console.warn("The device is still busy, so the next steps can fail.");
+      return;
+    }
+    await wait(10 * PAUSE_MS);
   }
 }
 
@@ -318,6 +339,7 @@ async function main(): Promise<void> {
   adb("install", "-r", file);
   shell(`pm clear ${APP}`);
   copyFiles();
+  await waitForCalm();
   adb("logcat", "-c");
   try {
     shell(`am start -W -n ${ACTIVITY}`);
