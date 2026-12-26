@@ -48,7 +48,7 @@ function body(top: number, lines: readonly string[] = LINES): TextItem[] {
 
 describe("toFlow", () => {
   it("joins the lines of a paragraph and starts a new one at an indent", () => {
-    const { blocks } = toFlow([inventedPage(1, body(100))]);
+    const { blocks } = toFlow([inventedPage(body(100))]);
     expect(blocks.map(({ kind }) => kind)).toEqual(["paragraph", "paragraph", "paragraph"]);
     expect(blocks.map(textOf)[1]).toBe(
       "Nobody had told him that the storm was near, and yet he knew it from the smell of the wind, which came from the north and carried the cold of the mountains with it. He closed the window.",
@@ -57,7 +57,7 @@ describe("toFlow", () => {
 
   it("reads one column to its end before the next one", () => {
     const [half, rest] = [COLUMN.slice(0, 7), COLUMN.slice(7)];
-    const page = inventedPage(1, [
+    const page = inventedPage([
       ...blockOfText({ left: 60, top: 100, width: 200, lines: half }),
       ...blockOfText({ left: 300, top: 100, width: 200, lines: rest }),
     ]);
@@ -69,7 +69,6 @@ describe("toFlow", () => {
   it("joins a word that the end of a line cuts, and keeps a real hyphen", () => {
     const { blocks } = toFlow([
       inventedPage(
-        1,
         body(100, [
           "  The well-known lighthouse stood on the rock and the keeper of the light-",
           "house was a well-known man in the village, so every person greeted the well-",
@@ -84,8 +83,8 @@ describe("toFlow", () => {
 
   it("joins a paragraph that goes on in the next page and says where the page starts", () => {
     const { blocks } = toFlow([
-      inventedPage(1, body(100, LINES.slice(0, 2))),
-      inventedPage(2, body(100, LINES.slice(2, 6))),
+      inventedPage(body(100, LINES.slice(0, 2))),
+      inventedPage(body(100, LINES.slice(2, 6))),
     ]);
     expect(blocks).toHaveLength(2);
     const [first] = blocks.filter(isText);
@@ -99,7 +98,7 @@ describe("toFlow", () => {
 
   it("leaves out the title and the number that all the pages repeat", () => {
     const pages = Array.from({ length: 6 }, (_, index) =>
-      inventedPage(index + 1, [
+      inventedPage([
         ...wordsOfLine({ left: 240, baseline: 40, text: "The quiet bay", size: 8 }),
         ...wordsOfLine({ left: 295, baseline: 770, text: String(index + 11), size: 8 }),
         ...body(100, otherLines(index)),
@@ -113,7 +112,7 @@ describe("toFlow", () => {
 
   it("finds the titles by their size", () => {
     const { blocks } = toFlow([
-      inventedPage(1, [
+      inventedPage([
         ...wordsOfLine({ left: 80, baseline: 90, text: "The storm", size: 18 }),
         ...body(130),
         ...wordsOfLine({ left: 80, baseline: 270, text: "The morning", size: 14 }),
@@ -134,7 +133,6 @@ describe("toFlow", () => {
     };
     const { blocks, notes } = toFlow([
       inventedPage(
-        1,
         [
           ...body(100),
           mark,
@@ -143,7 +141,7 @@ describe("toFlow", () => {
         ],
         [{ kind: "rule", left: 80, right: 180, top: 725, bottom: 725.5 }],
       ),
-      inventedPage(2, body(100)),
+      inventedPage(body(100)),
     ]);
     expect(notes.map(({ label, content }) => [label, plainText(content)])).toEqual([
       ["1", "It was an oak window."],
@@ -158,7 +156,6 @@ describe("toFlow", () => {
   it("keeps a picture between its paragraphs, with its caption", () => {
     const { blocks } = toFlow([
       inventedPage(
-        1,
         [
           ...body(100),
           ...wordsOfLine({ left: 80, baseline: 420, text: "Figure 1. The lamp.", size: 8 }),
@@ -182,9 +179,9 @@ describe("toFlow", () => {
   it("keeps a page with unknown letters as a picture, in its place", () => {
     const strange = body(100).map((item) => ({ ...item, text: item.text.replace(/./g, "\ue001") }));
     const { blocks } = toFlow([
-      inventedPage(1, body(100)),
-      inventedPage(2, strange),
-      inventedPage(3, body(100, otherLines(3))),
+      inventedPage(body(100)),
+      inventedPage(strange),
+      inventedPage(body(100, otherLines(3))),
     ]);
     expect(blocks.map(({ kind }) => kind).indexOf("whole-page")).toBe(3);
     expect(blocks.map(textOf).join("")).not.toContain("\ue001");

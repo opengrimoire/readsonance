@@ -18,7 +18,7 @@ export interface NoteMark {
   readonly note: number;
 }
 
-/** The place where a page of the original starts. */
+/** The place where a page of the original starts. All the pages here count from 0. */
 export interface PageStart {
   readonly kind: "page";
   readonly page: number;
@@ -58,6 +58,8 @@ export interface Note {
 
 /** The text of a file in its reading order. */
 export interface Flow {
+  /** The size of most of the text, in points. */
+  readonly size: number;
   readonly blocks: readonly Block[];
   readonly notes: readonly Note[];
 }

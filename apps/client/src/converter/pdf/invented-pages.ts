@@ -88,10 +88,16 @@ function mix(items: readonly TextItem[]): TextItem[] {
 
 /** @returns A page with its pieces in a mixed order. */
 export function inventedPage(
-  number: number,
   items: readonly TextItem[],
   shapes: readonly Shape[] = [],
   turned = 0,
 ): PageContent {
-  return { number, width: PAGE_WIDTH, height: PAGE_HEIGHT, items: mix(items), shapes, turned };
+  return {
+    width: PAGE_WIDTH,
+    height: PAGE_HEIGHT,
+    items: mix(items),
+    shapes,
+    turned,
+    isScan: false,
+  };
 }

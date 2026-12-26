@@ -3,6 +3,7 @@ import type { Output } from "./output.ts";
 import type { Outline, OutlineEntry, Warning } from "./protocol.ts";
 import { ConversionError } from "./protocol.ts";
 import { hasContent, inlinePictures, tidy, toPage } from "./markup.ts";
+import { oneLine } from "./text.ts";
 
 /** The place of a link: a section, and the way to an element of it. */
 export interface SourcePlace {
@@ -46,11 +47,6 @@ const DEEPEST = 8;
 const STYLE_ADDRESS = /url\(\s*(["']?)(blob:[^"')\s]+)\1\s*\)/g;
 /** How much of the work is to read the original. The rest is to write the pages. */
 const READING = 0.3;
-
-/** @param text - A text of the original. @returns It on one line, or `null` when it is empty. */
-export function oneLine(text: string | null | undefined): string | null {
-  return text?.replace(/\s+/g, " ").trim() || null;
-}
 
 /**
  * Lets the page of the app work. The frame can share its thread, and long books take seconds. Later

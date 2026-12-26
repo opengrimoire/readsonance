@@ -215,7 +215,8 @@ export function findTables(
       places.set(place, (places.get(place) ?? 0) + 1);
   }
   const least = Math.max(3, REPEATED * pages.length);
-  return pages.map((_, page) => {
+  return pages.map(({ isScan }, page) => {
+    if (isScan) return [];
     const text = lines[page] ?? [];
     const own = (edges[page] ?? []).filter((edge) => (places.get(placeOf(edge)) ?? 0) < least);
     const ruled = ruledTables(text, own, size);

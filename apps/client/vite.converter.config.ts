@@ -1,5 +1,10 @@
 import { defineConfig } from "vite";
 
+import { pdfFiles } from "./scripts/pdf-files.ts";
+
+/** The version of the language of the oldest web view. */
+const TARGET = "es2023";
+
 /**
  * The page that converts files of other formats. It is a build of its own, because its frame has no
  * origin and can load only a classic script. Its place is inside the files of the interface.
@@ -7,8 +12,9 @@ import { defineConfig } from "vite";
 export default defineConfig(({ mode }) => ({
   publicDir: "converter",
   clearScreen: false,
+  plugins: [pdfFiles(TARGET)],
   build: {
-    target: "es2023",
+    target: TARGET,
     emptyOutDir: true,
     outDir: `${mode === "fixtures" ? "dist-fixtures" : "dist"}/converter`,
     lib: {

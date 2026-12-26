@@ -8,23 +8,28 @@ import { writeBook } from "./book.ts";
 import { openFb2 } from "./fb2.ts";
 import { openMobi } from "./mobi.ts";
 import { PortOutput } from "./output.ts";
+import { convertPdf } from "./pdf/start.ts";
 import type { Order, SourceFormat } from "./protocol.ts";
 import { ConversionError } from "./protocol.ts";
 
-async function convert({ format, content }: Order, output: PortOutput): Promise<void> {
+async function convert({ format, content }: Order, port: MessagePort): Promise<void> {
+  // A worker answers for PDF files.
+  if (format === "pdf") return convertPdf(content, port);
+  const output = new PortOutput(port);
   const book = await open(format, content);
   const { outline, warnings } = await writeBook(book, output);
   output.end(outline, warnings);
 }
 
-function open(format: SourceFormat, content: ArrayBuffer): ReturnType<typeof openFb2> {
+function open(
+  format: Exclude<SourceFormat, "pdf">,
+  content: ArrayBuffer,
+): ReturnType<typeof openFb2> {
   switch (format) {
     case "fb2":
       return openFb2(content);
     case "mobi":
       return openMobi(content);
-    case "pdf":
-      throw new ConversionError("internal", "there is no converter for PDF");
   }
 }
 
@@ -34,11 +39,10 @@ addEventListener(
   "message",
   ({ data, ports: [port] }: MessageEvent<Order>) => {
     if (!port) return;
-    const output = new PortOutput(port);
-    convert(data, output).catch((error: unknown) => {
+    convert(data, port).catch((error: unknown) => {
       // A parser that fails without a reason of its own met something that it did not expect.
       const reason = error instanceof ConversionError ? error.reason : "damaged";
-      output.fail({ kind: "failed", reason, detail: String(error) });
+      new PortOutput(port).fail({ kind: "failed", reason, detail: String(error) });
     });
   },
   { once: true },

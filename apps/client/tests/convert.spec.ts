@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 
 import type { Outline, SourceFormat, Warning } from "../src/converter/protocol.ts";
 import { makeMobi } from "./mobi.ts";
+import { makePdf, textBlock } from "./pdf.ts";
 
 interface Result {
   readonly outline: Outline | null;
@@ -156,6 +157,60 @@ test("a MOBI file becomes pages with its text, links and spaces", async ({ page 
   expect(first).toContain("margin-top:2em");
   expect(first).not.toContain("alert");
   expect(parts["page-0002.xhtml"]).toContain("<p>End<br />of it.</p>");
+});
+
+const FIRST_LINES = [
+  "  The keeper of the lamp climbed the stairs before the night came over the bay and",
+  "looked for the small boat that had left the harbor with the first light, but the",
+  "water was empty.",
+  "  Nobody had told him that the storm was near, and yet he knew it from the smell of",
+];
+const SECOND_LINES = [
+  "the wind, which came from the north and carried the cold of the high mountains far",
+  "below.",
+];
+
+test("a PDF file becomes text that flows, with its titles and pictures", async ({ page }) => {
+  const file = makePdf({
+    title: "The lamp",
+    author: "Ana Ruiz; Luis Mora",
+    pages: [
+      [{ left: 50, bottom: 520, text: "The storm", size: 18 }, ...textBlock(480, FIRST_LINES)],
+      textBlock(540, SECOND_LINES),
+    ],
+    picture: [150, 200, 100],
+  });
+  const { outline, warnings, failure, parts } = await convert(page, "lamp.pdf", "pdf", file);
+  expect(failure).toBeNull();
+  expect(warnings).toEqual([]);
+  expect(outline).toMatchObject({
+    title: "The lamp",
+    authors: ["Ana Ruiz", "Luis Mora"],
+    pages: [{ name: "page-0001.xhtml", aside: false }],
+  });
+  expect(outline?.contents.map(({ title, depth }) => [title, depth])).toEqual([["The storm", 0]]);
+  const text = String(parts["page-0001.xhtml"]);
+  expect(text).toMatch(/<h1 id="t-1"><span id="p-1"><\/span>The storm<\/h1>/);
+  expect(text).toContain("light, but the water was empty.</p>");
+  expect(text).toMatch(/from the smell of <span id="p-2"><\/span>the wind, which/);
+  expect(text).toMatch(/<img src="picture-1\.(png|jpg)"/);
+  expect(outline?.cover).toBeTruthy();
+  expect(parts[outline?.cover ?? ""]).toBeGreaterThan(1000);
+});
+
+test("a PDF file that cannot be a book says why", async ({ page }) => {
+  const pages = [textBlock(480, FIRST_LINES)];
+  const files = [
+    ["password", makePdf({ pages, isLocked: true })],
+    ["no-text", makePdf({ pages: [[], []], picture: [0, 0, 400] })],
+    ["damaged", "%PDF-1.7 and nothing more"],
+  ] as const;
+  for (const [reason, file] of files) {
+    const { failure, outline } = await convert(page, "bad.pdf", "pdf", file);
+    expect(outline).toBeNull();
+    expect(failure?.reason).toBe(reason);
+  }
+  await expect(page.locator("iframe")).toHaveCount(0);
 });
 
 test("the person sees the conversion and can stop it", async ({ page }) => {

@@ -1,6 +1,6 @@
 import { makeFB2 } from "../vendor/foliate-js/fb2.js";
 import type { SourceBook, SourceEntry } from "./book.ts";
-import { oneLine } from "./book.ts";
+import { oneLine } from "./text.ts";
 import { readAddress } from "./files.ts";
 import { ConversionError } from "./protocol.ts";
 

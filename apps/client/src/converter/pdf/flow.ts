@@ -10,6 +10,7 @@ import { isInside } from "./page.ts";
 import type { Figure, Paragraph, Part, Style } from "./paragraphs.ts";
 import { firstWordWidth, isFigure, styleOf, toParagraphs } from "./paragraphs.ts";
 import { withoutRepeats } from "./repeats.ts";
+import { withEvenScans } from "./scans.ts";
 import { findTables } from "./tables.ts";
 import { seamOf, Vocabulary } from "./words.ts";
 
@@ -290,15 +291,17 @@ function withoutBoxes(lines: readonly Line[], boxes: readonly Box[]): Line[] {
  */
 export function toFlow(contents: readonly PageContent[]): Flow {
   const unreadable = contents.map(isUnreadable);
-  const readable = contents.map((page, index) =>
-    unreadable[index] ? { ...page, items: [], shapes: [] } : page,
+  const readable = withEvenScans(
+    contents.map((page, index) => (unreadable[index] ? { ...page, items: [], shapes: [] } : page)),
   );
   const size = commonSize(readable.flatMap(({ items }) => items)) ?? 10;
   const illustrated = findFigures(readable, size);
   const drawn = illustrated.map(({ items }) => toLines(items));
   const tables = findTables(readable, drawn, size);
   const text = drawn.map((inside, page) => withoutBoxes(inside, tables[page] ?? []));
-  const formulas = text.map((inside) => findFormulas(inside, size));
+  const formulas = text.map((inside, page) =>
+    contents[page]?.isScan ? [] : findFormulas(inside, size),
+  );
   const lines = withoutRepeats(
     text.map((inside, page) => withoutBoxes(inside, formulas[page] ?? [])),
     contents.map(({ height }) => height),
@@ -336,6 +339,7 @@ export function toFlow(contents: readonly PageContent[]): Flow {
     } satisfies TextBlock;
   });
   return {
+    size: style.size,
     blocks: withWholePages(joinTitles(blocks), unreadable),
     notes: separated.notes.map(({ label, lines: inside, page }): Note => ({
       label,

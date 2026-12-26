@@ -35,14 +35,14 @@ export interface Shape extends Box {
 
 /** All that a page has. */
 export interface PageContent {
-  /** The number of the page, from 1. */
-  readonly number: number;
   readonly width: number;
   readonly height: number;
   readonly items: readonly TextItem[];
   readonly shapes: readonly Shape[];
   /** The number of letters that are not on a horizontal line. */
   readonly turned: number;
+  /** Whether its text is invisible over a picture. The places of such letters are not exact. */
+  readonly isScan: boolean;
 }
 
 /** @returns The smallest box with all the others. The list is not empty. */

@@ -1,4 +1,5 @@
 /** Turns the documents that the parsers make into strict pages of an EPUB. */
+import { validXml } from "./text.ts";
 
 const XHTML = "http://www.w3.org/1999/xhtml";
 const XLINK = "http://www.w3.org/1999/xlink";
@@ -22,10 +23,6 @@ const ATTRIBUTES = new Set(
     " ",
   ),
 );
-/** Characters that XML does not allow, also when they are written as numbers. */
-const WRONG =
-  // eslint-disable-next-line no-control-regex -- These characters are what it looks for.
-  /[\0-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]|&#(?:x0*(?:[0-8bcef]|1[0-9a-f])|0*(?:[0-8]|1[124-9]|2\d|3[01]));/gi;
 
 /** @param page - A document. @returns Whether it has text or a picture. */
 export function hasContent(page: Document): boolean {
@@ -118,5 +115,5 @@ export function toPage(
     else body.append(result.adoptNode(node));
   }
   const text = new XMLSerializer().serializeToString(result);
-  return `<?xml version="1.0" encoding="UTF-8"?>\n${text.replace(WRONG, "").toWellFormed()}\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n${validXml(text)}\n`;
 }

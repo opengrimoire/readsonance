@@ -69,6 +69,8 @@ function lookOf(page: PDFPageProxy, id: string): FontLook {
   return { isBold: BOLD.test(name), isItalic: ITALIC.test(name), isMath: MATH.test(name) };
 }
 
+type Operators = Awaited<ReturnType<PDFPageProxy["getOperatorList"]>>;
+
 interface State {
   readonly matrix: Matrix;
   readonly clip: Box;
@@ -210,6 +212,28 @@ function countSteps(path: unknown): { all: number; curves: number } {
   return count;
 }
 
+/** The way of drawing text that leaves nothing to see. */
+const INVISIBLE = 3;
+
+/** Whether most of the text is invisible. A scan has such text over its picture, to find words. */
+function isScan({ fnArray, argsArray }: Operators): boolean {
+  let mode = 0;
+  const modes: number[] = [];
+  let shown = 0;
+  let hidden = 0;
+  fnArray.forEach((operator, index) => {
+    if (operator === OPS.save) modes.push(mode);
+    else if (operator === OPS.restore) mode = modes.pop() ?? mode;
+    else if (operator === OPS.setTextRenderingMode)
+      mode = Number((argsArray[index] as readonly unknown[] | null)?.[0]);
+    else if (operator === OPS.showText) {
+      if (mode === INVISIBLE) hidden += 1;
+      else shown += 1;
+    }
+  });
+  return hidden > shown;
+}
+
 /** The text of a piece as a person sees it. */
 function textOf(text: string, isMath: boolean): string {
   const whole = normalizeUnicode(text) as string;
@@ -273,5 +297,5 @@ export async function readPage(page: PDFPageProxy): Promise<PageContent> {
     const seen = shared(item, edges);
     if (size > 0 && seen.right > seen.left && seen.bottom > seen.top) items.push(item);
   }
-  return { number: page.pageNumber, width, height, items, shapes: shapes.shapes, turned };
+  return { width, height, items, shapes: shapes.shapes, turned, isScan: isScan(operators) };
 }

@@ -39,7 +39,7 @@ Each dependency has a reason. Check the license, the maintenance and the advisor
 | `svelte` | MIT | The interface. |
 | `@lucide/svelte` | ISC | The icons. Only the ones in use are in the app. |
 | `foliate-js`, some files at a pinned commit, with its copy of `fflate` | MIT | Reads the structure of an EPUB and lays out its pages. Reads MOBI, AZW3 and FB2 files to convert them. The files are in `apps/client/src/vendor`, and a test checks that they are unchanged. |
-| `pdfjs-dist` | Apache 2.0 | Reads PDF files to convert them, in a worker without rights. The package also has data with other licenses, which go in the app next to it: CMaps of Adobe (BSD 3-Clause), the fonts of Foxit (BSD 3-Clause) and Liberation (OFL 1.1), and the decoders OpenJPEG (BSD 2-Clause), JBIG2 of PDFium (BSD 3-Clause) and qcms (MIT). Its optional canvas for Node is off. |
+| `pdfjs-dist` | Apache 2.0 | Reads PDF files to convert them, in a worker without rights. The package also has data with other licenses, which go in the app next to it: CMaps of Adobe (BSD 3-Clause), the fonts of Foxit (BSD 3-Clause), the fonts of Liberation (GPL 2 with the exception for fonts, each in its own file with its content unchanged, as in Firefox), and the decoders OpenJPEG (BSD 2-Clause) and JBIG2 of PDFium (BSD 3-Clause). Its optional canvas for Node is off. The build changes one place of its worker (`apps/client/scripts/pdf-files.ts`), so that the converter can read a page without decoding its pictures. |
 | `androidx.webkit`, `androidx.appcompat`, `androidx.activity`, `com.google.android.material`, `androidx.lifecycle` | Apache 2.0 | Android only. The web view and the window of Tauri need them. |
 
 ## Models and their runtime
