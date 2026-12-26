@@ -74,6 +74,8 @@ export class BookView {
   /** Where the last jump goes, until the page shows it. */
   #target: Locator | null = null;
   #place: Place | null = null;
+  /** The page on the screen. */
+  #page: Pick<RelocateDetail, "index" | "fraction"> | null = null;
   #mark: Mark | null = null;
   #lastWheel = 0;
 
@@ -271,8 +273,13 @@ export class BookView {
   }
 
   #relocated(detail: RelocateDetail): void {
+    const page = { index: detail.index, fraction: detail.fraction };
+    const wasShown = page.index === this.#page?.index && page.fraction === this.#page.fraction;
+    this.#page = page;
     // A new size or style shows the same place again.
     if (detail.reason === "anchor") return;
+    // The layout aligns the page after each touch, also when the finger did not move it.
+    if (detail.reason === "snap" && wasShown) return;
     // Between two sections, the layout stops for a moment on an empty page before or after the text.
     if (detail.size !== undefined && (detail.fraction < 0 || detail.fraction >= 1)) return;
     const section = this.#sections.toLocator(detail.index);

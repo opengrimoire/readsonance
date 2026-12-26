@@ -43,6 +43,40 @@ test("the back button closes a question, and then the page behind it", async ({ 
   await expect(page.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
 });
 
+test.describe("with a touch screen", () => {
+  const UPRIGHT = { width: 393, height: 781 };
+  test.use({ viewport: UPRIGHT, hasTouch: true, isMobile: true });
+
+  test("a touch in the middle shows and hides the bars, also after a turn", async ({ page }) => {
+    await page.goto("/?phone&open=alice&place=alice:1:2000");
+    const bars = page.locator(".reader.controls");
+    await expect(bars).toHaveCount(1);
+    const touch = (part: number): Promise<void> =>
+      page.touchscreen.tap(UPRIGHT.width * part, UPRIGHT.height / 2);
+    // The book does not answer until its page is ready.
+    await expect(async () => {
+      await touch(0.92);
+      await expect(bars).toHaveCount(0, { timeout: 500 });
+    }).toPass();
+    await page.waitForTimeout(600);
+    await touch(0.5);
+    await expect(bars).toHaveCount(1);
+    // The layout aligns the page a moment after the touch.
+    await page.waitForTimeout(600);
+    await expect(bars).toHaveCount(1);
+    await touch(0.5);
+    await expect(bars).toHaveCount(0);
+
+    await page.setViewportSize({ width: UPRIGHT.height, height: UPRIGHT.width });
+    await page.waitForTimeout(600);
+    await page.setViewportSize(UPRIGHT);
+    await page.waitForTimeout(600);
+    await touch(0.5);
+    await page.waitForTimeout(600);
+    await expect(bars).toHaveCount(1);
+  });
+});
+
 test("the bars of the system follow the theme", async ({ page }) => {
   const bars = () => page.evaluate(() => window.fixtureBackend.phone?.bars);
   await page.goto("/?phone&open=alice");
