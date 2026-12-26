@@ -202,10 +202,13 @@ async function addBook(): Promise<void> {
   takePicture("library");
 }
 
-/** How far the reader is, as the page says it. */
+/** How far the reader is. Without its bars the page says it in one text with the chapter. */
 const percent = (): number | undefined => {
-  const text = readScreen().find((item) => /^\d+%$/.test(item.text))?.text;
-  return text === undefined ? undefined : Number.parseInt(text, 10);
+  for (const { text } of readScreen()) {
+    const found = /(\d+)%$/.exec(text)?.[1];
+    if (found !== undefined) return Number(found);
+  }
+  return undefined;
 };
 
 async function read(): Promise<void> {
@@ -227,16 +230,22 @@ async function read(): Promise<void> {
   shell("settings put system user_rotation 0");
   await wait(PAUSE_MS * 2);
   // A touch in the middle shows the bars.
-  shell(`input tap ${String(Math.round(width / 2))} ${String(Math.round(height / 2))}`);
+  await until("touching the middle shows the bars", () => {
+    if (readScreen().some(({ text }) => /^Music$/.test(text))) return true;
+    shell(`input tap ${String(Math.round(width / 2))} ${String(Math.round(height / 2))}`);
+    return undefined;
+  });
 }
 
 /** Plays the track as the theme of a character, which needs no model. */
 async function play(): Promise<void> {
+  // The name alone, because the text of the page is on the screen too.
+  const alice = new RegExp(`^Alice\\s*(Without a theme|${ALBUM}.*)?$`);
   const listen = new RegExp(`^Listen to ${TRACK}$`);
   await tap(/^Music$/, /^Characters$/);
   takePicture("panel");
-  await tap(/^Characters$/, /^Alice(?!.s )/);
-  await tap(/^Alice(?!.s )/, /^Choose tracks$/);
+  await tap(/^Characters$/, alice);
+  await tap(alice, /^Choose tracks$/);
   await tap(/^Choose tracks$/, new RegExp(`^${TRACK}`));
   await tap(new RegExp(`^${TRACK}`), listen);
   await tap(listen, /^Pause$/);
@@ -264,7 +273,7 @@ async function useControls(): Promise<void> {
 async function goBack(): Promise<void> {
   await find(/^Characters$/);
   press("BACK");
-  await find(/^Play music on|^Scenes$/);
+  await find(/^Scenes of the book$/);
   press("BACK");
   await wait(PAUSE_MS);
   press("BACK");
