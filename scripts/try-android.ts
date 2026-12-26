@@ -114,10 +114,18 @@ const find = (text: RegExp): Promise<Item> =>
 
 const press = (key: string): string => shell(`input keyevent KEYCODE_${key}`);
 
-async function tap(text: RegExp): Promise<void> {
-  const { x, y } = await find(text);
-  shell(`input tap ${String(x)} ${String(y)}`);
-  await wait(PAUSE_MS);
+/**
+ * Touches something until the next thing shows. A slow device loses a touch while a window opens,
+ * and a person touches again.
+ */
+async function tap(text: RegExp, next: RegExp): Promise<void> {
+  await until(`touching ${String(text)} shows ${String(next)}`, () => {
+    const items = readScreen();
+    if (items.some((item) => next.test(item.text))) return true;
+    const item = items.find((each) => text.test(each.text));
+    if (item) shell(`input tap ${String(item.x)} ${String(item.y)}`);
+    return undefined;
+  });
 }
 
 /** The state of the media controls, such as `PLAYING`, when they belong to the app. */
@@ -173,28 +181,24 @@ function copyFiles(): void {
 }
 
 async function addMusic(): Promise<void> {
-  await tap(/^Music$/);
-  await tap(/^Add folder$/);
-  await find(/^use this folder$/i);
+  await tap(/^Music$/, /^Add folder$/);
+  await tap(/^Add folder$/, /^use this folder$/i);
   takePicture("folder-window");
-  await tap(/^use this folder$/i);
-  await tap(/^allow$/i);
-  await find(new RegExp(ALBUM));
+  await tap(/^use this folder$/i, /^allow$/i);
+  await tap(/^allow$/i, new RegExp(ALBUM));
   takePicture("music");
   press("BACK");
 }
 
 async function addBook(): Promise<void> {
-  await tap(/^Add books$/);
+  await tap(/^Add books$/, /^Show roots$/);
   await wait(PAUSE_MS);
   if (!readScreen().some(({ text }) => text === "alice.epub")) {
-    await tap(/^Show roots$/);
-    await tap(/^Downloads$/);
+    await tap(/^Show roots$/, /^Downloads$/);
+    await tap(/^Downloads$/, /^alice\.epub$/);
   }
-  await find(/^alice\.epub$/);
   takePicture("book-window");
-  await tap(/^alice\.epub$/);
-  await find(/Alice.s Adventures in Wonderland/);
+  await tap(/^alice\.epub$/, /Alice.s Adventures in Wonderland/);
   takePicture("library");
 }
 
@@ -205,7 +209,7 @@ const percent = (): number | undefined => {
 };
 
 async function read(): Promise<void> {
-  await tap(/Alice.s Adventures in Wonderland/);
+  await tap(/Alice.s Adventures in Wonderland/, /^\d+%$/);
   const start = await until("the book shows a place", percent);
   takePicture("book");
   const [width = 0, height = 0] = (/(\d+)x(\d+)/.exec(shell("wm size"))?.slice(1) ?? []).map(
@@ -228,15 +232,15 @@ async function read(): Promise<void> {
 
 /** Plays the track as the theme of a character, which needs no model. */
 async function play(): Promise<void> {
-  await tap(/^Music$/);
+  const listen = new RegExp(`^Listen to ${TRACK}$`);
+  await tap(/^Music$/, /^Characters$/);
   takePicture("panel");
-  await tap(/^Characters$/);
-  await tap(/^Alice\b/);
-  await tap(/^Choose tracks$/);
-  await tap(new RegExp(`^${TRACK}`));
-  await tap(new RegExp(`^Listen to ${TRACK}$`));
+  await tap(/^Characters$/, /^Alice(?!.s )/);
+  await tap(/^Alice(?!.s )/, /^Choose tracks$/);
+  await tap(/^Choose tracks$/, new RegExp(`^${TRACK}`));
+  await tap(new RegExp(`^${TRACK}`), listen);
+  await tap(listen, /^Pause$/);
   await waitForMedia("PLAYING");
-  await find(/^Pause$/);
   takePicture("playing");
 }
 
