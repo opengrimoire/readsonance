@@ -19,6 +19,8 @@ env:
   NDK: 30.0.15729638
   # The newest one that also runs the code of a phone.
   EMULATOR_IMAGE: system-images;android-34;google_apis;x86_64
+  # The two tools of the emulator look in different places without it.
+  ANDROID_AVD_HOME: /home/runner/.android/avd
 
 jobs:
   package:
@@ -110,6 +112,7 @@ jobs:
       - name: Start an emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          mkdir -p "$ANDROID_AVD_HOME"
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name phone --package "$EMULATOR_IMAGE" --device pixel_4
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &

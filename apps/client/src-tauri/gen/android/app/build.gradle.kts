@@ -37,6 +37,10 @@ android {
             keyPassword = "readsonance"
         }
     }
+    packaging {
+        // The package is half the size when the libraries are compressed. The system unpacks them.
+        jniLibs.useLegacyPackaging = true
+    }
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".dev"
