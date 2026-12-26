@@ -45,7 +45,9 @@ jobs:
           restore-keys: rust-android-
       - name: Install the tools of Android
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;$BUILD_TOOLS" "ndk;$NDK" "platform-tools" "emulator" "$EMULATOR_IMAGE" > /dev/null
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" --install "platforms;android-36" "build-tools;$BUILD_TOOLS" "ndk;$NDK" "platform-tools" "emulator" "$EMULATOR_IMAGE" | tr "\r" "\n" | grep -v "%"
           ndk="$ANDROID_HOME/ndk/$NDK"
           tools="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
           {
