@@ -21,6 +21,7 @@
   let reading = $state.raw<BookEntry | null>(null);
   /** The page in front of the book or the library. Back returns to what is behind. */
   let front = $state<"music" | "devices" | null>(null);
+  let reader = $state.raw<{ goBackInside(): boolean } | null>(null);
 
   /** Opens the file that the person chose in the system. */
   async function openGiven(): Promise<void> {
@@ -36,6 +37,16 @@
 
   function explain(reason: unknown): void {
     notices.explain(reason);
+  }
+
+  /** Leaves what is in front, as the back button of a phone does everywhere. */
+  async function goBack(): Promise<void> {
+    const dialog = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
+    if (dialog) dialog.close();
+    else if (front) front = null;
+    else if (reader?.goBackInside()) return;
+    else if (reading) reading = null;
+    else await backend.phone?.leave();
   }
 
   // svelte-ignore state_referenced_locally
@@ -54,10 +65,13 @@
       backend.onBookOpened(() => {
         openGiven().catch(explain);
       }),
+      backend.phone?.onBack(() => {
+        goBack().catch(explain);
+      }),
     ];
     return () => {
       for (const change of changes) {
-        change.then((stop) => {
+        change?.then((stop) => {
           stop();
         }, explain);
       }
@@ -85,6 +99,7 @@
 {:else if reading}
   {#key reading.id}
     <Reader
+      bind:this={reader}
       {backend}
       {preferences}
       {devices}

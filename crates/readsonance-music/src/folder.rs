@@ -1,14 +1,13 @@
-//! Finds the music files of a folder. It only reads, and it never opens a file.
+//! Finds the music files of a folder. It never opens a file.
 
 use std::collections::HashSet;
-use std::fs::Metadata;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{Name, VideoId};
 use crate::sound::SoundError;
+use crate::storage::{Entry, Kind, Storage, storage};
 
 /// The most files in one folder of a person.
 const MOST_FILES: usize = 200_000;
@@ -100,16 +99,17 @@ pub fn path_in(root: &Path, path: &str) -> PathBuf {
 
 /// Finds the music files of a folder and of the folders inside it. Hidden ones are left out.
 pub fn walk(root: &Path) -> Walk {
+    walk_in(storage(), root)
+}
+
+fn walk_in(storage: &dyn Storage, root: &Path) -> Walk {
     let mut found = Walk::default();
     let mut visited = HashSet::new();
     let mut folders = vec![(root.to_owned(), String::new(), 0)];
     while let Some((folder, path, depth)) = folders.pop() {
         // A link can lead back to a folder that contains it.
-        let new = folder
-            .canonicalize()
-            .map(|canonical| visited.insert(canonical));
-        let entries = match new {
-            Ok(true) => std::fs::read_dir(&folder),
+        let entries = match storage.real_path(&folder).map(|real| visited.insert(real)) {
+            Ok(true) => storage.list(&folder),
             Ok(false) => continue,
             Err(error) => Err(error),
         };
@@ -118,11 +118,10 @@ pub fn walk(root: &Path) -> Walk {
             continue;
         };
         for entry in entries {
-            let Ok(entry) = entry else {
+            let Ok(Entry { name, kind }) = entry else {
                 found.closed.push(path.clone());
                 break;
             };
-            let name = entry.file_name();
             let text = name.to_string_lossy();
             if text.starts_with('.') {
                 continue;
@@ -132,34 +131,30 @@ pub fn walk(root: &Path) -> Walk {
             } else {
                 format!("{path}/{text}")
             };
-            // This follows a link, and a link that leads nowhere is not a file.
-            let Ok(about) = std::fs::metadata(entry.path()) else {
-                continue;
-            };
-            if about.is_dir() {
-                if depth == DEEPEST {
-                    found.is_cut = true;
-                } else {
-                    folders.push((entry.path(), inner, depth + 1));
+            match kind {
+                Kind::Folder if depth == DEEPEST => found.is_cut = true,
+                Kind::Folder => folders.push((folder.join(&name), inner, depth + 1)),
+                Kind::File { bytes, modified } => {
+                    let Some(problem) = music_problem(&inner) else {
+                        continue;
+                    };
+                    if found.files.len() == MOST_FILES {
+                        found.is_cut = true;
+                        found.files.sort_by(|one, other| one.path.cmp(&other.path));
+                        return found;
+                    }
+                    found.files.push(FoundFile {
+                        path: inner,
+                        bytes,
+                        modified,
+                        problem: if name.to_str().is_none() {
+                            Some(FileProblem::Name)
+                        } else {
+                            problem
+                        },
+                    });
                 }
-            } else if about.is_file()
-                && let Some(problem) = music_problem(&inner)
-            {
-                if found.files.len() == MOST_FILES {
-                    found.is_cut = true;
-                    found.files.sort_by(|one, other| one.path.cmp(&other.path));
-                    return found;
-                }
-                found.files.push(FoundFile {
-                    path: inner,
-                    bytes: about.len(),
-                    modified: modified(&about),
-                    problem: if name.to_str().is_none() {
-                        Some(FileProblem::Name)
-                    } else {
-                        problem
-                    },
-                });
+                Kind::Other => {}
             }
         }
     }
@@ -181,15 +176,6 @@ fn music_problem(path: &str) -> Option<Option<FileProblem>> {
             .contains(&extension.as_str())
             .then_some(Some(FileProblem::Unsupported))
     }
-}
-
-fn modified(about: &Metadata) -> i64 {
-    about
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .and_then(|time| i64::try_from(time.as_millis()).ok())
-        .unwrap_or(0)
 }
 
 /// A title from the name of a file, without its number and without the ID of a video that programs
@@ -237,7 +223,11 @@ fn is_disc(folder: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::File;
+    use std::io::ErrorKind;
+
     use super::*;
+    use crate::storage::Entries;
 
     #[test]
     fn a_file_name_gives_a_title() {
@@ -255,6 +245,56 @@ mod tests {
             assert_eq!(title_of(path).unwrap().as_str(), title, "{path}");
         }
         assert_eq!(title_of(" .mp3"), None);
+    }
+
+    /// A storage with one folder that it can read, inside of the one of the person.
+    struct Half;
+
+    impl Storage for Half {
+        fn real_path(&self, folder: &Path) -> std::io::Result<PathBuf> {
+            Ok(folder.to_owned())
+        }
+
+        fn list(&self, folder: &Path) -> std::io::Result<Entries> {
+            let kind = |name: &str| match name {
+                "song.mp3" => Kind::File {
+                    bytes: 3,
+                    modified: 7,
+                },
+                _ => Kind::Folder,
+            };
+            let names: &[&str] = match folder.to_str() {
+                Some("/card") => &["open", "shut"],
+                Some("/card/open") => &["song.mp3"],
+                _ => return Err(ErrorKind::PermissionDenied.into()),
+            };
+            Ok(Box::new(names.iter().map(move |name| {
+                Ok(Entry {
+                    name: name.into(),
+                    kind: kind(name),
+                })
+            })))
+        }
+
+        fn open(&self, _file: &Path) -> std::io::Result<File> {
+            Err(ErrorKind::Unsupported.into())
+        }
+    }
+
+    #[test]
+    fn another_storage_gives_its_files_and_says_what_it_cannot_read() {
+        let found = walk_in(&Half, Path::new("/card"));
+        assert_eq!(
+            found.files,
+            [FoundFile {
+                path: "open/song.mp3".to_owned(),
+                bytes: 3,
+                modified: 7,
+                problem: None,
+            }]
+        );
+        assert_eq!(found.closed, ["shut"]);
+        assert_eq!(walk_in(&Half, Path::new("/away")).closed, [""]);
     }
 
     #[test]

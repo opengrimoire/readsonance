@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use symphonia::core::io::MediaSource;
 
+use crate::storage::storage;
+
 /// The most bytes that the decoder can read for one part of a file. A part stays in memory, and a
 /// damaged or hostile file can promise a part as large as the file, such as a picture.
 const MOST_AT_ONCE: u64 = 64 << 20;
@@ -36,7 +38,7 @@ pub(super) struct Source {
 impl Source {
     /// Opens a file with an allowance for its first part.
     pub(super) fn open(path: &Path) -> Result<(Self, Allowance)> {
-        let file = File::open(path)?;
+        let file = storage().open(path)?;
         let about = file.metadata()?;
         if !about.is_file() {
             return Err(Error::new(ErrorKind::InvalidInput, "this is not a file"));

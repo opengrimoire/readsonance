@@ -109,7 +109,7 @@
 
   {#if books?.length === 0}
     <section class="empty">
-      <p>{t("library.empty")}</p>
+      <p>{t(backend.phone ? "library.emptyPhone" : "library.empty")}</p>
       <Button
         kind="main"
         onclick={() => {

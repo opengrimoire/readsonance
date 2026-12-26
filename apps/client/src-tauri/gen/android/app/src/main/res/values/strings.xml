@@ -2,4 +2,8 @@
 <resources>
     <string name="app_name" translatable="false">Readsonance</string>
     <string name="main_activity_title" translatable="false">Readsonance</string>
+    <string name="music_channel">Music</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="next">Next track</string>
 </resources>

@@ -25,6 +25,7 @@ export const ERROR_CODES = [
   "browser",
   "too-many-videos",
   "address",
+  "folder-outside",
   "unknown-book",
   "request",
   "internal",
@@ -228,8 +229,26 @@ export type SettingName = "reading" | "interface";
 /** Stops a subscription. */
 export type Unsubscribe = () => void;
 
+/** What only a phone can do. */
+export interface Phone {
+  /** Tells each press of the back button. The system no longer closes the app with it. */
+  onBack(listener: () => void): Promise<Unsubscribe>;
+  /** Shows the screen of the phone. The music continues. */
+  leave(): Promise<void>;
+  /**
+   * Gives the bars of the system the color of the page.
+   *
+   * @param color - A color such as `#fdfdfc`.
+   * @param isDark - Whether their icons must be light.
+   */
+  paintBars(color: string, isDark: boolean): Promise<void>;
+}
+
 /** Everything that the interface asks from the app. The tests use another implementation. */
 export interface Backend {
+  /** The phone that shows the app, or `null` on a computer. */
+  readonly phone: Phone | null;
+
   listBooks(): Promise<readonly BookEntry[]>;
   /** Lets the person choose files. The result is empty when they choose nothing. */
   chooseBooks(): Promise<readonly AddedFile[]>;

@@ -4,9 +4,13 @@
 mod analysis;
 mod books;
 mod characters;
+#[cfg(any(mobile, test))]
+mod controls;
 mod devices;
 mod error;
 mod music;
+#[cfg(mobile)]
+mod phone;
 mod reading;
 mod resources;
 mod scenes;
@@ -47,9 +51,12 @@ fn start() {
 ///
 /// The library cannot be opened, or the web view of the system cannot start.
 pub fn run() -> Result<(), tauri::Error> {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_opener::init());
+    #[cfg(mobile)]
+    let builder = builder.plugin(phone::plugin());
+    builder
         .setup(|tauri| {
             let folder = tauri.path().app_data_dir()?.join(LIBRARY);
             let file = std::env::args_os().nth(1).map(PathBuf::from);
@@ -86,6 +93,8 @@ pub fn run() -> Result<(), tauri::Error> {
             devices::follow(handle, events);
             #[cfg(desktop)]
             books::follow_starts(tauri.handle(), first);
+            #[cfg(mobile)]
+            phone::phone(handle).follow(handle.state::<App>().music.stage.clone());
             // The window comes last, because it uses all of this at once.
             for window in &tauri.config().app.windows {
                 WebviewWindowBuilder::from_config(tauri.handle(), window)?.build()?;
@@ -173,6 +182,10 @@ pub fn run() -> Result<(), tauri::Error> {
             youtube::show_extension,
             settings::read_setting,
             settings::save_setting,
+            #[cfg(mobile)]
+            phone::paint_bars,
+            #[cfg(mobile)]
+            phone::leave_app,
         ])
         .run(tauri::generate_context!())
 }

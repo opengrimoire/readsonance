@@ -4,11 +4,11 @@
 
 use std::path::{Path, PathBuf};
 
-use readsonance_library::{BookElsewhere, BookId, Library};
+use readsonance_library::{Added, BookElsewhere, BookId, Library, LibraryError};
 use serde::Serialize;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, FilePath};
 use tokio::sync::oneshot;
 
 use crate::error::{AppError, ErrorCode};
@@ -42,6 +42,29 @@ pub struct AddedFile {
     /// Whether the library did not have the book.
     new: bool,
     error: Option<AppError>,
+}
+
+impl AddedFile {
+    fn new(name: String, result: Result<Added, LibraryError>) -> Self {
+        match result {
+            Ok(added) => Self {
+                name,
+                book: Some(added.book.to_string()),
+                new: added.new,
+                error: None,
+            },
+            Err(error) => Self::failed(name, error.into()),
+        }
+    }
+
+    const fn failed(name: String, error: AppError) -> Self {
+        Self {
+            name,
+            book: None,
+            new: false,
+            error: Some(error),
+        }
+    }
 }
 
 /// Reads an ID that comes from the interface.
@@ -91,11 +114,34 @@ pub async fn choose_books(
         .await
         .map_err(|error| AppError::new(ErrorCode::Internal, error))?
         .unwrap_or_default();
-    let paths: Vec<PathBuf> = files
-        .into_iter()
-        .filter_map(|file| file.into_path().ok())
-        .collect();
-    Ok(add_files(&app.library, &paths).await)
+    let mut results = Vec::with_capacity(files.len());
+    for file in files {
+        results.push(add_chosen(&handle, &app.library, file).await);
+    }
+    Ok(results)
+}
+
+/// Adds a file from the window of the system.
+#[cfg(desktop)]
+async fn add_chosen(_handle: &AppHandle, library: &Library, file: FilePath) -> AddedFile {
+    match file.into_path() {
+        Ok(path) => add_file(library, &path).await,
+        Err(error) => AddedFile::failed(String::new(), AppError::new(ErrorCode::File, error)),
+    }
+}
+
+/// Adds a file from the window of the system, which gives an address and not a path.
+#[cfg(mobile)]
+async fn add_chosen(handle: &AppHandle, library: &Library, file: FilePath) -> AddedFile {
+    let phone = crate::phone::phone(handle);
+    match phone.open_document(&file.to_string()).await {
+        Ok((file, name)) => {
+            let name = name.unwrap_or_default();
+            let added = library.add_open(file, Path::new(&name)).await;
+            AddedFile::new(name, added)
+        }
+        Err(error) => AddedFile::failed(String::new(), error),
+    }
 }
 
 /// Adds files one by one, so that a bad one does not stop the others.
@@ -113,20 +159,7 @@ pub async fn add_file(library: &Library, path: &Path) -> AddedFile {
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    match library.add(path).await {
-        Ok(added) => AddedFile {
-            name,
-            book: Some(added.book.to_string()),
-            new: added.new,
-            error: None,
-        },
-        Err(error) => AddedFile {
-            name,
-            book: None,
-            new: false,
-            error: Some(error.into()),
-        },
-    }
+    AddedFile::new(name, library.add(path).await)
 }
 
 /// Adds the files that the person dropped on the window and tells the interface.

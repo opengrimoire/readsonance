@@ -67,8 +67,15 @@ fn system_name() -> Option<String> {
     std::env::var("COMPUTERNAME").ok()
 }
 
+/// The name that the person gave to this phone. `MainActivity.kt` puts it there before this code
+/// starts.
+#[cfg(target_os = "android")]
+fn system_name() -> Option<String> {
+    std::env::var("READSONANCE_DEVICE").ok()
+}
+
 /// This system does not say its name.
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
 const fn system_name() -> Option<String> {
     None
 }

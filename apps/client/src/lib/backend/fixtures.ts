@@ -10,6 +10,7 @@ import {
   tagsOf,
   UNKNOWN,
 } from "./music-fixtures.ts";
+import { FixturePhone } from "./phone-fixture.ts";
 import { FixturePlayer } from "./player-fixture.ts";
 import type { PlaceElsewhere } from "./devices.ts";
 import type { Correction, TagsSummary } from "./tags.ts";
@@ -129,12 +130,15 @@ class FixtureBackend implements Backend {
   readonly others: FixtureDevices;
   /** Where the person read last on another device. */
   elsewhere: PlaceElsewhere | null = null;
+  /** The fake phone, with `?phone`. */
+  readonly phone: FixturePhone | null;
   /** What the reader asked for. The tests read it. */
   readonly links: string[] = [];
   /** Where the person asked the music to play. The tests read it. */
   readonly asked: { readonly device: string; readonly replaces: boolean }[] = [];
 
   constructor(options: URLSearchParams) {
+    this.phone = options.has("phone") ? new FixturePhone() : null;
     this.#books = (options.get("books") ?? "alice,quiroga").split(",").filter(Boolean);
     this.#opened = options.get("open");
     const place = options.get("place")?.split(":");

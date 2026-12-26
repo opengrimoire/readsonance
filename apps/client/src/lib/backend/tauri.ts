@@ -1,3 +1,4 @@
+import { onBackButtonPress } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -15,6 +16,7 @@ import type {
   Found,
   MusicOverview,
   OpenedBook,
+  Phone,
   ScanStatus,
   SettingName,
   Subject,
@@ -60,8 +62,24 @@ async function callForFile(
   return bytes.byteLength > 0 ? bytes : null;
 }
 
+/** These commands exist only in the app for phones. */
+const PHONE: Phone = {
+  onBack: async (listener) => {
+    const pressed = await onBackButtonPress(() => {
+      listener();
+    });
+    return () => {
+      pressed.unregister().catch(console.error);
+    };
+  },
+  leave: () => call<undefined>("leave_app"),
+  paintBars: (color, isDark) => call<undefined>("paint_bars", { color, dark: isDark }),
+};
+
 /** The backend of the app. */
 export const tauriBackend: Backend = {
+  phone: navigator.userAgent.includes("Android") ? PHONE : null,
+
   listBooks: () => call<BookEntry[]>("list_books"),
   chooseBooks: () => call<AddedFile[]>("choose_books"),
   removeBook: (id) => call<undefined>("remove_book", { id }),

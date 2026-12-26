@@ -33,12 +33,12 @@ export class Notices {
    * Explains an error to the person, and keeps its details in the console.
    *
    * @param reason - What a command threw.
-   * @param name - The file or the book that it is about.
+   * @param name - The file or the book that it is about. A phone cannot always name it.
    */
   explain(reason: unknown, name = ""): void {
     console.error(reason);
     const code: ErrorCode = reason instanceof BackendError ? reason.code : "internal";
-    this.add(t(`error.${code}`, { name }));
+    this.add(t(`error.${code}`, { name: name || t("library.thatFile") }));
   }
 
   /** @param files - Files that the person added. Only the ones without a new book need a text. */

@@ -20,6 +20,9 @@ pub enum ErrorCode {
     TooManyVideos,
     /// The book is not on this device.
     UnknownBook,
+    /// The folder is not on the storage of the phone.
+    #[cfg(mobile)]
+    FolderOutside,
     /// The browser of the person cannot be set up or opened.
     Browser,
     /// The text is not an address of a device.

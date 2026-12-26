@@ -6,6 +6,7 @@ mod correction;
 pub mod folder;
 mod labels;
 pub mod sound;
+pub mod storage;
 mod tag;
 pub mod vocabulary;
 mod words;

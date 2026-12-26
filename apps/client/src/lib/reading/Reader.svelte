@@ -207,6 +207,22 @@
     else controls = !controls;
   }
 
+  /**
+   * Goes one step back inside of the reader.
+   *
+   * @returns Whether there was a panel to leave.
+   */
+  export function goBackInside(): boolean {
+    if (!panel) return false;
+    show(isInsideMusic(panel) ? "music" : null);
+    return true;
+  }
+
+  /** Whether the panel opens from the one of the music. */
+  function isInsideMusic(panel: Panel): boolean {
+    return panel === "scenes" || panel === "characters";
+  }
+
   function show(next: Panel | null): void {
     controls = true;
     panel = next;
@@ -356,7 +372,7 @@
   {#if panel}
     <aside aria-label={t(PANELS[panel])}>
       <header>
-        {#if panel === "scenes" || panel === "characters"}
+        {#if isInsideMusic(panel)}
           <IconButton
             icon={ArrowLeft}
             label={t("action.back")}

@@ -15,6 +15,8 @@ export const en = {
   "library.title": "Library",
   "library.add": "Add books",
   "library.empty": "Drop an EPUB here, or add one from your files.",
+  "library.emptyPhone": "Add an EPUB from your files.",
+  "library.thatFile": "that file",
   "library.drop": "Drop to add",
   "library.unknownTitle": "Untitled",
   "library.progress": "{percent}% read",
@@ -207,6 +209,7 @@ export const en = {
   "youtube.strange":
     "The page of YouTube changed, and the app does not know it. Music from your files still plays.",
   "youtube.connected": "Connected",
+  "youtube.phone": "YouTube plays on a computer. Pair one in Devices, and play the music there.",
 
   "videos.title": "Videos",
   "videos.paste": "Paste links of YouTube videos",
@@ -374,6 +377,7 @@ export const en = {
   "error.browser": "The app cannot connect with the browser.",
   "error.too-many-videos": "There is no room for more videos. Remove some first.",
   "error.address": "That is not an address of a device. It looks like 192.168.1.20:41733.",
+  "error.folder-outside": "Choose a folder in the storage of the phone.",
   "error.unknown-book": "This book is no longer in the library.",
   "error.request": "The app cannot do that.",
   "error.internal": "Something failed in the app.",

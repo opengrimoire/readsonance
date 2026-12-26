@@ -108,13 +108,24 @@ impl Library {
     ///
     /// The file cannot be read or is not a book that the app can open. Then nothing is stored.
     pub async fn add(&self, source: &Path) -> Result<Added, LibraryError> {
-        self.store_file(source, None).await
+        let file = open_source(source)?;
+        self.store_file(file, source, None).await
+    }
+
+    /// Copies an open file into the library. A phone gives some files only in this way.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Library::add`]. The name is for the error.
+    pub async fn add_open(&self, file: File, name: &Path) -> Result<Added, LibraryError> {
+        self.store_file(file, name, None).await
     }
 
     /// Stores a file as a book. One that comes from another device must be the expected book, whose
     /// texts are already here.
     pub(crate) async fn store_file(
         &self,
+        file: File,
         source: &Path,
         expected: Option<&BookId>,
     ) -> Result<Added, LibraryError> {
@@ -122,7 +133,8 @@ impl Library {
         let _adding = self.files.lock().await;
         let library = self.clone();
         let source = source.to_owned();
-        let prepared = tokio::task::spawn_blocking(move || library.prepare(&source)).await??;
+        let prepared =
+            tokio::task::spawn_blocking(move || library.prepare(file, &source)).await??;
         if expected.is_some_and(|expected| *expected != prepared.id) {
             std::fs::remove_file(&prepared.copy).map_err(|source| LibraryError::Io {
                 path: prepared.copy,
@@ -416,13 +428,13 @@ impl Library {
 
     /// Copies a file next to its final place and reads it. The copy is what counts, because the
     /// original can change while the app reads it.
-    fn prepare(&self, source: &Path) -> Result<Prepared, LibraryError> {
+    fn prepare(&self, file: File, source: &Path) -> Result<Prepared, LibraryError> {
         let copy = self.folder.join(BOOKS).join(format!(
             "{}-{}{UNFINISHED}",
             std::process::id(),
             COPIES.fetch_add(1, Ordering::Relaxed)
         ));
-        let result = self.prepare_copy(source, &copy);
+        let result = self.prepare_copy(file, source, &copy);
         if result.is_err()
             && let Err(source) = std::fs::remove_file(&copy)
             && source.kind() != std::io::ErrorKind::NotFound
@@ -432,8 +444,13 @@ impl Library {
         result
     }
 
-    fn prepare_copy(&self, source: &Path, copy: &Path) -> Result<Prepared, LibraryError> {
-        let (id, bytes) = copy_and_hash(source, copy, self.limits.total_bytes)?;
+    fn prepare_copy(
+        &self,
+        file: File,
+        source: &Path,
+        copy: &Path,
+    ) -> Result<Prepared, LibraryError> {
+        let (id, bytes) = copy_and_hash(file, source, copy, self.limits.total_bytes)?;
         let open = || {
             File::open(copy).map_err(|source| LibraryError::Io {
                 path: copy.to_owned(),
@@ -502,7 +519,19 @@ fn progress(sections: &[SectionEntry], place: &Locator) -> f32 {
     ((before + u64::from(place.offset)) as f64 / total as f64).min(1.0) as f32
 }
 
-fn copy_and_hash(source: &Path, copy: &Path, limit: u64) -> Result<(BookId, u64), LibraryError> {
+pub(crate) fn open_source(path: &Path) -> Result<File, LibraryError> {
+    File::open(path).map_err(|source| LibraryError::Io {
+        path: path.to_owned(),
+        source,
+    })
+}
+
+fn copy_and_hash(
+    mut input: File,
+    source: &Path,
+    copy: &Path,
+    limit: u64,
+) -> Result<(BookId, u64), LibraryError> {
     let reading = |error| LibraryError::Io {
         path: source.to_owned(),
         source: error,
@@ -511,7 +540,6 @@ fn copy_and_hash(source: &Path, copy: &Path, limit: u64) -> Result<(BookId, u64)
         path: copy.to_owned(),
         source: error,
     };
-    let mut input = File::open(source).map_err(reading)?;
     if input.metadata().map_err(reading)?.len() > limit {
         return Err(LibraryError::TooLarge { limit });
     }

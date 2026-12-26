@@ -20,6 +20,7 @@ export class Preferences {
   /** Reads the choices of the last session. */
   async load(): Promise<void> {
     this.#show(readStyle(await this.#backend.readSetting("reading")));
+    await this.#paintBars();
   }
 
   /**
@@ -28,14 +29,20 @@ export class Preferences {
    * @param change - The new values.
    */
   async change(change: Partial<ReadingStyle>): Promise<void> {
-    const style = { ...this.#style, ...change };
+    const before = this.#style;
+    const style = { ...before, ...change };
     this.#show(style);
     await this.#backend.saveSetting("reading", style);
+    if (style.theme !== before.theme) await this.#paintBars();
   }
 
   #show(style: ReadingStyle): void {
     document.documentElement.dataset["theme"] = style.theme;
     this.#style = style;
+  }
+
+  async #paintBars(): Promise<void> {
+    await this.#backend.phone?.paintBars(pageColors().surface, this.#style.theme === "dark");
   }
 }
 

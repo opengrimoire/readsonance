@@ -17,6 +17,8 @@ export const es: Catalog = {
   "library.title": "Biblioteca",
   "library.add": "Añadir libros",
   "library.empty": "Suelta un EPUB aquí o añade uno desde tus archivos.",
+  "library.emptyPhone": "Añade un EPUB desde tus archivos.",
+  "library.thatFile": "ese archivo",
   "library.drop": "Suelta para añadir",
   "library.unknownTitle": "Sin título",
   "library.progress": "{percent} % leído",
@@ -212,6 +214,8 @@ export const es: Catalog = {
   "youtube.strange":
     "La página de YouTube cambió y la app no la conoce. La música de tus archivos sigue sonando.",
   "youtube.connected": "Conectado",
+  "youtube.phone":
+    "YouTube suena en una computadora. Vincula una en Dispositivos y reproduce la música allí.",
 
   "videos.title": "Videos",
   "videos.paste": "Pega enlaces de videos de YouTube",
@@ -383,6 +387,7 @@ export const es: Catalog = {
   "error.browser": "La app no puede conectarse con el navegador.",
   "error.too-many-videos": "No caben más videos. Elimina algunos primero.",
   "error.address": "Esa no es la dirección de un dispositivo. Se parece a 192.168.1.20:41733.",
+  "error.folder-outside": "Elige una carpeta del almacenamiento del teléfono.",
   "error.unknown-book": "Este libro ya no está en la biblioteca.",
   "error.request": "La app no puede hacer eso.",
   "error.internal": "Algo falló en la app.",

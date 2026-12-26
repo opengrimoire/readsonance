@@ -21,7 +21,9 @@ use tauri_plugin_dialog::DialogExt;
 use tokio::sync::oneshot;
 use tokio::sync::{Notify, watch};
 
-use crate::error::{AppError, ErrorCode};
+use crate::error::AppError;
+#[cfg(desktop)]
+use crate::error::ErrorCode;
 use crate::state::App;
 use crate::videos::{self, NamedTrack};
 use crate::youtube::{CHANGED, Youtube};
@@ -131,6 +133,8 @@ impl Music {
             analysis: analysis.clone(),
             status,
             wanted: Arc::clone(&scan_wanted),
+            #[cfg(mobile)]
+            phone: crate::phone::phone(tauri),
         };
         tauri::async_runtime::spawn(scanner.run());
         send_changes(tauri.clone(), scan.clone(), SCAN_CHANGED, ScanStatus::clone);
@@ -209,12 +213,19 @@ struct Scanner {
     analysis: Analysis,
     status: watch::Sender<ScanStatus>,
     wanted: Arc<Notify>,
+    #[cfg(mobile)]
+    phone: crate::phone::Phone,
 }
 
 impl Scanner {
     async fn run(self) {
         loop {
             self.wanted.notified().await;
+            // It runs after each change of the folders.
+            #[cfg(mobile)]
+            if let Err(error) = self.phone.keep_folders(&self.library).await {
+                eprintln!("The app keeps the access to an old folder: {error:?}");
+            }
             self.status
                 .send_replace(ScanStatus::Scanning { done: 0, total: 0 });
             let progress = |ScanProgress { done, total }| {
@@ -297,8 +308,29 @@ pub enum Control {
     Listen(TrackId),
 }
 
+/// The path as the person knows it.
+#[cfg(desktop)]
 fn shown(path: &Path) -> String {
     path.display().to_string()
+}
+
+/// The path as the person knows it.
+#[cfg(mobile)]
+fn shown(path: &Path) -> String {
+    shown_on_phone(path)
+}
+
+/// A folder of a phone starts with the name of its storage. The person never sees the name of the
+/// one inside of the phone.
+#[cfg(any(mobile, test))]
+fn shown_on_phone(path: &Path) -> String {
+    let whole = path.to_string_lossy();
+    let inside = whole.strip_prefix('/').unwrap_or(&whole);
+    match inside.strip_prefix("primary") {
+        Some("") => "/".to_owned(),
+        Some(folder) if folder.starts_with('/') => folder[1..].to_owned(),
+        _ => inside.to_owned(),
+    }
 }
 
 /// The folders, and how much of the music works.
@@ -350,13 +382,10 @@ async fn pick_folder(handle: &AppHandle) -> Result<Option<PathBuf>, AppError> {
     Ok(folder.and_then(|folder| folder.into_path().ok()))
 }
 
-/// The window of the system for a folder does not exist here.
+/// Asks for a folder with the window of the system.
 #[cfg(mobile)]
-async fn pick_folder(_handle: &AppHandle) -> Result<Option<PathBuf>, AppError> {
-    Err(AppError::new(
-        ErrorCode::Request,
-        "a phone cannot choose a folder",
-    ))
+async fn pick_folder(handle: &AppHandle) -> Result<Option<PathBuf>, AppError> {
+    crate::phone::phone(handle).pick_folder().await
 }
 
 /// Forgets a folder. Its files stay as they are.
@@ -481,5 +510,14 @@ mod tests {
     fn a_track_that_the_player_does_not_know_yet_keeps_its_correction() {
         let id: TrackId = "000000000001".to_owned().try_into().unwrap();
         assert_eq!(every_id(&Pool::default(), vec![id.clone()]), [id]);
+    }
+
+    #[test]
+    fn a_folder_of_a_phone_has_the_name_that_the_person_knows() {
+        let shown = |path| shown_on_phone(Path::new(path));
+        assert_eq!(shown("/primary/Music/Albums"), "Music/Albums");
+        assert_eq!(shown("/primary"), "/");
+        assert_eq!(shown("/primary2/Music"), "primary2/Music");
+        assert_eq!(shown("/1A2B-3C4D/Music"), "1A2B-3C4D/Music");
     }
 }

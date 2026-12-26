@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use readsonance_music::storage::storage;
 use sqlx::Row;
 
 use crate::error::LibraryError;
@@ -47,7 +48,10 @@ impl Library {
             source,
         };
         let path = std::path::absolute(path).map_err(unusable)?;
-        std::fs::read_dir(&path).map_err(unusable)?;
+        let folder = path.clone();
+        tokio::task::spawn_blocking(move || storage().list(&folder).map(drop))
+            .await?
+            .map_err(unusable)?;
         let text = path.to_str().ok_or(LibraryError::FolderName)?;
         let _changing = self.music.change().await;
         let folders = self.music_folders().await?;

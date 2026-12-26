@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde::Serialize;
 use sqlx::Row;
 
-use crate::books::{ADDED, AUTHORS, BOOKS, REMOVED, TITLE};
+use crate::books::{ADDED, AUTHORS, BOOKS, REMOVED, TITLE, open_source};
 use crate::changes::{Kind, json_column};
 use crate::error::LibraryError;
 use crate::id::BookId;
@@ -117,7 +117,9 @@ impl Library {
     /// more bytes cannot make it right.
     pub async fn finish_arrival(&self, book: &BookId) -> Result<(), LibraryError> {
         let path = self.arriving_path(book);
-        let stored = self.store_file(&path, Some(book)).await;
+        let stored = self
+            .store_file(open_source(&path)?, &path, Some(book))
+            .await;
         if matches!(
             stored,
             Ok(_) | Err(LibraryError::OtherBook | LibraryError::Book(_))

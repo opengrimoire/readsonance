@@ -143,7 +143,14 @@
 </script>
 
 {#snippet online()}
-  <YoutubeSetup {youtube} onfail={explain} />
+  {#if backend.phone}
+    <section class="youtube">
+      <h2>YouTube</h2>
+      <p class="soft">{t("youtube.phone")}</p>
+    </section>
+  {:else}
+    <YoutubeSetup {youtube} onfail={explain} />
+  {/if}
   <!-- Another device can add videos that this one cannot play. -->
   {#if youtube.overview || videos.length > 0}
     <Videos
@@ -453,12 +460,22 @@
     color: var(--accent);
   }
 
-  .analysis {
+  .analysis,
+  .youtube {
     margin-bottom: 16px;
     padding: 16px;
     border-radius: 12px;
     background: var(--surface-raised);
     border: 1px solid var(--line);
+  }
+
+  .youtube h2 {
+    margin: 0 0 4px;
+    font-size: 16px;
+  }
+
+  .youtube p {
+    margin: 0;
   }
 
   details {
