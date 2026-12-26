@@ -589,6 +589,31 @@ async fn a_removed_book_leaves_no_unfinished_file() {
     assert_eq!(files_in(&folders[1].0.join("library/books")), 0);
 }
 
+#[tokio::test]
+async fn files_without_a_book_go_at_the_next_start() {
+    let folder = Folder::new();
+    let file = folder.0.join("book.epub");
+    write_book(&file, "A book", PNG);
+    let library = open(&folder, ManualTime::default()).await;
+    add(&library, &file).await;
+    library.close().await;
+    let (books, covers) = (
+        folder.0.join("library/books"),
+        folder.0.join("library/covers"),
+    );
+    let lost = "b".repeat(64);
+    for end in [".epub", ".original", ".arriving"] {
+        std::fs::write(books.join(format!("{lost}{end}")), b"lost").unwrap();
+    }
+    std::fs::write(covers.join(&lost), b"lost").unwrap();
+
+    open(&folder, ManualTime::default()).await;
+    // The book stays, and so does the file that can still arrive.
+    assert_eq!(files_in(&books), 2);
+    assert!(books.join(format!("{lost}.arriving")).exists());
+    assert_eq!(files_in(&covers), 1);
+}
+
 const FB2: &[u8] = b"<?xml version=\"1.0\"?><FictionBook><body/></FictionBook>";
 
 /// Does the work of a converter: one page with one text.

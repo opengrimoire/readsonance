@@ -326,7 +326,7 @@ export const es: Catalog = {
     "Este dispositivo no puede escuchar en la red. Aún llega a los demás, pero ellos no llegan a él.",
   "devices.removeTitle": "¿Eliminar «{name}»?",
   "devices.removeText":
-    "Los dos dispositivos dejan de compartir tus posiciones, elecciones y etiquetas de música. Lo que cada uno tiene se queda ahí.",
+    "Los dos dispositivos dejan de compartir tus posiciones, elecciones y etiquetas de música. Lo que cada uno tiene se queda ahí. Si lo perdiste, elimínalo también en tus otros dispositivos.",
   "devices.pair": "Vincular un dispositivo",
   "devices.showCode": "Mostrar un código",
   "devices.hideCode": "Ocultar el código",

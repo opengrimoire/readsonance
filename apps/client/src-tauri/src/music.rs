@@ -173,7 +173,7 @@ pub fn send_changes<Value, Payload>(
 fn open_tab(youtube: Option<Youtube>) {
     tauri::async_runtime::spawn(async move {
         let Some(youtube) = youtube else { return };
-        if let Err(error) = youtube.begin().await {
+        if let Err(error) = youtube.begin_from_afar().await {
             eprintln!("The tab of YouTube cannot be opened: {error:?}");
         }
     });

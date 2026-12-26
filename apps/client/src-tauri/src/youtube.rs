@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use readsonance_browser::{
     Addition, Browser, Found, Kind, Order, Report, Setup, SetupError, Status, System,
@@ -13,7 +14,7 @@ use readsonance_sync::{Place, Press};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
-use tokio::sync::{OnceCell, mpsc};
+use tokio::sync::{Mutex, OnceCell, mpsc};
 
 use crate::error::{AppError, ErrorCode};
 use crate::resources::resource;
@@ -32,6 +33,8 @@ const HOST: &str = "readsonance-browser-host";
 const FOLDER: &str = "browser";
 /// The preference with the browser of the person.
 const CHOICE: &str = "youtube-browser";
+/// The least time between two tabs that other devices ask for.
+const LEAST_TIME: Duration = Duration::from_secs(5);
 
 /// The browser that the person uses for the music.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -69,6 +72,8 @@ pub struct Youtube {
     files: Arc<Files>,
     /// The setup copies files, so it waits until somebody needs it.
     setup: Arc<OnceCell<Setup>>,
+    /// Only one other device at a time can open the tab.
+    beginning: Arc<Mutex<()>>,
 }
 
 /// What comes from the browser, in order.
@@ -112,6 +117,7 @@ impl Youtube {
                 extension: resources.join(EXTENSION),
             }),
             setup: Arc::new(OnceCell::new()),
+            beginning: Arc::default(),
         };
         Ok(Some((youtube, News { reports, additions })))
     }
@@ -224,6 +230,20 @@ impl Youtube {
         };
         let choice = Choice { kind, connected };
         Ok(self.library.set_preference(CHOICE, &choice).await?)
+    }
+
+    /// Opens the tab because another device asked for it. A tab that opens or plays is enough, so
+    /// that a device with a mistake cannot fill the browser with tabs.
+    pub async fn begin_from_afar(&self) -> Result<(), AppError> {
+        let Ok(_beginning) = self.beginning.try_lock() else {
+            return Ok(());
+        };
+        if matches!(*self.status().borrow(), Status::Waiting | Status::Connected) {
+            return Ok(());
+        }
+        self.begin().await?;
+        tokio::time::sleep(LEAST_TIME).await;
+        Ok(())
     }
 
     /// Opens the tab of a new session. The person asked for it with a button.

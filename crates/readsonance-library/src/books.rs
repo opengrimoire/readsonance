@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -21,6 +23,7 @@ pub(crate) const BOOKS: &str = "books";
 pub(crate) const COVERS: &str = "covers";
 /// The end of the name of a copy that is not complete.
 const UNFINISHED: &str = ".part";
+const EPUB: &str = ".epub";
 /// The end of the name of a file of another format, which stands next to its EPUB.
 const ORIGINAL: &str = ".original";
 const COPY_BUFFER: usize = 1 << 18;
@@ -452,9 +455,13 @@ impl Library {
             }
         }
         writer.commit().await?;
-        for book in deleted.iter().chain(&stopped) {
-            self.delete_copy(book)?;
-        }
+        // A file that cannot go now goes at the next start, and the others do not wait for it.
+        let results: Vec<_> = deleted
+            .iter()
+            .chain(&stopped)
+            .map(|book| self.delete_copy(book))
+            .collect();
+        results.into_iter().collect::<Result<(), _>>()?;
         Ok(deleted)
     }
 
@@ -476,17 +483,33 @@ impl Library {
         Ok(())
     }
 
-    /// Deletes the copies that a crash left without an end.
-    pub(crate) fn remove_unfinished_copies(&self) -> Result<(), LibraryError> {
-        let folder = self.folder.join(BOOKS);
-        let error = |source| LibraryError::Io {
-            path: folder.clone(),
-            source,
+    /// Deletes what a crash left: copies without an end, and files of books that are not on this
+    /// device any more. A file that arrives in parts stays, because it can go on.
+    pub(crate) async fn remove_leftovers(&self) -> Result<(), LibraryError> {
+        let known: HashSet<String> = sqlx::query_scalar("SELECT book FROM book_files")
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .collect();
+        let is_lost = |book: &str| {
+            BookId::try_from(book.to_owned()).is_ok_and(|book| !known.contains(book.as_str()))
         };
-        for entry in std::fs::read_dir(&folder).map_err(error)? {
-            let path = entry.map_err(error)?.path();
-            if path.to_string_lossy().ends_with(UNFINISHED) {
-                std::fs::remove_file(&path).map_err(|source| LibraryError::Io { path, source })?;
+        for (folder, suffixes) in [(BOOKS, [EPUB, ORIGINAL].as_slice()), (COVERS, &[""])] {
+            let folder = self.folder.join(folder);
+            let error = |source| LibraryError::Io {
+                path: folder.clone(),
+                source,
+            };
+            for entry in std::fs::read_dir(&folder).map_err(error)? {
+                let path = entry.map_err(error)?.path();
+                let Some(name) = path.file_name().and_then(OsStr::to_str) else {
+                    continue;
+                };
+                let mut books = suffixes.iter().filter_map(|end| name.strip_suffix(end));
+                if name.ends_with(UNFINISHED) || books.any(is_lost) {
+                    std::fs::remove_file(&path)
+                        .map_err(|source| LibraryError::Io { path, source })?;
+                }
             }
         }
         Ok(())
@@ -517,7 +540,7 @@ impl Library {
     }
 
     pub(crate) fn book_path(&self, book: &BookId) -> PathBuf {
-        self.folder.join(BOOKS).join(format!("{book}.epub"))
+        self.folder.join(BOOKS).join(format!("{book}{EPUB}"))
     }
 
     pub(crate) fn original_path(&self, book: &BookId) -> PathBuf {

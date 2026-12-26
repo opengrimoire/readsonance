@@ -75,7 +75,7 @@ impl Library {
             music: Arc::default(),
             changed: watch::Sender::new(revision.cast_unsigned()),
         };
-        library.remove_unfinished_copies()?;
+        library.remove_leftovers().await?;
         Ok(library)
     }
 

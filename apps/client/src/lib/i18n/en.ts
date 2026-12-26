@@ -319,7 +319,7 @@ export const en = {
     "This device cannot listen on the network. It still reaches the others, but they cannot reach it.",
   "devices.removeTitle": "Remove “{name}”?",
   "devices.removeText":
-    "The two devices stop sharing your places, choices and music tags. What each one has stays there.",
+    "The two devices stop sharing your places, choices and music tags. What each one has stays there. If you lost it, remove it on your other devices too.",
   "devices.pair": "Pair a device",
   "devices.showCode": "Show a code",
   "devices.hideCode": "Hide the code",
