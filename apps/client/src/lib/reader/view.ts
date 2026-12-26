@@ -1,3 +1,4 @@
+import { lastPage, pageOf } from "../../converter/pdf/marks.ts";
 import type { EPUB } from "../../vendor/foliate-js/epub.js";
 import { FixedLayout } from "../../vendor/foliate-js/fixed-layout.js";
 import type { RelocateDetail, Target } from "../../vendor/foliate-js/paginator.js";
@@ -180,6 +181,33 @@ export class BookView {
   clearMark(): void {
     this.#mark = null;
     this.#paintMark();
+  }
+
+  /**
+   * Finds the page of the original where the first text on the screen is.
+   *
+   * @returns Its number, from 0, or `null` when the book does not say it.
+   */
+  async originalPage(): Promise<number | null> {
+    const start = this.#place?.start;
+    if (!start) return null;
+    for (const { doc, index } of this.#layout.getContents()) {
+      if (this.#sections.toLocator(index) !== start.section) continue;
+      const text = this.#text(doc, index);
+      const pages = Array.from(doc.querySelectorAll("[id^='p-']"))
+        .filter((element) => text.offsetAt(element, 0) <= start.offset)
+        .map((element) => pageOf(element.id))
+        .filter((page) => page !== null);
+      const last = pages.at(-1);
+      if (last !== undefined) return last;
+    }
+    // The page started in a section before.
+    const { backend, id, opened } = this.#options;
+    for (const { path } of opened.sections.slice(0, start.section).reverse()) {
+      const page = lastPage((await backend.readText(id, path)) ?? "");
+      if (page !== null) return page;
+    }
+    return null;
   }
 
   /** Removes the pages and frees the files of the book. */

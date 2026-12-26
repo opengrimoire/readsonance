@@ -8,13 +8,14 @@ import { writeBook } from "./book.ts";
 import { openFb2 } from "./fb2.ts";
 import { openMobi } from "./mobi.ts";
 import { PortOutput } from "./output.ts";
-import { convertPdf } from "./pdf/start.ts";
+import { startPdf } from "./pdf/start.ts";
 import type { Order, SourceFormat } from "./protocol.ts";
 import { ConversionError } from "./protocol.ts";
 
-async function convert({ format, content }: Order, port: MessagePort): Promise<void> {
+async function convert(order: Order, port: MessagePort): Promise<void> {
+  const { format, content } = order;
   // A worker answers for PDF files.
-  if (format === "pdf") return convertPdf(content, port);
+  if (format === "pdf") return startPdf(order, port);
   const output = new PortOutput(port);
   const book = await open(format, content);
   const { outline, warnings } = await writeBook(book, output);

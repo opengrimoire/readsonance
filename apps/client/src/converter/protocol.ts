@@ -11,6 +11,8 @@ export const CONVERTER_VERSION = 1;
 
 /** The file to convert. It is the first message, and it brings the port for all the others. */
 export interface Order {
+  /** A new book, or pictures of the pages of a PDF file, which the frame then makes one by one. */
+  readonly wants: "book" | "pages";
   readonly format: SourceFormat;
   readonly content: ArrayBuffer;
 }
@@ -59,6 +61,20 @@ export type Report =
   | { readonly kind: "progress"; readonly done: number }
   | { readonly kind: "end"; readonly outline: Outline; readonly warnings: readonly Warning[] }
   | { readonly kind: "failed"; readonly reason: FailureReason; readonly detail: string };
+
+/** What the frame says when the app wants pages. The app sends the number of each page, from 0. */
+export type PageReport =
+  /** The file is open. */
+  | { readonly kind: "open"; readonly pages: number }
+  | { readonly kind: "page"; readonly page: number; readonly picture: Picture | null }
+  | Extract<Report, { kind: "failed" }>;
+
+/** A picture of a page, or of a part of one. */
+export interface Picture {
+  /** The end of its name. */
+  readonly kind: "png" | "jpg";
+  readonly content: ArrayBuffer;
+}
 
 /** A file that a converter cannot convert. */
 export class ConversionError extends Error {

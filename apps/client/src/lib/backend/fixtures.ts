@@ -118,6 +118,8 @@ export interface Converted {
 class FixtureBackend implements Backend {
   /** Other content for some files of the books. `null` makes a file fail. */
   readonly changes = new Map<string, string | null>();
+  /** The PDF files that some books came from. */
+  readonly originals = new Map<string, ArrayBuffer>();
   readonly #books: string[];
   #opened: string | null;
   readonly #places = new Map<string, Locator>();
@@ -285,6 +287,7 @@ class FixtureBackend implements Backend {
       sections,
       chapters,
       files,
+      format: this.originals.has(id) ? "pdf" : "epub",
       place: this.placeOf(id),
       elsewhere: this.elsewhere,
     });
@@ -302,6 +305,12 @@ class FixtureBackend implements Backend {
     this.#changed(path) === undefined
       ? ((await this.#file(id, path))?.arrayBuffer() ?? null)
       : null;
+
+  originalFile = (id: string): Promise<ArrayBuffer> => {
+    const original = this.originals.get(id);
+    if (!original) throw new Error(`${id} is not a PDF file`);
+    return Promise.resolve(original.slice(0));
+  };
 
   savePlace = (id: string, place: Locator): Promise<void> => {
     this.#places.set(id, place);

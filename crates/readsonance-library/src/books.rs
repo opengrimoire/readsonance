@@ -84,6 +84,8 @@ pub struct Contents {
     pub sections: Vec<SectionEntry>,
     /// The table of contents.
     pub chapters: Vec<Chapter>,
+    /// The format of the file that the person added.
+    pub format: Format,
 }
 
 /// What the app keeps about the text of a book.
@@ -336,7 +338,7 @@ impl Library {
     ///
     /// The book is not on this device, or the database fails.
     pub async fn contents(&self, book: &BookId) -> Result<Contents, LibraryError> {
-        let row = sqlx::query("SELECT sections, chapters FROM book_files WHERE book = ?")
+        let row = sqlx::query("SELECT sections, chapters, format FROM book_files WHERE book = ?")
             .bind(book.as_str())
             .fetch_optional(&self.pool)
             .await?
@@ -344,6 +346,8 @@ impl Library {
         Ok(Contents {
             sections: json_column(&row, "sections")?.ok_or(LibraryError::Value("sections"))?,
             chapters: json_column(&row, "chapters")?.ok_or(LibraryError::Value("chapters"))?,
+            format: Format::from_name(row.try_get("format")?)
+                .ok_or(LibraryError::Value("format"))?,
         })
     }
 
@@ -496,7 +500,7 @@ impl Library {
         Ok(count > 0)
     }
 
-    fn open_copy(&self, path: &Path) -> Result<BufReader<File>, LibraryError> {
+    pub(crate) fn open_copy(&self, path: &Path) -> Result<BufReader<File>, LibraryError> {
         let file = File::open(path).map_err(|source| match source.kind() {
             std::io::ErrorKind::NotFound => LibraryError::UnknownBook,
             _ => LibraryError::Io {

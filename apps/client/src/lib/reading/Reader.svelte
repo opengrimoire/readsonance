@@ -1,6 +1,7 @@
 <script lang="ts">
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import CaseSensitive from "@lucide/svelte/icons/a-large-small";
+  import FileText from "@lucide/svelte/icons/file-text";
   import List from "@lucide/svelte/icons/table-of-contents";
   import MusicIcon from "@lucide/svelte/icons/music";
   import SearchIcon from "@lucide/svelte/icons/search";
@@ -34,6 +35,7 @@
   import { isWorthAsking } from "./further.ts";
   import MusicLine from "./MusicLine.svelte";
   import MusicPanel from "./MusicPanel.svelte";
+  import OriginalPage from "./OriginalPage.svelte";
   import Question from "./Question.svelte";
   import ScenesPanel from "./ScenesPanel.svelte";
   import Search from "./Search.svelte";
@@ -59,6 +61,7 @@
     music: "music.title",
     scenes: "scenes.title",
     characters: "characters.title",
+    original: "reader.original",
     appearance: "reader.appearance",
   } as const;
 
@@ -301,7 +304,7 @@
 
 <svelte:window onkeydown={pressed} />
 
-<div class={["reader", { controls }]}>
+<div class={["reader", { controls, comparing: panel === "original" }]}>
   <header inert={!controls}>
     <IconButton icon={ArrowLeft} label={t("library.title")} onclick={onclose} />
     <h1>{book.title ?? t("library.unknownTitle")}</h1>
@@ -330,6 +333,16 @@
         show(panel === "music" ? null : "music");
       }}
     />
+    {#if opened?.format === "pdf"}
+      <IconButton
+        icon={FileText}
+        label={t("reader.original")}
+        pressed={panel === "original"}
+        onclick={() => {
+          show(panel === "original" ? null : "original");
+        }}
+      />
+    {/if}
     <IconButton
       icon={CaseSensitive}
       label={t("reader.appearance")}
@@ -340,7 +353,7 @@
     />
   </header>
 
-  <div class={["pages", preferences.style.flow]} {@attach showPages}></div>
+  <main class={["pages", preferences.style.flow]} {@attach showPages}></main>
 
   <footer class={{ sounding: player.player.status.state !== "off" || problem !== null }}>
     {#if !showsMusic || (player.player.status.state === "off" && !problem)}
@@ -444,6 +457,14 @@
             {player}
             {music}
             place={place?.start ?? null}
+            onfail={explain}
+          />
+        {:else if panel === "original"}
+          <OriginalPage
+            {backend}
+            book={book.id}
+            {place}
+            find={() => view?.originalPage() ?? Promise.resolve(null)}
             onfail={explain}
           />
         {:else}
@@ -575,6 +596,29 @@
     box-shadow: var(--shadow);
   }
 
+  /* The original stands next to the text when there is space for both. */
+  .comparing aside {
+    width: calc(100% - 16px);
+    height: auto;
+  }
+
+  .comparing aside > div {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  @media (min-width: 800px) {
+    .comparing .pages {
+      right: 50%;
+    }
+
+    .comparing aside {
+      width: calc(50% - 8px);
+    }
+  }
+
   aside header:has(> :global(button:first-child)) {
     padding-left: 8px;
   }
@@ -610,6 +654,13 @@
       max-height: 65%;
       border-width: 1px 0 0;
       border-radius: 16px 16px 0 0;
+    }
+
+    .comparing aside {
+      top: var(--bar);
+      width: 100%;
+      max-height: none;
+      border-radius: 0;
     }
   }
 </style>

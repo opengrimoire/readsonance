@@ -34,6 +34,7 @@ export const es: Catalog = {
   "reader.noResults": "Sin resultados",
   "reader.manyResults": "Primeros {count} resultados",
   "reader.appearance": "Apariencia",
+  "reader.original": "Página original",
   "reader.return": "Volver a donde estabas",
   "reader.damaged": "Algunas partes de {name} están dañadas y no aparecen.",
   "reader.percent": "{percent} %",
@@ -379,6 +380,12 @@ export const es: Catalog = {
   "playOn.here": "Reproducir aquí",
   "playOn.ownBook": "Usarlo para este libro",
   "playOn.youtube": "Abrir YouTube en {name}",
+
+  "original.previous": "Página anterior",
+  "original.next": "Página siguiente",
+  "original.number": "Página {page} de {count}",
+  "original.larger": "Más grande",
+  "original.failed": "La página original no se puede mostrar.",
 
   "converting.name": "Convirtiendo {name}",
   "converting.stop": "Detener la conversión",

@@ -1,8 +1,9 @@
 /** Makes pictures of pages, in a worker. */
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 
+import type { Picture } from "../protocol.ts";
 import type { Box } from "./page.ts";
-import type { Painter, Picture } from "./write.ts";
+import type { Painter } from "./write.ts";
 
 /** How many points of a picture there are for a point of the page. */
 const SCALE = 2;

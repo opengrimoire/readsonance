@@ -1,4 +1,5 @@
 /** Starts the worker for PDF files, in the frame. */
+import type { Order } from "../protocol.ts";
 import { ConversionError } from "../protocol.ts";
 import type { WorkerRequest } from "./files.ts";
 import { loadFile } from "./files.ts";
@@ -10,11 +11,11 @@ const WORKER = "worker.js";
 /**
  * Gives a PDF file to a new worker, which answers to the app.
  *
- * @param content - The file.
+ * @param order - The file, and what the app wants of it.
  * @param port - The way to the app. The worker gets it when it runs, so until then the frame can
  *   say what failed.
  */
-export async function convertPdf(content: ArrayBuffer, port: MessagePort): Promise<void> {
+export async function startPdf({ wants, content }: Order, port: MessagePort): Promise<void> {
   const code = await loadFile(WORKER);
   if (code === null) throw new ConversionError("internal", "the code of the worker is missing");
   // A frame without an origin can start a worker only from its own memory.
@@ -27,7 +28,7 @@ export async function convertPdf(content: ArrayBuffer, port: MessagePort): Promi
     };
     own.onmessage = ({ data }: MessageEvent<WorkerRequest>) => {
       if (data.kind === "ready") {
-        const order: WorkerMessage = { kind: "order", content, port };
+        const order: WorkerMessage = { kind: "order", wants, content, port };
         own.postMessage(order, [content, port]);
         resolve();
         return;

@@ -1,6 +1,6 @@
 //! Commands of an open book.
 
-use readsonance_book::{Archive, BookError, Chapter, Found, Locator};
+use readsonance_book::{Archive, BookError, Chapter, Format, Found, Locator};
 use readsonance_library::{BookChoice, BookTheme, Library, MOST_THEME_TRACKS, SectionEntry};
 use readsonance_sync::Read;
 use serde::Serialize;
@@ -34,6 +34,8 @@ pub struct OpenedBook {
     sections: Vec<SectionEntry>,
     chapters: Vec<Chapter>,
     files: Vec<FileEntry>,
+    /// The format of the file that the person added.
+    format: Format,
     /// The last place on this device.
     place: Option<Locator>,
     /// The last place on another device, if it is further and more recent.
@@ -82,6 +84,7 @@ pub async fn open_book(
         sections: contents.sections,
         chapters: contents.chapters,
         files,
+        format: contents.format,
         place,
         elsewhere,
     })
@@ -111,6 +114,12 @@ pub fn read_text(
 pub fn read_file(app: State<'_, App>, id: String, path: String) -> Result<Response, AppError> {
     let bytes = optional(app.with_open(&book_id(id)?, |archive| archive.read(&path))?)?;
     Ok(Response::new(bytes.unwrap_or_default()))
+}
+
+/// The file that a book came from, before its conversion.
+#[tauri::command]
+pub async fn original_file(app: State<'_, App>, id: String) -> Result<Response, AppError> {
+    Ok(Response::new(app.library.original_of(&book_id(id)?).await?))
 }
 
 /// Stores where the person is. `end` is the offset after the last text on the screen, in the same

@@ -3,6 +3,7 @@ import type { OutlineEntry } from "../protocol.ts";
 import { oneLine } from "../text.ts";
 import type { Block, Flow } from "./blocks.ts";
 import { plainText } from "./blocks.ts";
+import { pageId } from "./marks.ts";
 
 /** A new section starts at a title only after this many letters, about three pages. */
 const LEAST_SECTION = 5_000;
@@ -36,11 +37,6 @@ export interface Plan {
   readonly contents: readonly OutlineEntry[];
   /** The IDs of the titles that the contents name. */
   readonly ids: ReadonlyMap<Block, string>;
-}
-
-/** @param page - A page of the original, from 0. @returns The ID of the place where it starts. */
-export function pageId(page: number): string {
-  return `p-${String(page + 1)}`;
 }
 
 /** The place of an entry: a block, and an ID inside it. */

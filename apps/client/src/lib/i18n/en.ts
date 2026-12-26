@@ -32,6 +32,7 @@ export const en = {
   "reader.noResults": "No results",
   "reader.manyResults": "First {count} results",
   "reader.appearance": "Appearance",
+  "reader.original": "Original page",
   "reader.return": "Return to where you were",
   "reader.damaged": "Some parts of {name} are damaged and do not appear.",
   "reader.percent": "{percent}%",
@@ -369,6 +370,12 @@ export const en = {
   "playOn.here": "Play here",
   "playOn.ownBook": "Use it for this book",
   "playOn.youtube": "Open YouTube on {name}",
+
+  "original.previous": "Page before",
+  "original.next": "Page after",
+  "original.number": "Page {page} of {count}",
+  "original.larger": "Larger",
+  "original.failed": "The original page cannot be shown.",
 
   "converting.name": "Converting {name}",
   "converting.stop": "Stop the conversion",

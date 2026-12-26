@@ -128,6 +128,7 @@ export const tauriBackend: Backend = {
   closeBook: (session) => call<undefined>("close_book", { session }),
   readText: (id, path) => call<string | null>("read_text", { id, path }),
   readFile: (id, path) => callForFile("read_file", { id, path }),
+  originalFile: (id) => call<ArrayBuffer>("original_file", { id }),
   savePlace: (id, place, end) => call<undefined>("save_place", { id, place, end }),
   resolvePlace: (id, place) => call<Locator | null>("resolve_place", { id, place }),
   search: (id, query) => call<Found[]>("search_book", { id, query }),

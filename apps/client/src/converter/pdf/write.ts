@@ -1,11 +1,11 @@
 /** Writes the text of a PDF file as the parts of an EPUB. A worker has no document to build pages. */
 import type { Output } from "../output.ts";
-import type { OutlinePage, Warning } from "../protocol.ts";
+import type { OutlinePage, Picture, Warning } from "../protocol.ts";
 import { escapeXml, validXml } from "../text.ts";
 import type { Block, Flow, Inline, Note, PictureBlock, WholePage } from "./blocks.ts";
+import { pageId } from "./marks.ts";
 import type { Box } from "./page.ts";
 import type { Plan, Section } from "./plan.ts";
-import { pageId } from "./plan.ts";
 
 const STYLE_NAME = "style.css";
 const NOTES_NAME = "notes.xhtml";
@@ -20,13 +20,6 @@ sup, sub { line-height: 0; }
 `;
 /** Letters that a web view must read from the right. */
 const FROM_RIGHT = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}]/u;
-
-/** A picture of a page, or of a part of one. */
-export interface Picture {
-  /** The end of its name. */
-  readonly kind: "png" | "jpg";
-  readonly content: ArrayBuffer;
-}
 
 /** Makes the pictures. */
 export interface Painter {

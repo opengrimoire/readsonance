@@ -97,6 +97,8 @@ export interface OpenedBook {
   readonly chapters: readonly Chapter[];
   /** All files of the archive. */
   readonly files: readonly { readonly path: string; readonly size: number }[];
+  /** The format of the file that the person added. */
+  readonly format: SourceFormat | "epub";
   /** The last place on this device. */
   readonly place: Locator | null;
   /** A newer place on another device, when it is further. */
@@ -295,6 +297,8 @@ export interface Backend {
   closeBook(session: number): Promise<void>;
   readText(id: string, path: string): Promise<string | null>;
   readFile(id: string, path: string): Promise<ArrayBuffer | null>;
+  /** The file that a book came from, before its conversion. */
+  originalFile(id: string): Promise<ArrayBuffer>;
   /**
    * Stores what the page shows. The music follows it too.
    *

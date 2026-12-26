@@ -139,9 +139,28 @@ impl Library {
     ///
     /// The file cannot be read, or it is too large to convert.
     pub async fn original_content(&self, original: &Original) -> Result<Vec<u8>, LibraryError> {
-        let (file, format) = (original.copy.open()?, original.format);
+        let file = BufReader::new(original.copy.open()?);
+        self.content_of(file, original.format).await
+    }
+
+    /// Reads the file that a book came from, to show its pages.
+    ///
+    /// # Errors
+    ///
+    /// The book is not on this device or needed no conversion, or the file cannot be read.
+    pub async fn original_of(&self, book: &BookId) -> Result<Vec<u8>, LibraryError> {
+        let format = self.contents(book).await?.format;
+        let file = self.open_copy(&self.original_path(book))?;
+        self.content_of(file, format).await
+    }
+
+    async fn content_of(
+        &self,
+        file: BufReader<File>,
+        format: Format,
+    ) -> Result<Vec<u8>, LibraryError> {
         let limits = self.limits.clone();
-        let read = move || format.content(BufReader::new(file), &limits);
+        let read = move || format.content(file, &limits);
         Ok(tokio::task::spawn_blocking(read).await??)
     }
 

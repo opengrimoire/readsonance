@@ -646,6 +646,7 @@ async fn a_file_of_another_format_becomes_a_book_after_its_conversion() {
     assert_eq!(books[0].warnings[0].count, 2);
     assert_eq!(library.text(&added.book).unwrap().sections[0].length(), 10);
 
+    assert_eq!(library.original_of(&added.book).await.unwrap(), FB2);
     let (mut file_of_book, bytes) = library.book_file(&added.book).await.unwrap();
     let mut content = Vec::new();
     file_of_book.read_to_end(&mut content).unwrap();

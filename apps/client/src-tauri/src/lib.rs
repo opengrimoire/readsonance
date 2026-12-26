@@ -153,6 +153,7 @@ pub fn run() -> Result<(), tauri::Error> {
             reading::close_book,
             reading::read_text,
             reading::read_file,
+            reading::original_file,
             reading::save_place,
             reading::choose_for_book,
             reading::resolve_place,

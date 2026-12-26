@@ -1,11 +1,11 @@
 /**
- * The worker that converts a PDF file. PDF.js can need much time for a hostile file, so it has a
+ * The worker that converts a PDF file, or shows its pages. PDF.js can need much time for a hostile file, so it has a
  * thread of its own, which ends with the frame.
  */
 import { completePlatform } from "../../lib/platform.ts";
 import type { Output } from "../output.ts";
 import { PortOutput } from "../output.ts";
-import type { Outline, Warning } from "../protocol.ts";
+import type { Order, Outline, PageReport, Warning } from "../protocol.ts";
 import { ConversionError } from "../protocol.ts";
 import { openDocument, readBookmarks, readMetadata } from "./document.ts";
 import type { FileAnswer, WorkerRequest } from "./files.ts";
@@ -26,7 +26,12 @@ const READING = 0.7;
 
 /** What the frame sends: first the order, and then the files. */
 export type WorkerMessage =
-  | { readonly kind: "order"; readonly content: ArrayBuffer; readonly port: MessagePort }
+  | {
+      readonly kind: "order";
+      readonly wants: Order["wants"];
+      readonly content: ArrayBuffer;
+      readonly port: MessagePort;
+    }
   | FileAnswer;
 
 declare global {
@@ -87,6 +92,46 @@ async function convert(
   return { outline: { ...metadata, cover, pages, contents: plan.contents }, warnings };
 }
 
+/** Makes a picture of each page that the app asks for, one after another. */
+async function showPages(
+  content: ArrayBuffer,
+  files: RemoteFiles,
+  port: MessagePort,
+): Promise<void> {
+  const document = await openDocument(content, files);
+  const painter = new PagePainter(document);
+  let last = Promise.resolve();
+  const send = (report: PageReport, moved: Transferable[] = []): void => {
+    port.postMessage(report, moved);
+  };
+  port.onmessage = ({ data: page }: MessageEvent<number>) => {
+    last = last.then(async () => {
+      const picture = await painter.paint(page, null);
+      send({ kind: "page", page, picture }, picture ? [picture.content] : []);
+    });
+  };
+  send({ kind: "open", pages: document.numPages });
+}
+
+/** Does what the app wants, and says why when it fails. */
+async function answer(
+  { wants, content, port }: Extract<WorkerMessage, { kind: "order" }>,
+  files: RemoteFiles,
+): Promise<void> {
+  const output = new PortOutput(port);
+  try {
+    if (wants === "pages") {
+      await showPages(content, files, port);
+      return;
+    }
+    const { outline, warnings } = await convert(content, files, output);
+    output.end(outline, warnings);
+  } catch (error) {
+    const reason = error instanceof ConversionError ? error.reason : "damaged";
+    output.fail({ kind: "failed", reason, detail: String(error) });
+  }
+}
+
 completePlatform();
 
 addEventListener(
@@ -99,16 +144,7 @@ addEventListener(
         files.take(data);
         return;
       }
-      const output = new PortOutput(data.port);
-      convert(data.content, files, output).then(
-        ({ outline, warnings }) => {
-          output.end(outline, warnings);
-        },
-        (error: unknown) => {
-          const reason = error instanceof ConversionError ? error.reason : "damaged";
-          output.fail({ kind: "failed", reason, detail: String(error) });
-        },
-      );
+      void answer(data, files);
     };
     frame.postMessage({ kind: "ready" } satisfies WorkerRequest);
   },

@@ -6,6 +6,7 @@ import type { Catalog, TextKey } from "../src/lib/i18n/catalog.ts";
 import { en } from "../src/lib/i18n/en.ts";
 import { es } from "../src/lib/i18n/es.ts";
 import type { THEMES } from "../src/lib/reader/style.ts";
+import { comeFromPdf } from "../tests/original.ts";
 
 type Theme = (typeof THEMES)[number];
 const CATALOGS = { en, es } as const;
@@ -55,7 +56,16 @@ async function startConversion(page: Page, texts: Catalog): Promise<void> {
   await expect(page.getByRole("button", { name: texts["converting.stop"] })).toBeVisible();
 }
 
+/** Opens a book that came from a PDF file, next to its original. */
+async function openOriginal(page: Page, texts: Catalog): Promise<void> {
+  await comeFromPdf(page);
+  await page.getByRole("button", { name: /Alice/ }).first().click();
+  await page.getByRole("button", { name: texts["reader.original"] }).click();
+  await expect(page.getByRole("complementary").getByRole("img")).toBeVisible();
+}
+
 const SCREENS: readonly Screen[] = [
+  { name: "original", options: { books: "alice" }, prepare: openOriginal },
   { name: "library", options: { books: "alice,quiroga,rules" } },
   { name: "library-empty", options: { books: "" } },
   { name: "library-converting", options: { books: "alice" }, prepare: startConversion },
