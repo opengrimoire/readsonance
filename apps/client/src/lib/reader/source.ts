@@ -1,7 +1,7 @@
 import type { DataDetail, EpubSection, LoadDetail } from "../../vendor/foliate-js/epub.js";
 import { EPUB } from "../../vendor/foliate-js/epub.js";
 import type { Backend, OpenedBook } from "../backend/types.ts";
-import { cleanFile, isMarkup, prepareFile } from "./clean.ts";
+import { cleanFile, isMarkup, prepareFile, safeType } from "./clean.ts";
 
 /** Media types of old books, and what they are for a web view. */
 const OLD_TYPES: Readonly<Record<string, string>> = { "text/x-oeb1-document": "text/html" };
@@ -97,10 +97,13 @@ export async function loadBook(
   });
   book.transformTarget.addEventListener("data", (event) => {
     const { detail } = event as CustomEvent<DataDetail>;
-    if (typeof detail.data !== "string") return;
+    if (typeof detail.data !== "string") {
+      detail.type = safeType(detail.type);
+      return;
+    }
     const file = cleanFile(detail.data, detail.type, sections.has(detail.name));
     detail.data = file.text;
-    detail.type = file.type;
+    detail.type = safeType(file.type);
   });
   return book;
 }

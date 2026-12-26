@@ -31,6 +31,17 @@ export function isMarkup(type: string): type is DOMParserSupportedType {
   return ["application/xhtml+xml", "text/html", "image/svg+xml"].includes(type);
 }
 
+/** Types that a web view shows without running anything, once `cleanFile` cleaned the markup. */
+const SAFE_TYPE = /^(image|audio|video|font)\/|^text\/css$|^application\/(x-)?font/i;
+
+/**
+ * Gives a file of a book a type that cannot run code. A frame would show any other XML file as a
+ * page, and guess the type of a file that has none.
+ */
+export function safeType(type: string): string {
+  return isMarkup(type) || SAFE_TYPE.test(type) ? type : "text/plain";
+}
+
 function isBadAttribute(element: Element, name: string, value: string): boolean {
   if (name.startsWith("on") || name === "srcdoc" || name === "target") return true;
   if (SOURCES.includes(name)) return !LOCAL.test(value);
