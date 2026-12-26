@@ -12,9 +12,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use readsonance_book::{BookError, Limits, Locator};
+use readsonance_book::{BookError, Format, Limits, Locator, Outline, OutlinePage};
 use readsonance_library::{
-    BookChoice, BookChoices, BookId, BookTheme, Fingerprint, Library, LibraryError, TimeSource,
+    Added, BookChoice, BookChoices, BookId, BookTheme, Fingerprint, Library, LibraryError,
+    Original, Stored, TimeSource, Warning, WarningKind,
 };
 use readsonance_music::TagCorrection;
 use readsonance_music::catalog::TrackId;
@@ -82,6 +83,11 @@ fn write_book(path: &Path, title: &str, cover: &[u8]) {
     zip.finish().unwrap();
 }
 
+/// Adds a file that needs no conversion.
+async fn add(library: &Library, file: &Path) -> Added {
+    library.add(file).await.unwrap().added().unwrap()
+}
+
 async fn open(folder: &Folder, time: ManualTime) -> Library {
     Library::open(&folder.0.join("library"), Limits::default(), time)
         .await
@@ -110,8 +116,8 @@ async fn keeps_books_and_positions_after_a_restart() {
 
     let library = open(&folder, time.clone()).await;
     let device = library.device().clone();
-    let one = library.add(&first).await.unwrap();
-    let two = library.add(&second).await.unwrap();
+    let one = add(&library, &first).await;
+    let two = add(&library, &second).await;
     assert!(one.new && two.new);
     time.0.store(1_000, Ordering::Relaxed);
     library
@@ -152,7 +158,7 @@ async fn gives_the_sections_and_files_of_a_book() {
     let file = folder.0.join("book.epub");
     write_book(&file, "Book", PNG);
     let library = open(&folder, ManualTime::default()).await;
-    let added = library.add(&file).await.unwrap();
+    let added = add(&library, &file).await;
 
     let sections = library.contents(&added.book).await.unwrap().sections;
     let sections: Vec<_> = sections
@@ -170,10 +176,10 @@ async fn removes_a_book_and_can_add_it_again() {
     let file = folder.0.join("book.epub");
     write_book(&file, "Book", PNG);
     let library = open(&folder, ManualTime::default()).await;
-    let book = library.add(&file).await.unwrap().book;
+    let book = add(&library, &file).await.book;
     library.save_position(&book, &place(0, 3)).await.unwrap();
     assert!(
-        !library.add(&file).await.unwrap().new,
+        !add(&library, &file).await.new,
         "the same file is the same book"
     );
 
@@ -188,7 +194,7 @@ async fn removes_a_book_and_can_add_it_again() {
     assert_eq!(files_in(&folder.0.join("library/covers")), 0);
     assert!(file.exists(), "the file of the person stays");
 
-    assert!(library.add(&file).await.unwrap().new);
+    assert!(add(&library, &file).await.new);
     let books = library.books().await.unwrap();
     assert_eq!(books.len(), 1);
     assert_eq!(books[0].progress, None);
@@ -394,7 +400,7 @@ async fn keeps_an_analysis_until_its_method_changes() {
     let file = folder.0.join("book.epub");
     write_book(&file, "Book", PNG);
     let library = open(&folder, ManualTime::default()).await;
-    let book = library.add(&file).await.unwrap().book;
+    let book = add(&library, &file).await.book;
 
     let old = [(0, vec![9])];
     library.save_impressions(&book, 1, &old).await.unwrap();
@@ -432,7 +438,7 @@ async fn books_that_arrive_together_do_not_mix() {
         write_book(&path, &format!("Book {}", number / 2), PNG);
         let library = library.clone();
         tasks.push(tokio::spawn(async move {
-            (number / 2, library.add(&path).await.unwrap())
+            (number / 2, add(&library, &path).await)
         }));
     }
     let mut new = 0;
@@ -459,8 +465,8 @@ async fn a_book_that_was_removed_on_another_device_leaves_no_copy() {
     two.add_peer(one.device(), "One", &fingerprint)
         .await
         .unwrap();
-    let book = one.add(&file).await.unwrap().book;
-    two.add(&file).await.unwrap();
+    let book = add(&one, &file).await.book;
+    add(&two, &file).await;
     two.save_position(&book, &place(1, 5)).await.unwrap();
 
     one.remove(&book).await.unwrap();
@@ -476,7 +482,7 @@ async fn a_book_that_was_removed_on_another_device_leaves_no_copy() {
     );
     assert_eq!(files_in(&folders[1].0.join("library/books")), 0);
 
-    two.add(&file).await.unwrap();
+    add(&two, &file).await;
     assert!(two.positions(&book).await.unwrap().is_empty());
     two.save_position(&book, &place(1, 5)).await.unwrap();
     assert_eq!(two.positions(&book).await.unwrap().len(), 1);
@@ -495,7 +501,7 @@ async fn a_book_arrives_from_another_device_in_parts() {
         .unwrap();
     let revision = one.revision();
     let before = *revision.borrow();
-    let book = one.add(&file).await.unwrap().book;
+    let book = add(&one, &file).await.book;
     assert!(*revision.borrow() > before);
     let page = one.changes_since(0).await.unwrap();
     two.merge(one.device(), page).await.unwrap();
@@ -544,13 +550,13 @@ async fn a_book_that_the_person_adds_again_stays() {
     two.add_peer(one.device(), "One", &fingerprint)
         .await
         .unwrap();
-    let book = one.add(&file).await.unwrap().book;
+    let book = add(&one, &file).await.book;
     let page = one.changes_since(0).await.unwrap();
     two.merge(one.device(), page).await.unwrap();
     one.remove(&book).await.unwrap();
 
     // This device does not know about the removal yet.
-    two.add(&file).await.unwrap();
+    add(&two, &file).await;
     let page = one.changes_since(0).await.unwrap();
     two.merge(one.device(), page).await.unwrap();
     assert_eq!(two.books().await.unwrap().len(), 1);
@@ -568,7 +574,7 @@ async fn a_removed_book_leaves_no_unfinished_file() {
     two.add_peer(one.device(), "One", &fingerprint)
         .await
         .unwrap();
-    let book = one.add(&file).await.unwrap().book;
+    let book = add(&one, &file).await.book;
     let page = one.changes_since(0).await.unwrap();
     two.merge(one.device(), page).await.unwrap();
     let (mut arriving, _) = two.arriving_file(&book).unwrap();
@@ -581,4 +587,105 @@ async fn a_removed_book_leaves_no_unfinished_file() {
     two.merge(one.device(), page).await.unwrap();
     two.delete_removed(None).await.unwrap();
     assert_eq!(files_in(&folders[1].0.join("library/books")), 0);
+}
+
+const FB2: &[u8] = b"<?xml version=\"1.0\"?><FictionBook><body/></FictionBook>";
+
+/// Does the work of a converter: one page with one text.
+async fn convert(library: &Library, original: Original, title: Option<&str>) -> Added {
+    let mut conversion = library.convert(original).unwrap();
+    let page =
+        "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>12345 67890</p></body></html>";
+    conversion.add("page-1.xhtml", page.as_bytes()).unwrap();
+    let outline = Outline {
+        title: title.map(str::to_owned),
+        pages: vec![OutlinePage {
+            name: "page-1.xhtml".to_owned(),
+            aside: false,
+        }],
+        ..Outline::default()
+    };
+    let warnings = vec![Warning {
+        kind: WarningKind::LostPictures,
+        count: 2,
+    }];
+    library
+        .finish_conversion(conversion, outline, 1, warnings)
+        .await
+        .unwrap()
+}
+
+fn original(stored: Stored) -> Original {
+    match stored {
+        Stored::Original(original) => original,
+        Stored::Added(added) => panic!("{added:?} needed no conversion"),
+    }
+}
+
+#[tokio::test]
+async fn a_file_of_another_format_becomes_a_book_after_its_conversion() {
+    let folder = Folder::new();
+    let library = open(&folder, ManualTime::default()).await;
+    let copies = folder.0.join("library/books");
+    let file = folder.0.join("The name.fb2");
+    std::fs::write(&file, FB2).unwrap();
+
+    let waiting = original(library.add(&file).await.unwrap());
+    assert_eq!(waiting.format, Format::Fb2);
+    assert_eq!(library.original_content(&waiting).await.unwrap(), FB2);
+    assert!(library.books().await.unwrap().is_empty());
+    drop(library.convert(waiting).unwrap());
+    assert_eq!(files_in(&copies), 0, "a stopped conversion leaves nothing");
+
+    let waiting = original(library.add(&file).await.unwrap());
+    let added = convert(&library, waiting, None).await;
+    assert!(added.new);
+    let books = library.books().await.unwrap();
+    assert_eq!(books[0].title.as_deref(), Some("The name"));
+    assert_eq!(books[0].format, Format::Fb2);
+    assert_eq!(books[0].warnings[0].count, 2);
+    assert_eq!(library.text(&added.book).unwrap().sections[0].length(), 10);
+
+    let (mut file_of_book, bytes) = library.book_file(&added.book).await.unwrap();
+    let mut content = Vec::new();
+    file_of_book.read_to_end(&mut content).unwrap();
+    assert_eq!((content.as_slice(), bytes), (FB2, FB2.len() as u64));
+
+    let again = library.add(&file).await.unwrap().added();
+    assert!(again.is_some_and(|again| !again.new && again.book == added.book));
+    assert_eq!(files_in(&copies), 2);
+    library.remove(&added.book).await.unwrap();
+    assert_eq!(files_in(&copies), 0);
+}
+
+#[tokio::test]
+async fn a_file_of_another_format_is_converted_again_on_the_next_device() {
+    let folders = [Folder::new(), Folder::new()];
+    let one = open(&folders[0], ManualTime::default()).await;
+    let two = open(&folders[1], ManualTime::default()).await;
+    let fingerprint = Fingerprint::try_from("a".repeat(64)).unwrap();
+    two.add_peer(one.device(), "One", &fingerprint)
+        .await
+        .unwrap();
+    let file = folders[0].0.join("file.fb2");
+    std::fs::write(&file, FB2).unwrap();
+    let waiting = original(one.add(&file).await.unwrap());
+    let book = convert(&one, waiting, Some("A title")).await.book;
+    let page = one.changes_since(0).await.unwrap();
+    two.merge(one.device(), page).await.unwrap();
+
+    let (mut arriving, _) = two.arriving_file(&book).unwrap();
+    arriving.write_all(FB2).unwrap();
+    let revision = *two.revision().borrow();
+    let waiting = original(two.finish_arrival(&book).await.unwrap());
+    assert_eq!(waiting.name, "A title");
+    assert_eq!(two.books_elsewhere().await.unwrap().len(), 1);
+    assert_eq!(convert(&two, waiting, None).await.book, book);
+    assert_eq!(
+        two.books().await.unwrap()[0].title.as_deref(),
+        Some("A title")
+    );
+    assert!(two.books_elsewhere().await.unwrap().is_empty());
+    // The other device knows all of this already.
+    assert_eq!(*two.revision().borrow(), revision);
 }

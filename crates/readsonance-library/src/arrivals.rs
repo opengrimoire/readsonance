@@ -8,6 +8,7 @@ use sqlx::Row;
 
 use crate::books::{ADDED, AUTHORS, BOOKS, REMOVED, TITLE, open_source};
 use crate::changes::{Kind, json_column};
+use crate::conversions::Stored;
 use crate::error::LibraryError;
 use crate::id::BookId;
 use crate::store::Library;
@@ -75,7 +76,7 @@ impl Library {
         self.limits.total_bytes
     }
 
-    /// The file of a book, to give it to another device, and its size in bytes.
+    /// The file that the person added as a book, to give it to another device, and its size in bytes.
     ///
     /// # Errors
     ///
@@ -84,7 +85,12 @@ impl Library {
         if !self.has_file(book).await? {
             return Err(LibraryError::UnknownBook);
         }
-        let path = self.book_path(book);
+        let original = self.original_path(book);
+        let path = if original.exists() {
+            original
+        } else {
+            self.book_path(book)
+        };
         let open = || {
             let file = File::open(&path)?;
             let bytes = file.metadata()?.len();
@@ -109,13 +115,13 @@ impl Library {
         open().map_err(|source| LibraryError::Io { path, source })
     }
 
-    /// Adds a book whose file arrived complete.
+    /// Adds a book whose file arrived complete, or gives the file back when it needs a conversion.
     ///
     /// # Errors
     ///
     /// The file is not the expected book, or it cannot be stored. A wrong file does not stay, because
     /// more bytes cannot make it right.
-    pub async fn finish_arrival(&self, book: &BookId) -> Result<(), LibraryError> {
+    pub async fn finish_arrival(&self, book: &BookId) -> Result<Stored, LibraryError> {
         let path = self.arriving_path(book);
         let stored = self
             .store_file(open_source(&path)?, &path, Some(book))
@@ -126,7 +132,7 @@ impl Library {
         ) {
             std::fs::remove_file(&path).map_err(|source| LibraryError::Io { path, source })?;
         }
-        stored.map(|_| ())
+        stored
     }
 
     /// The books with a file that did not arrive to its end.

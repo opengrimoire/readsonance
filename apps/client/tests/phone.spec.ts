@@ -55,7 +55,7 @@ test("the bars of the system follow the theme", async ({ page }) => {
 
 test("a phone says what YouTube needs, and does not ask to drop files", async ({ page }) => {
   await page.goto("/?phone&books=&music=none&youtube=never");
-  await expect(page.getByText("Add an EPUB from your files.")).toBeVisible();
+  await expect(page.getByText("Add a book from your files.")).toBeVisible();
   await page.getByRole("button", { name: "Music", exact: true }).click();
   await expect(page.getByText(/^YouTube plays on a computer\./)).toBeVisible();
 });

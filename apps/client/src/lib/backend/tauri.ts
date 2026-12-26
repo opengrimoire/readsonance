@@ -1,7 +1,8 @@
 import { onBackButtonPress } from "@tauri-apps/api/app";
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+import { CONVERTER_VERSION } from "../../converter/protocol.ts";
 import type { Locator } from "../reader/locator.ts";
 import type { BookCharacters, CharacterTrack } from "./characters.ts";
 import type { BookElsewhere, DevicesState, PlaceElsewhere } from "./devices.ts";
@@ -13,6 +14,7 @@ import type {
   AnalysisStatus,
   Backend,
   BookEntry,
+  Conversion,
   Found,
   MusicOverview,
   OpenedBook,
@@ -62,6 +64,21 @@ async function callForFile(
   return bytes.byteLength > 0 ? bytes : null;
 }
 
+/** Writes bytes as text. The web view does it, so a large picture is fast. */
+function toBase64(content: ArrayBuffer): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      // The result is `data:TYPE;base64,TEXT`, or only `data:` for an empty file.
+      resolve(typeof reader.result === "string" ? (reader.result.split(",")[1] ?? "") : "");
+    };
+    reader.onerror = () => {
+      reject(reader.error ?? new Error("the content cannot be read"));
+    };
+    reader.readAsDataURL(new Blob([content]));
+  });
+}
+
 /** These commands exist only in the app for phones. */
 const PHONE: Phone = {
   onBack: async (listener) => {
@@ -92,6 +109,20 @@ export const tauriBackend: Backend = {
     listen("book-opened", () => {
       listener();
     }),
+
+  converterPage: convertFileSrc("index.html", "converter"),
+  conversion: () => call<Conversion | null>("conversion"),
+  onConversionChanged: (listener): Promise<Unsubscribe> =>
+    listen<Conversion | null>("conversion-changed", (event) => {
+      listener(event.payload);
+    }),
+  conversionFile: (job) => call<ArrayBuffer>("conversion_file", { job }),
+  addConverted: async (job, name, content) =>
+    call<undefined>("add_converted", { job, name, content: await toBase64(content) }),
+  endConversion: (job, outline, warnings) =>
+    call<undefined>("end_conversion", { job, outline, converter: CONVERTER_VERSION, warnings }),
+  failConversion: (job, reason, detail) =>
+    call<undefined>("fail_conversion", { job, reason, detail }),
 
   openBook: (id, session) => call<OpenedBook>("open_book", { id, session }),
   closeBook: (session) => call<undefined>("close_book", { session }),

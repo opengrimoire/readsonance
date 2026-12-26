@@ -42,9 +42,23 @@ function openPanel(panel: TextKey) {
   };
 }
 
+/** Shows a conversion that does not end, because its page never gets its script. */
+async function startConversion(page: Page, texts: Catalog): Promise<void> {
+  await page.route("**/converter/converter.js", (route) => route.abort());
+  await page.evaluate(() => {
+    void window.fixtureBackend.convertFile(
+      "Viaje al centro de la Tierra.fb2",
+      "fb2",
+      new ArrayBuffer(0),
+    );
+  });
+  await expect(page.getByRole("button", { name: texts["converting.stop"] })).toBeVisible();
+}
+
 const SCREENS: readonly Screen[] = [
   { name: "library", options: { books: "alice,quiroga,rules" } },
   { name: "library-empty", options: { books: "" } },
+  { name: "library-converting", options: { books: "alice" }, prepare: startConversion },
   { name: "library-elsewhere", options: { devices: "paired" } },
   { name: "devices", options: { devices: "paired" }, prepare: openPanel("devices.title") },
   { name: "devices-none", options: {}, prepare: openPanel("devices.title") },

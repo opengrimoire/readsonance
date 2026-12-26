@@ -8,10 +8,18 @@ use serde::Serialize;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ErrorCode {
-    /// The file is not an EPUB, or it is damaged.
+    /// The file is not a book, or it is damaged.
     NotABook,
     /// The file has DRM.
     Protected,
+    /// Only Kindle can read the format of the file.
+    ClosedKindle,
+    /// The file needs a password.
+    Password,
+    /// The file is a PDF that has only pictures.
+    NoText,
+    /// The person stopped the conversion of the file.
+    Stopped,
     /// The file breaks a limit of size or count.
     TooLarge,
     /// The file or folder cannot be read or written.
@@ -55,6 +63,7 @@ impl From<BookError> for AppError {
     fn from(error: BookError) -> Self {
         let code = match error {
             BookError::Drm => ErrorCode::Protected,
+            BookError::ClosedKindle => ErrorCode::ClosedKindle,
             BookError::Limit { .. } => ErrorCode::TooLarge,
             BookError::Io(_) => ErrorCode::File,
             BookError::Archive(_)

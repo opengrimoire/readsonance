@@ -16,8 +16,8 @@ export const es: Catalog = {
 
   "library.title": "Biblioteca",
   "library.add": "Añadir libros",
-  "library.empty": "Suelta un EPUB aquí o añade uno desde tus archivos.",
-  "library.emptyPhone": "Añade un EPUB desde tus archivos.",
+  "library.empty": "Suelta un libro aquí o añade uno desde tus archivos.",
+  "library.emptyPhone": "Añade un libro desde tus archivos.",
   "library.thatFile": "ese archivo",
   "library.drop": "Suelta para añadir",
   "library.unknownTitle": "Sin título",
@@ -380,8 +380,21 @@ export const es: Catalog = {
   "playOn.ownBook": "Usarlo para este libro",
   "playOn.youtube": "Abrir YouTube en {name}",
 
-  "error.not-a-book": "{name} no es un EPUB que la app pueda leer.",
-  "error.protected": "{name} tiene DRM. La app solo abre archivos sin él.",
+  "converting.name": "Convirtiendo {name}",
+  "converting.stop": "Detener la conversión",
+  "converted.lost-pictures": "{name}: imágenes que la app no pudo leer: {count}.",
+  "converted.picture-pages": "{name}: páginas que quedan como imagen: {count}.",
+
+  "error.not-a-book": "La app no puede leer {name}. Abre archivos EPUB, PDF, MOBI, AZW3 y FB2.",
+  "error.protected":
+    "{name} tiene DRM, un candado de la tienda, y la app no lo quita. Algunas tiendas también ofrecen el libro sin DRM: busca esa opción en tu cuenta.",
+  "error.closed-kindle":
+    "{name} está en un formato que solo abre Kindle. Si la tienda ofrece este libro sin DRM, descárgalo ahí como EPUB o PDF.",
+  "error.password":
+    "{name} tiene contraseña. Guarda una copia sin ella en un programa de PDF y añade la copia.",
+  "error.no-text":
+    "{name} solo tiene imágenes de sus páginas, sin texto. La app necesita el texto.",
+  "error.stopped": "La conversión se detuvo.",
   "error.too-large": "{name} es más grande de lo que permite la app.",
   "error.file": "La app no puede leer {name}.",
   "error.browser": "La app no puede conectarse con el navegador.",

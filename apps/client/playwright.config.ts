@@ -12,7 +12,7 @@ export default defineConfig({
   timeout: 120_000,
   use: { baseURL: ADDRESS, viewport: { width: 1180, height: 820 }, locale: "en-US" },
   webServer: {
-    command: "pnpm exec vite build --mode fixtures && pnpm exec vite preview --mode fixtures",
+    command: "pnpm run build:fixtures && pnpm exec vite preview --mode fixtures",
     url: ADDRESS,
     reuseExistingServer: false,
     timeout: 120_000,

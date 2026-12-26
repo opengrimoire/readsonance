@@ -20,6 +20,7 @@ path = "src/main.rs"
 tauri-build.workspace = true
 
 [dependencies]
+base64.workspace = true
 readsonance-analysis.workspace = true
 readsonance-book.workspace = true
 readsonance-browser.workspace = true

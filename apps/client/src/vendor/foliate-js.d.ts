@@ -107,3 +107,71 @@ declare module "*/vendor/foliate-js/fixed-layout.js" {
     destroy(): void;
   }
 }
+
+declare module "*/vendor/foliate-js/fb2.js" {
+  /** An entry of the table of contents. */
+  export interface Fb2Entry {
+    readonly label: string;
+    readonly href: string;
+    readonly subitems: readonly Fb2Entry[] | null;
+  }
+
+  /** A book in the FB2 format. */
+  export interface Fb2Book {
+    readonly metadata: {
+      readonly title: string;
+      readonly language: string;
+      readonly author: readonly { readonly name: string }[];
+    };
+    readonly sections: readonly {
+      readonly linear: "no" | undefined;
+      createDocument(): Document;
+    }[];
+    readonly toc: readonly Fb2Entry[];
+    resolveHref(href: string): {
+      readonly index: number | undefined;
+      readonly anchor: (page: Document) => Element | null;
+    };
+  }
+
+  export function makeFB2(file: Blob): Promise<Fb2Book>;
+}
+
+declare module "*/vendor/foliate-js/mobi.js" {
+  /** An entry of the table of contents. */
+  export interface MobiEntry {
+    readonly label: string;
+    readonly href: string;
+    readonly subitems?: readonly MobiEntry[] | null;
+  }
+
+  /** The place of a link. */
+  export interface MobiPlace {
+    readonly index: number;
+    readonly anchor: (page: Document) => Element | null;
+  }
+
+  /** A book in the old or in the new format of Kindle. */
+  export interface MobiBook {
+    readonly metadata: {
+      readonly title?: string;
+      readonly author?: readonly string[];
+      /** One, or a list from the additional data of the file. */
+      readonly language?: string | readonly string[];
+    };
+    /** A section without `load` is empty. */
+    readonly sections: readonly { readonly load?: () => Promise<string> }[];
+    readonly toc?: readonly MobiEntry[] | null;
+    getCover(): Promise<Blob | undefined>;
+    resolveHref(href: string): MobiPlace | undefined | Promise<MobiPlace | undefined>;
+  }
+
+  export class MOBI {
+    constructor(options: { unzlib: (content: Uint8Array) => Uint8Array });
+    open(file: Blob): Promise<MobiBook>;
+  }
+}
+
+declare module "*/vendor/foliate-js/vendor/fflate.js" {
+  export function unzlibSync(content: Uint8Array): Uint8Array;
+}

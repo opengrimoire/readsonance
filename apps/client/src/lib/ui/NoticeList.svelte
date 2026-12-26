@@ -27,13 +27,8 @@
 
 <style>
   ul {
-    position: fixed;
-    z-index: 10;
-    right: 16px;
-    bottom: 16px;
     display: grid;
     gap: 8px;
-    width: min(400px, calc(100vw - 32px));
     margin: 0;
     padding: 0;
     list-style: none;

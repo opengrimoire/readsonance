@@ -27,6 +27,7 @@ Each dependency has a reason. Check the license, the maintenance and the advisor
 | `reqwest` | MIT or Apache 2.0 | Downloads the models over HTTPS, and only after the person agrees. It sends no user agent. |
 | `libc` | MIT or Apache 2.0 | Two calls. One gives the memory of a model back to the system on Linux. The other lets the interface go before the analysis on Linux and Android. It was already in the app through other packages. |
 | `rustls` | MIT or Apache 2.0 | The encryption of `reqwest`, with `ring`, which builds on every platform without more tools. `ring` has no post-quantum key exchange. That is enough for public files with a known hash, and between two devices of one person on a local network. |
+| `base64` | MIT or Apache 2.0 | Carries the parts of a converted book from the interface. Tauri brings it already. |
 | `getrandom` | MIT or Apache 2.0 | Random numbers of the system, for the secrets between the app and the browser extension. It was already in the app through other packages. |
 | `tokio-rustls` | MIT or Apache 2.0 | Joins `rustls` with the connections of `tokio`, for the devices of a person. `reqwest` brings it already. |
 | `ring` | Apache 2.0 and ISC | The proof that both devices know the code of the pairing. `rustls` uses it already. |
@@ -37,7 +38,7 @@ Each dependency has a reason. Check the license, the maintenance and the advisor
 | `unicode-normalization` | MIT or Apache 2.0 | Search finds a word with or without its accents. |
 | `svelte` | MIT | The interface. |
 | `@lucide/svelte` | ISC | The icons. Only the ones in use are in the app. |
-| `foliate-js`, four files at a pinned commit | MIT | Reads the structure of an EPUB and lays out its pages. The files are in `apps/client/src/vendor`, and a test checks that they are unchanged. |
+| `foliate-js`, some files at a pinned commit, with its copy of `fflate` | MIT | Reads the structure of an EPUB and lays out its pages. Reads MOBI, AZW3 and FB2 files to convert them. The files are in `apps/client/src/vendor`, and a test checks that they are unchanged. |
 | `androidx.webkit`, `androidx.appcompat`, `androidx.activity`, `com.google.android.material`, `androidx.lifecycle` | Apache 2.0 | Android only. The web view and the window of Tauri need them. |
 
 ## Models and their runtime
@@ -59,7 +60,6 @@ The app downloads each model on first use and checks its size and hash, which ar
 | `vite`, `@sveltejs/vite-plugin-svelte`, `vitest` | MIT | Build of the interface and tests of TypeScript. |
 | `svelte-check`, `eslint-plugin-svelte`, `prettier-plugin-svelte`, `globals` | MIT | Types, lint and format of Svelte. |
 | `@playwright/test`, `axe-core` | Apache 2.0, MPL 2.0 | Tests of the reader in Chromium, screenshots and accessibility checks. |
-| `rcgen`, `base64` | MIT or Apache 2.0 | Certificates for the tests of the downloads. Both are in the app through other packages. |
 | `@tauri-apps/cli` | MIT or Apache 2.0 | Builds the app. |
 | `cargo-deny` | MIT or Apache 2.0 | Checks licenses, sources and advisories of Rust packages. |
 | `uv`, `ruff`, `mypy`, `pytest` | MIT or Apache 2.0 | Run and check the Python lab. |

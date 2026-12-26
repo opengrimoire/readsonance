@@ -4,14 +4,14 @@ use std::collections::BTreeSet;
 use std::net::{AddrParseError, IpAddr, SocketAddr};
 
 use readsonance_book::Locator;
-use readsonance_library::{BookId, DeviceId, Library, LibraryError};
+use readsonance_library::{BookId, DeviceId, Library, LibraryError, Original};
 use readsonance_sync::{Calls, Devices, Event, Options, PORT, SyncError, View};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::analysis::or_log;
-use crate::books::book_id;
+use crate::books::{AddedFile, BOOKS_ADDED, book_id};
 use crate::error::{AppError, ErrorCode};
 use crate::music::send_changes;
 use crate::state::App;
@@ -102,10 +102,35 @@ pub fn follow(tauri: &AppHandle, mut events: UnboundedReceiver<Event>) {
                     delete_removed(&app).await;
                     BTreeSet::from([book])
                 }
+                Event::Original(original) => {
+                    convert_arrived(&tauri, original);
+                    continue;
+                }
             };
             if let Err(error) = tauri.emit(BOOKS_CHANGED, books) {
                 eprintln!("The window did not get an event: {error}");
             }
+        }
+    });
+}
+
+/// Converts a book that arrived. The other events do not wait for it.
+fn convert_arrived(tauri: &AppHandle, original: Original) {
+    let tauri = tauri.clone();
+    tauri::async_runtime::spawn(async move {
+        let app = tauri.state::<App>();
+        let (book, name) = (original.book.clone(), original.name.clone());
+        let converted = app
+            .converter
+            .convert(&tauri, &app.library, &name, original)
+            .await;
+        delete_removed(&app).await;
+        let told = match converted {
+            Ok(_) => tauri.emit(BOOKS_CHANGED, [book]),
+            Err(error) => tauri.emit(BOOKS_ADDED, [AddedFile::failed(name, error)]),
+        };
+        if let Err(error) = told {
+            eprintln!("The window did not get an event: {error}");
         }
     });
 }

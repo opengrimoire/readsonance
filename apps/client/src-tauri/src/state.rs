@@ -7,6 +7,7 @@ use readsonance_library::{BookId, Library};
 use readsonance_sync::Devices;
 
 use crate::books::AddedFile;
+use crate::convert::Converter;
 use crate::error::{AppError, ErrorCode};
 use crate::music::Music;
 use crate::reading::BookArchive;
@@ -83,6 +84,8 @@ pub struct App {
     pub music: Music,
     /// The other devices of the person.
     pub devices: Devices,
+    /// The conversions of files of other formats.
+    pub converter: Converter,
     /// The file that the system asked the app to open, until the interface takes it.
     opened_with: Mutex<Option<AddedFile>>,
     open: Mutex<Sessions<OpenArchive>>,
@@ -102,6 +105,7 @@ impl App {
             analysis,
             music,
             devices,
+            converter: Converter::default(),
             opened_with: Mutex::new(opened_with),
             open: Mutex::new(Sessions::new()),
         }
@@ -113,7 +117,6 @@ impl App {
     }
 
     /// Keeps a file that came after the start, until the interface takes it.
-    #[cfg(desktop)]
     pub fn open_later(&self, file: AddedFile) -> Result<(), AppError> {
         *self.opened_with.lock().map_err(|_| stopped())? = Some(file);
         Ok(())

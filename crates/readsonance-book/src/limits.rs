@@ -26,6 +26,8 @@ pub struct Limits {
     pub text_memory: usize,
     /// Entries of the table of contents. The rest is left out.
     pub contents: usize,
+    /// Size of a file of another format, which a web view converts in memory, in bytes.
+    pub converted_bytes: u64,
 }
 
 impl Default for Limits {
@@ -44,6 +46,7 @@ impl Default for Limits {
             sections: 10_000,
             text_memory: 256 * 1024 * 1024,
             contents: 10_000,
+            converted_bytes: 256 * MEBIBYTE,
         }
     }
 }

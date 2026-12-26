@@ -2,7 +2,7 @@
 
 use std::io::{Seek, SeekFrom};
 
-use readsonance_library::{BookId, Library, LibraryError};
+use readsonance_library::{BookId, Library, LibraryError, Stored};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -55,7 +55,7 @@ pub(crate) async fn send_book(
     Ok(())
 }
 
-/// Receives the rest of a book and adds it to the library. `from` bytes are here already.
+/// Receives the rest of a book and gives it to the library. `from` bytes are here already.
 /// `progress` gets the bytes that are here and the size of the file.
 pub(crate) async fn receive_book(
     library: &Library,
@@ -63,7 +63,7 @@ pub(crate) async fn receive_book(
     book: &BookId,
     from: u64,
     mut progress: impl FnMut(u64, u64),
-) -> Result<(), SyncError> {
+) -> Result<Stored, SyncError> {
     let Parcel::Bytes(bytes) = receive(channel, SMALL).await? else {
         return Err(SyncError::Refused(Refusal::NoBook));
     };
@@ -93,6 +93,5 @@ pub(crate) async fn receive_book(
     }
     progress(here, bytes);
     drop(file);
-    library.finish_arrival(book).await?;
-    Ok(())
+    Ok(library.finish_arrival(book).await?)
 }

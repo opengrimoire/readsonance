@@ -136,7 +136,7 @@ impl TestDevice {
     async fn add_book(&self, title: &str) -> BookId {
         let path = self.root.join(format!("{title}.epub"));
         write_book(&path, title);
-        self.library.add(&path).await.unwrap().book
+        self.library.add(&path).await.unwrap().added().unwrap().book
     }
 
     /// The parts of this device, to say things that the service never says.

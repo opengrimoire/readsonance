@@ -3,13 +3,14 @@ use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use readsonance_book::{Archive, Book, Chapter, Locator, Metadata};
+use readsonance_book::{Archive, Book, Chapter, Format, Limits, Locator, Metadata};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 
 use crate::changes::{Kind, Writer, json_column};
+use crate::conversions::{Copy, Original, Stored, Warning};
 use crate::error::LibraryError;
 use crate::id::BookId;
 use crate::merge::rewritten;
@@ -20,6 +21,8 @@ pub(crate) const BOOKS: &str = "books";
 pub(crate) const COVERS: &str = "covers";
 /// The end of the name of a copy that is not complete.
 const UNFINISHED: &str = ".part";
+/// The end of the name of a file of another format, which stands next to its EPUB.
+const ORIGINAL: &str = ".original";
 const COPY_BUFFER: usize = 1 << 18;
 /// How many copies this process made, so that each one has its own name.
 static COPIES: AtomicU64 = AtomicU64::new(0);
@@ -59,6 +62,10 @@ pub struct BookEntry {
     pub progress: Option<f32>,
     /// Whether the book has a cover.
     pub cover: bool,
+    /// The format of the file that the person added.
+    pub format: Format,
+    /// What its conversion could not keep.
+    pub warnings: Vec<Warning>,
 }
 
 /// One section of a book.
@@ -79,14 +86,27 @@ pub struct Contents {
     pub chapters: Vec<Chapter>,
 }
 
-struct Prepared {
-    id: BookId,
-    copy: PathBuf,
-    bytes: u64,
+/// What the app keeps about the text of a book.
+pub(crate) struct Content {
     metadata: Metadata,
     sections: Vec<SectionEntry>,
     chapters: Vec<Chapter>,
     cover: Option<(String, Vec<u8>)>,
+}
+
+/// A book that is ready for its place in the library.
+pub(crate) struct NewBook {
+    pub(crate) id: BookId,
+    /// The EPUB.
+    pub(crate) copy: Copy,
+    /// The size of the file that the person added.
+    pub(crate) bytes: u64,
+    pub(crate) content: Content,
+    /// Whether it comes from another device, which already told what the book is.
+    pub(crate) has_arrived: bool,
+    /// The file of another format that the EPUB comes from, with its format, the version of the
+    /// converter and what it could not keep.
+    pub(crate) original: Option<(Copy, Format, u32, Vec<Warning>)>,
 }
 
 /// The text of a value that another device sent for a field of this file.
@@ -102,12 +122,13 @@ pub(crate) fn checked(field: &str, value: &Value) -> Option<String> {
 }
 
 impl Library {
-    /// Copies a file into the library.
+    /// Copies a file into the library. A file of another format comes back, because it needs a
+    /// conversion first.
     ///
     /// # Errors
     ///
     /// The file cannot be read or is not a book that the app can open. Then nothing is stored.
-    pub async fn add(&self, source: &Path) -> Result<Added, LibraryError> {
+    pub async fn add(&self, source: &Path) -> Result<Stored, LibraryError> {
         let file = open_source(source)?;
         self.store_file(file, source, None).await
     }
@@ -116,8 +137,8 @@ impl Library {
     ///
     /// # Errors
     ///
-    /// The same as [`Library::add`]. The name is for the error.
-    pub async fn add_open(&self, file: File, name: &Path) -> Result<Added, LibraryError> {
+    /// The same as [`Library::add`]. The name is for the error, and for a book without a title.
+    pub async fn add_open(&self, file: File, name: &Path) -> Result<Stored, LibraryError> {
         self.store_file(file, name, None).await
     }
 
@@ -128,33 +149,83 @@ impl Library {
         file: File,
         source: &Path,
         expected: Option<&BookId>,
-    ) -> Result<Added, LibraryError> {
+    ) -> Result<Stored, LibraryError> {
         // Two copies of the same book at once would replace the file of each other.
         let _adding = self.files.lock().await;
-        let library = self.clone();
-        let source = source.to_owned();
-        let prepared =
-            tokio::task::spawn_blocking(move || library.prepare(file, &source)).await??;
-        if expected.is_some_and(|expected| *expected != prepared.id) {
-            std::fs::remove_file(&prepared.copy).map_err(|source| LibraryError::Io {
-                path: prepared.copy,
-                source,
-            })?;
+        let (copy, limits, path) = (
+            Copy::new(self.new_copy()),
+            self.limits.clone(),
+            source.to_owned(),
+        );
+        let (id, bytes, copy, format) = tokio::task::spawn_blocking(move || {
+            let (id, bytes) = copy_and_hash(file, &path, copy.path(), limits.total_bytes)?;
+            let format = Format::of(BufReader::new(copy.open()?), &limits)?;
+            Ok::<_, LibraryError>((id, bytes, copy, format))
+        })
+        .await??;
+        if expected.is_some_and(|expected| *expected != id) {
             return Err(LibraryError::OtherBook);
         }
-        let new = !self.has_file(&prepared.id).await?;
-        let record = prepared.id.as_str();
+        let has_arrived = expected.is_some();
+        if format == Format::Epub {
+            let limits = self.limits.clone();
+            let read = move || Ok::<_, LibraryError>((read_book(&copy, &limits)?, copy));
+            let (content, copy) = tokio::task::spawn_blocking(read).await??;
+            let book = NewBook {
+                id,
+                copy,
+                bytes,
+                content,
+                has_arrived,
+                original: None,
+            };
+            return Ok(Stored::Added(self.keep_book(book).await?));
+        }
+        if self.has_file(&id).await? {
+            if !has_arrived {
+                let mut writer = self.writer().await?;
+                writer
+                    .renew(Kind::Book, id.as_str(), REMOVED, &false)
+                    .await?;
+                writer.commit().await?;
+            }
+            return Ok(Stored::Added(Added {
+                book: id,
+                new: false,
+            }));
+        }
+        if bytes > self.limits.converted_bytes {
+            return Err(LibraryError::TooLarge {
+                limit: self.limits.converted_bytes,
+            });
+        }
+        Ok(Stored::Original(Original {
+            name: self.name_of(&id, source, has_arrived).await?,
+            book: id,
+            format,
+            copy,
+            bytes,
+            has_arrived,
+        }))
+    }
 
-        let mut authors = prepared.metadata.authors.clone();
+    /// Gives a book its place in the library. The caller holds the lock of the files.
+    pub(crate) async fn keep_book(&self, book: NewBook) -> Result<Added, LibraryError> {
+        let new = !self.has_file(&book.id).await?;
+        let record = book.id.as_str();
+        let metadata = book.content.metadata;
+        let mut authors = metadata.authors;
         authors.truncate(MOST_AUTHORS);
 
         let mut writer = self.writer().await?;
-        if expected.is_none() {
-            let title = &prepared.metadata.title;
-            let language = &prepared.metadata.language;
-            writer.set(Kind::Book, record, TITLE, title).await?;
+        if !book.has_arrived {
+            writer
+                .set(Kind::Book, record, TITLE, &metadata.title)
+                .await?;
             writer.set(Kind::Book, record, AUTHORS, &authors).await?;
-            writer.set(Kind::Book, record, LANGUAGE, language).await?;
+            writer
+                .set(Kind::Book, record, LANGUAGE, &metadata.language)
+                .await?;
             // A removal on another device that did not arrive yet is older than this.
             writer.renew(Kind::Book, record, REMOVED, &false).await?;
             if new {
@@ -162,30 +233,43 @@ impl Library {
                 writer.set(Kind::Book, record, ADDED, &now).await?;
             }
         }
+        let (original, format, converter, warnings) = match book.original {
+            Some((copy, format, converter, warnings)) => {
+                (Some(copy), format, Some(converter), warnings)
+            }
+            None => (None, Format::Epub, None, Vec::new()),
+        };
         sqlx::query(
-            "INSERT OR REPLACE INTO book_files (book, bytes, sections, chapters, cover)
-             VALUES (?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO book_files
+                 (book, bytes, sections, chapters, cover, format, converter, warnings)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(record)
-        .bind(prepared.bytes.cast_signed())
-        .bind(serde_json::to_string(&prepared.sections)?)
-        .bind(serde_json::to_string(&prepared.chapters)?)
-        .bind(prepared.cover.as_ref().map(|(media_type, _)| media_type))
+        .bind(book.bytes.cast_signed())
+        .bind(serde_json::to_string(&book.content.sections)?)
+        .bind(serde_json::to_string(&book.content.chapters)?)
+        .bind(
+            book.content
+                .cover
+                .as_ref()
+                .map(|(media_type, _)| media_type),
+        )
+        .bind(format.as_str())
+        .bind(converter)
+        .bind(serde_json::to_string(&warnings)?)
         .execute(writer.connection())
         .await?;
 
-        if let Some((_, image)) = &prepared.cover {
-            let path = self.cover_path(&prepared.id);
+        if let Some((_, image)) = &book.content.cover {
+            let path = self.cover_path(&book.id);
             std::fs::write(&path, image).map_err(|source| LibraryError::Io { path, source })?;
         }
-        let path = self.book_path(&prepared.id);
-        std::fs::rename(&prepared.copy, &path)
-            .map_err(|source| LibraryError::Io { path, source })?;
+        if let Some(original) = original {
+            original.keep(self.original_path(&book.id))?;
+        }
+        book.copy.keep(self.book_path(&book.id))?;
         writer.commit().await?;
-        Ok(Added {
-            book: prepared.id,
-            new,
-        })
+        Ok(Added { book: book.id, new })
     }
 
     /// The books whose file is on this device, the last read or added first.
@@ -195,7 +279,7 @@ impl Library {
     /// The database fails or holds a wrong value.
     pub async fn books(&self) -> Result<Vec<BookEntry>, LibraryError> {
         let rows = sqlx::query(
-            "SELECT file.book, file.sections, file.cover,
+            "SELECT file.book, file.sections, file.cover, file.format, file.warnings,
                     title.value AS title, authors.value AS authors, language.value AS language,
                     place.value AS place, max(added.clock, coalesce(place.clock, 0)) AS used
              FROM book_files AS file
@@ -237,6 +321,10 @@ impl Library {
                     language: json_column::<Option<String>>(row, "language")?.flatten(),
                     progress: place.map(|place| progress(&sections, &place)),
                     cover: row.try_get::<Option<String>, _>("cover")?.is_some(),
+                    format: Format::from_name(row.try_get("format")?)
+                        .ok_or(LibraryError::Value("format"))?,
+                    warnings: json_column(row, "warnings")?
+                        .ok_or(LibraryError::Value("warnings"))?,
                 })
             })
             .collect()
@@ -369,6 +457,7 @@ impl Library {
     fn delete_copy(&self, book: &BookId) -> Result<(), LibraryError> {
         let paths = [
             self.book_path(book),
+            self.original_path(book),
             self.cover_path(book),
             self.arriving_path(book),
         ];
@@ -422,70 +511,52 @@ impl Library {
         self.folder.join(BOOKS).join(format!("{book}.epub"))
     }
 
+    pub(crate) fn original_path(&self, book: &BookId) -> PathBuf {
+        self.folder.join(BOOKS).join(format!("{book}{ORIGINAL}"))
+    }
+
     fn cover_path(&self, book: &BookId) -> PathBuf {
         self.folder.join(COVERS).join(book.as_str())
     }
 
-    /// Copies a file next to its final place and reads it. The copy is what counts, because the
-    /// original can change while the app reads it.
-    fn prepare(&self, file: File, source: &Path) -> Result<Prepared, LibraryError> {
-        let copy = self.folder.join(BOOKS).join(format!(
+    /// A name for a new copy, next to its final place.
+    pub(crate) fn new_copy(&self) -> PathBuf {
+        self.folder.join(BOOKS).join(format!(
             "{}-{}{UNFINISHED}",
             std::process::id(),
             COPIES.fetch_add(1, Ordering::Relaxed)
-        ));
-        let result = self.prepare_copy(file, source, &copy);
-        if result.is_err()
-            && let Err(source) = std::fs::remove_file(&copy)
-            && source.kind() != std::io::ErrorKind::NotFound
-        {
-            return Err(LibraryError::Io { path: copy, source });
-        }
-        result
+        ))
     }
+}
 
-    fn prepare_copy(
-        &self,
-        file: File,
-        source: &Path,
-        copy: &Path,
-    ) -> Result<Prepared, LibraryError> {
-        let (id, bytes) = copy_and_hash(file, source, copy, self.limits.total_bytes)?;
-        let open = || {
-            File::open(copy).map_err(|source| LibraryError::Io {
-                path: copy.to_owned(),
-                source,
-            })
-        };
-        let book = Book::read(BufReader::new(open()?), self.limits.clone())?;
-        let mut sections = Vec::with_capacity(book.sections.len());
-        for section in &book.sections {
-            sections.push(SectionEntry {
-                path: section.path.clone(),
-                length: section.length(),
-            });
-        }
-        let cover = match &book.metadata.cover {
-            Some(path) => {
-                let mut archive = Archive::open(BufReader::new(open()?), self.limits.clone())?;
-                // A book without its cover is still a good book.
-                archive
-                    .read(path)
-                    .ok()
-                    .and_then(|image| Some((image_type(&image)?.to_owned(), image)))
-            }
-            None => None,
-        };
-        Ok(Prepared {
-            id,
-            copy: copy.to_owned(),
-            bytes,
-            chapters: book.contents(),
-            metadata: book.metadata,
-            sections,
-            cover,
-        })
+/// Reads an EPUB of the library. The copy is what counts, because the file of the person can change
+/// while the app reads it.
+pub(crate) fn read_book(copy: &Copy, limits: &Limits) -> Result<Content, LibraryError> {
+    let book = Book::read(BufReader::new(copy.open()?), limits.clone())?;
+    let mut sections = Vec::with_capacity(book.sections.len());
+    for section in &book.sections {
+        sections.push(SectionEntry {
+            path: section.path.clone(),
+            length: section.length(),
+        });
     }
+    let cover = match &book.metadata.cover {
+        Some(path) => {
+            let mut archive = Archive::open(BufReader::new(copy.open()?), limits.clone())?;
+            // A book without its cover is still a good book.
+            archive
+                .read(path)
+                .ok()
+                .and_then(|image| Some((image_type(&image)?.to_owned(), image)))
+        }
+        None => None,
+    };
+    Ok(Content {
+        chapters: book.contents(),
+        metadata: book.metadata,
+        sections,
+        cover,
+    })
 }
 
 /// Forgets the copy of a book on this device, with its analysis.

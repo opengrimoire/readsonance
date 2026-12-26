@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { Backend, BookEntry } from "./lib/backend/types.ts";
+  import ConversionLine from "./lib/converting/ConversionLine.svelte";
+  import { Conversions } from "./lib/converting/conversions.svelte.ts";
   import { t } from "./lib/i18n/index.svelte.ts";
   import Devices from "./lib/devices/Devices.svelte";
   import { DevicesView } from "./lib/devices.svelte.ts";
@@ -52,6 +54,10 @@
   // svelte-ignore state_referenced_locally
   const devices = new DevicesView(backend, explain);
   $effect(() => devices.follow());
+
+  // svelte-ignore state_referenced_locally
+  const conversions = new Conversions(backend, explain);
+  $effect(() => conversions.follow());
 
   $effect(() => {
     preferences.load().then(openGiven).catch(explain);
@@ -130,4 +136,24 @@
   />
 {/if}
 
-<NoticeList {notices} />
+<div class="corner">
+  <NoticeList {notices} />
+  <ConversionLine {conversions} />
+</div>
+
+<style>
+  .corner {
+    position: fixed;
+    z-index: 10;
+    right: 16px;
+    bottom: 16px;
+    display: grid;
+    gap: 8px;
+    width: min(400px, calc(100vw - 32px));
+    pointer-events: none;
+  }
+
+  .corner > :global(*) {
+    pointer-events: auto;
+  }
+</style>

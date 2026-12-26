@@ -4,7 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
-use readsonance_library::{Added, BookElsewhere, BookId, Library, LibraryError};
+use readsonance_library::{
+    Added, BookElsewhere, BookId, Library, LibraryError, Original, Stored, Warning,
+};
 use serde::Serialize;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -16,11 +18,15 @@ use crate::state::App;
 
 /// The event with the result of adding files.
 pub const BOOKS_ADDED: &str = "books-added";
-/// The event that says that a second start of the app brought a book.
-#[cfg(desktop)]
+/// The event that says that the system brought a book after the start.
 pub const BOOK_OPENED: &str = "book-opened";
 /// The event that says whether files are over the window.
 pub const FILES_OVER: &str = "files-over";
+
+/// The names of the files that the app can open.
+const FILE_ENDS: [&str; 9] = [
+    "epub", "pdf", "mobi", "azw3", "azw", "prc", "fb2", "fbz", "zip",
+];
 
 /// A book in the list.
 #[derive(Debug, Serialize)]
@@ -41,27 +47,32 @@ pub struct AddedFile {
     book: Option<String>,
     /// Whether the library did not have the book.
     new: bool,
+    /// What the conversion of the file could not keep.
+    warnings: Vec<Warning>,
     error: Option<AppError>,
 }
 
 impl AddedFile {
-    fn new(name: String, result: Result<Added, LibraryError>) -> Self {
+    fn new(name: String, result: Result<(Added, Vec<Warning>), AppError>) -> Self {
         match result {
-            Ok(added) => Self {
+            Ok((added, warnings)) => Self {
                 name,
                 book: Some(added.book.to_string()),
                 new: added.new,
+                warnings,
                 error: None,
             },
-            Err(error) => Self::failed(name, error.into()),
+            Err(error) => Self::failed(name, error),
         }
     }
 
-    const fn failed(name: String, error: AppError) -> Self {
+    /// A file that did not become a book.
+    pub const fn failed(name: String, error: AppError) -> Self {
         Self {
             name,
             book: None,
             new: false,
+            warnings: Vec::new(),
             error: Some(error),
         }
     }
@@ -105,7 +116,7 @@ pub async fn choose_books(
     handle
         .dialog()
         .file()
-        .add_filter("EPUB", &["epub"])
+        .add_filter("EPUB, PDF, MOBI, FB2", &FILE_ENDS)
         .pick_files(move |files| {
             // The receiver only goes away when the app closes.
             let _ = send.send(files);
@@ -116,57 +127,116 @@ pub async fn choose_books(
         .unwrap_or_default();
     let mut results = Vec::with_capacity(files.len());
     for file in files {
-        results.push(add_chosen(&handle, &app.library, file).await);
+        results.push(add_chosen(&handle, &app, file).await);
     }
     Ok(results)
 }
 
 /// Adds a file from the window of the system.
 #[cfg(desktop)]
-async fn add_chosen(_handle: &AppHandle, library: &Library, file: FilePath) -> AddedFile {
+async fn add_chosen(handle: &AppHandle, app: &App, file: FilePath) -> AddedFile {
     match file.into_path() {
-        Ok(path) => add_file(library, &path).await,
+        Ok(path) => add_file(handle, app, &path).await,
         Err(error) => AddedFile::failed(String::new(), AppError::new(ErrorCode::File, error)),
     }
 }
 
 /// Adds a file from the window of the system, which gives an address and not a path.
 #[cfg(mobile)]
-async fn add_chosen(handle: &AppHandle, library: &Library, file: FilePath) -> AddedFile {
+async fn add_chosen(handle: &AppHandle, app: &App, file: FilePath) -> AddedFile {
     let phone = crate::phone::phone(handle);
     match phone.open_document(&file.to_string()).await {
         Ok((file, name)) => {
             let name = name.unwrap_or_default();
-            let added = library.add_open(file, Path::new(&name)).await;
-            AddedFile::new(name, added)
+            let stored = app.library.add_open(file, Path::new(&name)).await;
+            finish(handle, app, name, stored).await
         }
         Err(error) => AddedFile::failed(String::new(), error),
     }
 }
 
 /// Adds files one by one, so that a bad one does not stop the others.
-async fn add_files(library: &Library, paths: &[PathBuf]) -> Vec<AddedFile> {
+async fn add_files(handle: &AppHandle, app: &App, paths: &[PathBuf]) -> Vec<AddedFile> {
     let mut results = Vec::with_capacity(paths.len());
     for path in paths {
-        results.push(add_file(library, path).await);
+        results.push(add_file(handle, app, path).await);
     }
     results
 }
 
-/// Adds one file and says what happened.
-pub async fn add_file(library: &Library, path: &Path) -> AddedFile {
-    let name = path
-        .file_name()
+/// Adds one file and says what happened. A file of another format waits for its conversion.
+async fn add_file(handle: &AppHandle, app: &App, path: &Path) -> AddedFile {
+    let stored = app.library.add(path).await;
+    finish(handle, app, file_name(path), stored).await
+}
+
+async fn finish(
+    handle: &AppHandle,
+    app: &App,
+    name: String,
+    stored: Result<Stored, LibraryError>,
+) -> AddedFile {
+    let result = match stored {
+        Ok(Stored::Added(added)) => Ok((added, Vec::new())),
+        Ok(Stored::Original(original)) => {
+            let converter = &app.converter;
+            converter
+                .convert(handle, &app.library, &name, original)
+                .await
+        }
+        Err(error) => Err(error.into()),
+    };
+    AddedFile::new(name, result)
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    AddedFile::new(name, library.add(path).await)
+        .unwrap_or_default()
+}
+
+/// The file that the app starts with.
+pub enum Given {
+    /// It is in the library, or it is not a book.
+    Added(AddedFile),
+    /// It needs a conversion, which needs the window.
+    Waiting(String, Original),
+}
+
+/// Adds the file that the app starts with.
+pub async fn start_with(library: &Library, path: &Path) -> Given {
+    let name = file_name(path);
+    match library.add(path).await {
+        Ok(Stored::Original(original)) => Given::Waiting(name, original),
+        Ok(Stored::Added(added)) => Given::Added(AddedFile::new(name, Ok((added, Vec::new())))),
+        Err(error) => Given::Added(AddedFile::failed(name, error.into())),
+    }
+}
+
+/// Converts the file that the app started with, and opens it.
+pub fn open_waiting(handle: &AppHandle, name: String, original: Original) {
+    let handle = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        let app = handle.state::<App>();
+        let added = finish(&handle, &app, name, Ok(Stored::Original(original))).await;
+        open_later(&handle, added);
+    });
+}
+
+/// Asks the interface to open a book.
+fn open_later(handle: &AppHandle, added: AddedFile) {
+    let app = handle.state::<App>();
+    let told = app.open_later(added).map(|()| handle.emit(BOOK_OPENED, ()));
+    if !matches!(told, Ok(Ok(()))) {
+        eprintln!("The window did not get the book: {told:?}");
+    }
 }
 
 /// Adds the files that the person dropped on the window and tells the interface.
 pub fn add_dropped(handle: &AppHandle, paths: Vec<PathBuf>) {
     let handle = handle.clone();
     tauri::async_runtime::spawn(async move {
-        let results = add_files(&handle.state::<App>().library, &paths).await;
+        let results = add_files(&handle, &handle.state::<App>(), &paths).await;
         if let Err(error) = handle.emit(BOOKS_ADDED, results) {
             eprintln!("The window did not get the new books: {error}");
         }
@@ -209,12 +279,12 @@ pub fn follow_starts(handle: &AppHandle, mut first: crate::single::First) {
                 }
             }
             let Some(file) = file else { continue };
-            let app = handle.state::<App>();
-            let added = add_file(&app.library, &file).await;
-            let told = app.open_later(added).map(|()| handle.emit(BOOK_OPENED, ()));
-            if !matches!(told, Ok(Ok(()))) {
-                eprintln!("The window did not get the book: {told:?}");
-            }
+            // A conversion takes time, and the next start wants the window at once.
+            let handle = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                let added = add_file(&handle, &handle.state::<App>(), &file).await;
+                open_later(&handle, added);
+            });
         }
     });
 }

@@ -52,4 +52,7 @@ pub enum BookError {
     /// The text is encrypted by a store.
     #[error("the book is protected with DRM")]
     Drm,
+    /// The file has a format that only Kindle can read.
+    #[error("the file has a format that only Kindle can read")]
+    ClosedKindle,
 }

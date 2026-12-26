@@ -6,6 +6,7 @@ mod books;
 mod characters;
 #[cfg(any(mobile, test))]
 mod controls;
+mod convert;
 mod devices;
 mod error;
 mod music;
@@ -27,6 +28,7 @@ use readsonance_book::Limits;
 use readsonance_library::{Library, SystemTime};
 use tauri::{DragDropEvent, Emitter, Manager, WebviewWindowBuilder, WindowEvent};
 
+use crate::books::Given;
 use crate::music::Music;
 use crate::state::App;
 
@@ -53,7 +55,8 @@ fn start() {
 pub fn run() -> Result<(), tauri::Error> {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .register_uri_scheme_protocol(convert::SCHEME, convert::serve);
     #[cfg(mobile)]
     let builder = builder.plugin(phone::plugin());
     builder
@@ -70,15 +73,20 @@ pub fn run() -> Result<(), tauri::Error> {
                     None => std::process::exit(0),
                 }
             };
-            let (library, opened_with) = tauri::async_runtime::block_on(async {
+            let (library, given) = tauri::async_runtime::block_on(async {
                 std::fs::create_dir_all(&folder)?;
                 let library = Library::open(&folder, Limits::default(), SystemTime).await?;
-                let opened_with = match file {
-                    Some(file) => Some(books::add_file(&library, &file).await),
+                let given = match file {
+                    Some(file) => Some(books::start_with(&library, &file).await),
                     None => None,
                 };
-                Ok::<_, Box<dyn std::error::Error>>((library, opened_with))
+                Ok::<_, Box<dyn std::error::Error>>((library, given))
             })?;
+            let (opened_with, waiting) = match given {
+                Some(Given::Added(added)) => (Some(added), None),
+                Some(Given::Waiting(name, original)) => (None, Some((name, original))),
+                None => (None, None),
+            };
             let analysis = analysis::start(tauri.handle(), library.clone())?;
             let handle = tauri.handle();
             let (app, events) = tauri::async_runtime::block_on(async {
@@ -98,6 +106,9 @@ pub fn run() -> Result<(), tauri::Error> {
             // The window comes last, because it uses all of this at once.
             for window in &tauri.config().app.windows {
                 WebviewWindowBuilder::from_config(tauri.handle(), window)?.build()?;
+            }
+            if let Some((name, original)) = waiting {
+                books::open_waiting(tauri.handle(), name, original);
             }
             Ok(())
         })
@@ -130,6 +141,11 @@ pub fn run() -> Result<(), tauri::Error> {
             books::remove_book,
             books::book_cover,
             books::opened_with,
+            convert::conversion,
+            convert::conversion_file,
+            convert::add_converted,
+            convert::end_conversion,
+            convert::fail_conversion,
             analysis::analysis_status,
             analysis::resume_analysis,
             analysis::stop_analysis,

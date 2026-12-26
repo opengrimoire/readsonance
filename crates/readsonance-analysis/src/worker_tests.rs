@@ -124,7 +124,7 @@ impl Setup {
         let library = Library::open(&path, Limits::default(), SystemTime)
             .await
             .unwrap();
-        let book = library.add(&file).await.unwrap().book;
+        let book = library.add(&file).await.unwrap().added().unwrap().book;
         let text = FakeModel::default();
         let audio = FakeModel {
             memory: Arc::clone(&text.memory),

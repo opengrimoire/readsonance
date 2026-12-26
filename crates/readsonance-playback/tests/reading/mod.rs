@@ -171,7 +171,7 @@ impl Reading {
         library.scan_music(|_| {}).await.unwrap();
         let file = root.join("alice.epub");
         pack("alice", &file);
-        let book = library.add(&file).await.unwrap().book;
+        let book = library.add(&file).await.unwrap().added().unwrap().book;
         let contents = library.contents(&book).await.unwrap();
         let sheet = analyzed(&library, &book).await;
 

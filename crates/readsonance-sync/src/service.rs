@@ -7,7 +7,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use readsonance_library::{BookId, DeviceId, Library, LibraryError, Merged, Peer, device_name};
+use readsonance_library::{
+    BookId, DeviceId, Library, LibraryError, Merged, Original, Peer, Stored, device_name,
+};
 use serde::Serialize;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
@@ -49,7 +51,7 @@ const PROGRESS_ROOM: usize = 16;
 const NAME: &str = "device-name";
 
 /// Something that another device changed here.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub enum Event {
     /// Its changes arrived.
     Changed(Merged),
@@ -57,6 +59,8 @@ pub enum Event {
     Sheets(Vec<BookId>),
     /// The file of a book arrived.
     Arrived(BookId),
+    /// The file of a book arrived, and it needs a conversion before the library has the book.
+    Original(Original),
 }
 
 /// Why something with another device failed, for the person.
@@ -459,7 +463,7 @@ enum Finished {
     /// A device called.
     Visited(Result<Visited, SyncError>),
     Paired(Result<DeviceId, SyncError>),
-    Fetched(BookId, Result<(), SyncError>),
+    Fetched(BookId, Result<Stored, SyncError>),
 }
 
 /// What a job works on, to know what ended when it gives no result.
@@ -877,9 +881,12 @@ impl Service {
             Finished::Fetched(book, result) => {
                 self.downloads.remove(&book);
                 match result {
-                    Ok(()) => {
+                    Ok(stored) => {
                         self.state.downloads.remove(&book);
-                        let _ = self.events.send(Event::Arrived(book));
+                        let _ = self.events.send(match stored {
+                            Stored::Added(added) => Event::Arrived(added.book),
+                            Stored::Original(original) => Event::Original(original),
+                        });
                     }
                     Err(error) => {
                         let download = self.state.downloads.entry(book).or_default();
@@ -1153,7 +1160,7 @@ async fn fetch_book(
     found: &[SocketAddr],
     book: &BookId,
     progress: &mpsc::Sender<Progress>,
-) -> Result<(), SyncError> {
+) -> Result<Stored, SyncError> {
     let mut trouble = SyncError::Silence;
     for peer in peers {
         let (_, from) = local.library.arriving_file(book)?;
@@ -1174,7 +1181,7 @@ async fn fetch_book(
             .await
         };
         match result.await {
-            Ok(()) => return Ok(()),
+            Ok(stored) => return Ok(stored),
             // Another device can have the book, and its trouble says more than an absent one.
             Err(error) if Trouble::from(&error) == Trouble::Away => {}
             Err(error) => trouble = error,

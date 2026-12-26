@@ -1,3 +1,4 @@
+import type { Outline, SourceFormat, Warning } from "../../converter/protocol.ts";
 import type { Locator } from "../reader/locator.ts";
 import { progressAt } from "../reader/progress.ts";
 import { FIXTURE_INVITATION, FixtureDevices } from "./devices-fixture.ts";
@@ -19,6 +20,7 @@ import type {
   AnalysisStatus,
   Backend,
   BookEntry,
+  Conversion,
   Chapter,
   Found,
   MusicFolder,
@@ -104,6 +106,14 @@ const YOUTUBE: Readonly<Record<string, YoutubeOverview | null>> = {
   ready: { ...NEW_YOUTUBE, chosen: "brave", connected_before: true },
 };
 
+/** What came out of a conversion. */
+export interface Converted {
+  readonly outline: Outline | null;
+  readonly warnings: readonly Warning[];
+  readonly failure: { readonly reason: string; readonly detail: string } | null;
+  readonly parts: ReadonlyMap<string, ArrayBuffer>;
+}
+
 /** The state of the fake library. An address such as `?books=alice,quiroga&place=alice:1:200` sets it. */
 class FixtureBackend implements Backend {
   /** Other content for some files of the books. `null` makes a file fail. */
@@ -122,6 +132,13 @@ class FixtureBackend implements Backend {
   readonly #onVideo = new Set<() => void>();
   readonly #onBooks = new Set<(books: readonly string[]) => void>();
   readonly #onOpened = new Set<() => void>();
+  readonly #onConversion = new Set<(conversion: Conversion | null) => void>();
+  #conversion: {
+    readonly about: Conversion;
+    readonly content: ArrayBuffer;
+    readonly resolve: (result: Converted) => void;
+  } | null = null;
+  readonly #conversionParts = new Map<string, ArrayBuffer>();
   readonly #onTracks = new Set<() => void>();
   readonly #onAnalysis = new Map<Subject, (status: AnalysisStatus) => void>();
   /** The player. The tests change its state. */
@@ -216,8 +233,14 @@ class FixtureBackend implements Backend {
     const id = missing ?? "alice";
     if (missing) this.#books.push(missing);
     return Promise.resolve([
-      { name: `${id}.epub`, book: id, new: missing !== undefined, error: null },
-      { name: "notes.txt", book: null, new: false, error: { code: "not-a-book", detail: "" } },
+      { name: `${id}.epub`, book: id, new: missing !== undefined, warnings: [], error: null },
+      {
+        name: "notes.txt",
+        book: null,
+        new: false,
+        warnings: [],
+        error: { code: "not-a-book", detail: "" },
+      },
     ]);
   };
 
@@ -236,7 +259,9 @@ class FixtureBackend implements Backend {
   openedWith: Backend["openedWith"] = () => {
     const book = this.#opened;
     this.#opened = null;
-    return Promise.resolve(book ? { name: book, book, new: false, error: null } : null);
+    return Promise.resolve(
+      book ? { name: book, book, new: false, warnings: [], error: null } : null,
+    );
   };
 
   onBookOpened: Backend["onBookOpened"] = (listener) => {
@@ -578,6 +603,56 @@ class FixtureBackend implements Backend {
   /** Says that another device changed some books. */
   tellBooks(ids: readonly string[]): void {
     for (const listener of this.#onBooks) listener(ids);
+  }
+
+  readonly converterPage = "/converter/index.html";
+
+  conversion = (): Promise<Conversion | null> => Promise.resolve(this.#conversion?.about ?? null);
+
+  onConversionChanged: Backend["onConversionChanged"] = (listener) => {
+    this.#onConversion.add(listener);
+    return Promise.resolve(() => {
+      this.#onConversion.delete(listener);
+    });
+  };
+
+  /** Converts a file as the app does, and gives the parts of the new book. The tests call it. */
+  convertFile(name: string, format: SourceFormat, content: ArrayBuffer): Promise<Converted> {
+    return new Promise((resolve) => {
+      this.#conversion = { about: { job: Date.now(), name, format }, content, resolve };
+      this.#conversionParts.clear();
+      this.#tellConversion();
+    });
+  }
+
+  conversionFile = (): Promise<ArrayBuffer> => {
+    if (!this.#conversion) throw new Error("There is no conversion");
+    return Promise.resolve(this.#conversion.content.slice(0));
+  };
+
+  addConverted: Backend["addConverted"] = (_, name, content) => {
+    this.#conversionParts.set(name, content);
+    return Promise.resolve();
+  };
+
+  endConversion: Backend["endConversion"] = (_, outline, warnings) => {
+    this.#endConversion({ outline, warnings, failure: null });
+    return Promise.resolve();
+  };
+
+  failConversion: Backend["failConversion"] = (_, reason, detail) => {
+    this.#endConversion({ outline: null, warnings: [], failure: { reason, detail } });
+    return Promise.resolve();
+  };
+
+  #endConversion(result: Omit<Converted, "parts">): void {
+    this.#conversion?.resolve({ ...result, parts: new Map(this.#conversionParts) });
+    this.#conversion = null;
+    this.#tellConversion();
+  }
+
+  #tellConversion(): void {
+    for (const listener of this.#onConversion) listener(this.#conversion?.about ?? null);
   }
 
   readSetting = (name: SettingName): Promise<unknown> =>

@@ -43,7 +43,10 @@ export class Notices {
 
   /** @param files - Files that the person added. Only the ones without a new book need a text. */
   explainFiles(files: readonly AddedFile[]): void {
-    for (const { name, error, new: isNew } of files) {
+    for (const { name, error, new: isNew, warnings } of files) {
+      for (const { kind, count } of warnings) this.add(t(`converted.${kind}`, { name, count }));
+      // The person stopped this one, so there is nothing to explain.
+      if (error?.code === "stopped") continue;
       if (error) this.explain(new BackendError(error.code, error.detail), name);
       else if (!isNew) this.add(t("library.alreadyThere", { name }));
     }

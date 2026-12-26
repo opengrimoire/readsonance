@@ -14,8 +14,8 @@ export const en = {
 
   "library.title": "Library",
   "library.add": "Add books",
-  "library.empty": "Drop an EPUB here, or add one from your files.",
-  "library.emptyPhone": "Add an EPUB from your files.",
+  "library.empty": "Drop a book here, or add one from your files.",
+  "library.emptyPhone": "Add a book from your files.",
   "library.thatFile": "that file",
   "library.drop": "Drop to add",
   "library.unknownTitle": "Untitled",
@@ -370,8 +370,20 @@ export const en = {
   "playOn.ownBook": "Use it for this book",
   "playOn.youtube": "Open YouTube on {name}",
 
-  "error.not-a-book": "{name} is not an EPUB that the app can read.",
-  "error.protected": "{name} has DRM. The app opens only files without it.",
+  "converting.name": "Converting {name}",
+  "converting.stop": "Stop the conversion",
+  "converted.lost-pictures": "{name}: pictures that the app could not read: {count}.",
+  "converted.picture-pages": "{name}: pages that stay as a picture: {count}.",
+
+  "error.not-a-book": "The app cannot read {name}. It opens EPUB, PDF, MOBI, AZW3 and FB2 files.",
+  "error.protected":
+    "{name} has DRM, a lock from the store, and the app does not remove it. Some stores also offer the book without DRM: look for that option in your account there.",
+  "error.closed-kindle":
+    "{name} is in a format that only Kindle opens. If the store offers this book without DRM, download it there as EPUB or PDF.",
+  "error.password":
+    "{name} has a password. Save a copy without it in a PDF program, and add the copy.",
+  "error.no-text": "{name} has only pictures of its pages, without text. The app needs the text.",
+  "error.stopped": "The conversion stopped.",
   "error.too-large": "{name} is larger than the app allows.",
   "error.file": "The app cannot read {name}.",
   "error.browser": "The app cannot connect with the browser.",

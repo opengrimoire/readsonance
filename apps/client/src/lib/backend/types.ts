@@ -1,3 +1,4 @@
+import type { FailureReason, Outline, SourceFormat, Warning } from "../../converter/protocol.ts";
 import type { Locator } from "../reader/locator.ts";
 import type { BookChoice, Control, Stage } from "./player.ts";
 import type { BookCharacters, CharacterTrack } from "./characters.ts";
@@ -20,6 +21,10 @@ export interface BookEntry {
 export const ERROR_CODES = [
   "not-a-book",
   "protected",
+  "closed-kindle",
+  "password",
+  "no-text",
+  "stopped",
   "too-large",
   "file",
   "browser",
@@ -50,6 +55,13 @@ export class BackendError extends Error {
   }
 }
 
+/** A file that becomes an EPUB now. */
+export interface Conversion {
+  readonly job: number;
+  readonly name: string;
+  readonly format: SourceFormat;
+}
+
 /** What happened with one file that the person added. */
 export interface AddedFile {
   /** The name of the file. */
@@ -58,6 +70,8 @@ export interface AddedFile {
   readonly book: string | null;
   /** Whether the library did not have the book. */
   readonly new: boolean;
+  /** What the book does not have as the file. */
+  readonly warnings: readonly Warning[];
   readonly error: { readonly code: ErrorCode; readonly detail: string } | null;
 }
 
@@ -258,6 +272,17 @@ export interface Backend {
   openedWith(): Promise<AddedFile | null>;
   /** Tells when the person opened one more file from the system. */
   onBookOpened(listener: () => void): Promise<Unsubscribe>;
+
+  /** The address of the page that converts files, which runs in a frame. */
+  readonly converterPage: string;
+  /** Gives the file that waits for a conversion. */
+  conversion(): Promise<Conversion | null>;
+  onConversionChanged(listener: (conversion: Conversion | null) => void): Promise<Unsubscribe>;
+  /** Starts a conversion again from its first part, and gives the content of the file. */
+  conversionFile(job: number): Promise<ArrayBuffer>;
+  addConverted(job: number, name: string, content: ArrayBuffer): Promise<void>;
+  endConversion(job: number, outline: Outline, warnings: readonly Warning[]): Promise<void>;
+  failConversion(job: number, reason: FailureReason | "stopped", detail: string): Promise<void>;
 
   /**
    * Opens a book, and closes the one before.
