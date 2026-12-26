@@ -12,7 +12,7 @@ Every product and architecture statement, here and in `docs/`, has one of these 
 - **Proposed:** the current recommendation. The maintainer can still reject it, so confirm it before you build something that is hard to undo.
 - **Open:** no choice exists. Ask before you assume one.
 
-Update the label when a decision changes. Keep this file short: it holds durable context, not detailed designs.
+Update the label when a decision changes. Keep this file short: it holds durable context, not detailed designs. `docs/architecture.md` explains how the parts work, `docs/music-data.md` explains the music data, and `docs/dependencies.md` says why each package is here.
 
 ## Purpose
 
