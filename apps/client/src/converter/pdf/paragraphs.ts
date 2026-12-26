@@ -217,7 +217,9 @@ function startsNew(
     return distance > WIDE || isBoldLine(before) !== isBoldLine(line);
   }
   if (isBoldLine(before) !== isBoldLine(line) && (short || distance > 1.1)) return true;
-  // A bold title can fill its line. The text after it starts with a capital letter.
+  // A bold title can fill its line, or come after a full one. The text after it starts with a
+  // capital letter.
+  if (isBoldLine(line) && !isBoldLine(before) && isSentence) return true;
   if (isAllBold && !isBoldLine(line) && !isLowercase && !isSentence) return true;
   if (distance > (isLowercase && !short ? VERY_WIDE : WIDE)) return true;
   const move = line.left - before.left;
