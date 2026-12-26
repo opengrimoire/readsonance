@@ -382,6 +382,8 @@ async function main(): Promise<void> {
   // The emulator is slow when it starts. Without this, the system covers the app to say that some
   // other app does not answer.
   shell("settings put global hide_error_dialogs 1");
+  // Without this, a notification of the system can cover a button and take the touch.
+  shell("settings put global heads_up_notifications_enabled 0");
   adb("install", "-r", file);
   shell(`pm clear ${APP}`);
   copyFiles();
