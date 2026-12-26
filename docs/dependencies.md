@@ -69,4 +69,6 @@ The app downloads each model on first use and checks its size and hash, which ar
 
 ## Advisories that are ignored
 
-None.
+| Advisory | Package | Why |
+| --- | --- | --- |
+| GHSA-rr9w-vmjp-9cg9 (2026-12-25) | `pillow`, only in the lab | A division in its `ImageMath` module can crash, and no version has a fix. `weasyprint` needs the package, but neither it nor the lab uses that module. The check ends the exception when a fix exists. |

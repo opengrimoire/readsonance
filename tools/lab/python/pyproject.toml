@@ -21,6 +21,11 @@ no-build = true
 package = false
 exclude-newer = "3 days"
 
+[tool.uv.audit]
+# 2026-12-25: a division in ImageMath of Pillow can crash. WeasyPrint needs Pillow, but neither it nor
+# the lab uses ImageMath. The lab never ships.
+ignore-until-fixed = ["GHSA-rr9w-vmjp-9cg9"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"

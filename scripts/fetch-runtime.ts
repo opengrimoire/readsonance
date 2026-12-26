@@ -20,11 +20,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { setTimeout } from "node:timers/promises";
 
 const VERSION = "1.32.0";
 const RELEASES = `https://github.com/microsoft/onnxruntime/releases/download/v${VERSION}`;
 const SOURCE = `https://raw.githubusercontent.com/microsoft/onnxruntime/v${VERSION}`;
 const MAVEN = "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android";
+/** How long to wait after each failure of a server, in milliseconds. */
+const PAUSES = [2_000, 10_000, 30_000];
 
 const app = resolve(import.meta.dirname, "../apps/client/src-tauri");
 const androidFiles = join(app, "gen/android/app/src/main");
@@ -103,9 +106,23 @@ const RUNTIMES: Readonly<Record<string, Runtime>> = {
   },
 };
 
+/** Asks a server for a file. A server can fail for a moment, so it asks again after a pause. */
+async function ask(address: string): Promise<Response> {
+  for (const pause of PAUSES) {
+    const answer = await fetch(address).catch((error: unknown) => {
+      console.warn(`${address} did not answer: ${String(error)}`);
+      return null;
+    });
+    if (answer && answer.status < 500) return answer;
+    if (answer) console.warn(`${address} answered with ${String(answer.status)}`);
+    await setTimeout(pause);
+  }
+  return fetch(address);
+}
+
 /** Downloads a file and checks its hash. */
 async function download({ address, sha256 }: Download): Promise<Buffer> {
-  const answer = await fetch(address);
+  const answer = await ask(address);
   if (!answer.ok) throw new Error(`${address} answered with ${String(answer.status)}`);
   const content = Buffer.from(await answer.arrayBuffer());
   const digest = createHash("sha256").update(content).digest("hex");
