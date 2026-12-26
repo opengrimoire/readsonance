@@ -21,6 +21,7 @@
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/cli": "^2.13.1",
     "axe-core": "^4.14.1",
+    "pdfjs-dist": "^6.5.438",
     "svelte": "^5.63.0",
     "svelte-check": "^4.8.2",
     "typescript": "~6.0.3",

@@ -8,3 +8,7 @@ minimumReleaseAge: 4320
 strictDepBuilds: true
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
+
+# PDF.js uses it only outside a browser, and it is a large program without its source.
+ignoredOptionalDependencies:
+  - "@napi-rs/canvas"
