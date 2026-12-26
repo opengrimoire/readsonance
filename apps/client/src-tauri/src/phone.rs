@@ -6,6 +6,7 @@ use std::fs::File;
 use std::io;
 use std::os::fd::{FromRawFd, RawFd};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use readsonance_library::Library;
 use readsonance_music::storage::{Entries, Entry, Kind, Storage, set_storage};
@@ -16,6 +17,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{AppHandle, Manager, State, Wry};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use crate::controls::{Controls, Event};
 use crate::error::{AppError, ErrorCode};
@@ -26,13 +28,21 @@ const CLASS: &str = "PhonePlugin";
 
 /// The way to the code of Android.
 #[derive(Clone)]
-pub struct Phone(PluginHandle<Wry>);
+pub struct Phone {
+    plugin: PluginHandle<Wry>,
+    /// Held while the access to a new folder is not in the library yet, so that a scan does not give
+    /// it back.
+    choosing: Arc<Mutex<()>>,
+}
 
 /// Starts the other half. From then on, the music comes from the folders of the system.
 pub fn plugin() -> TauriPlugin<Wry> {
     Builder::new("phone")
         .setup(|tauri, api| {
-            let phone = Phone(api.register_android_plugin(PACKAGE, CLASS)?);
+            let phone = Phone {
+                plugin: api.register_android_plugin(PACKAGE, CLASS)?,
+                choosing: Arc::default(),
+            };
             set_storage(phone.clone());
             tauri.manage(phone);
             Ok(())
@@ -78,7 +88,7 @@ impl Phone {
         command: &str,
         values: impl Serialize,
     ) -> io::Result<Answer> {
-        let answer = self.0.run_mobile_plugin(command, values);
+        let answer = self.plugin.run_mobile_plugin(command, values);
         answer.map_err(io::Error::other)
     }
 
@@ -87,8 +97,13 @@ impl Phone {
         command: &str,
         values: impl Serialize,
     ) -> Result<Answer, AppError> {
-        let answer = self.0.run_mobile_plugin_async(command, values).await;
+        let answer = self.plugin.run_mobile_plugin_async(command, values).await;
         answer.map_err(|error| AppError::new(ErrorCode::Internal, error))
+    }
+
+    /// Announces a new folder. The result must live until the library has it.
+    pub async fn choose(&self) -> OwnedMutexGuard<()> {
+        Arc::clone(&self.choosing).lock_owned().await
     }
 
     /// Asks for a folder with the window of the system. The app can read it from then on.
@@ -110,12 +125,16 @@ impl Phone {
         Ok(picked.path)
     }
 
-    /// Gives back the access to the folders that the library does not use.
+    /// Gives back the access to the folders that the library does not use. It waits for the next scan
+    /// when the person chooses one now.
     pub async fn keep_folders(&self, library: &Library) -> Result<(), AppError> {
         #[derive(Serialize)]
         struct Folders {
             paths: Vec<PathBuf>,
         }
+        let Ok(_kept) = self.choosing.try_lock() else {
+            return Ok(());
+        };
         let folders = library.music_folders().await?;
         let paths = folders.into_iter().map(|folder| folder.path).collect();
         let _: Done = self.call("keepFolders", Folders { paths }).await?;
@@ -135,7 +154,7 @@ impl Phone {
             opened: Opened,
         }
         let answer = self
-            .0
+            .plugin
             .run_mobile_plugin_async("openDocument", Document { address });
         let Named { name, opened } = answer
             .await

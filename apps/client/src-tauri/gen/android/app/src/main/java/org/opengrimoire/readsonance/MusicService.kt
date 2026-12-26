@@ -67,6 +67,8 @@ class MusicService : Service() {
         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
         .build(),
     )
+    // A track can start during a call. The system then says when the call ends.
+    .setAcceptsDelayedFocusGain(true)
     .setOnAudioFocusChangeListener(::soundChanged, Handler(Looper.getMainLooper()))
     .build()
 
@@ -144,7 +146,7 @@ class MusicService : Service() {
           PlaybackState.ACTION_PLAY or
             PlaybackState.ACTION_PAUSE or
             PlaybackState.ACTION_PLAY_PAUSE or
-            PlaybackState.ACTION_SKIP_TO_NEXT,
+            if (canSkip(music)) PlaybackState.ACTION_SKIP_TO_NEXT else 0,
         )
         .setState(
           if (isPaused) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING,
@@ -183,6 +185,10 @@ class MusicService : Service() {
     } else {
       button(MusicEvent.PAUSE, R.drawable.ic_pause, R.string.pause)
     }
+    val buttons = listOfNotNull(
+      toggle,
+      if (canSkip(music)) button(MusicEvent.NEXT, R.drawable.ic_next, R.string.next) else null,
+    )
     return Notification.Builder(this, CHANNEL)
       .setSmallIcon(R.drawable.ic_notification)
       .setContentTitle(titleOf(music))
@@ -192,12 +198,11 @@ class MusicService : Service() {
       .setVisibility(Notification.VISIBILITY_PUBLIC)
       .setShowWhen(false)
       .setOngoing(true)
-      .addAction(toggle)
-      .addAction(button(MusicEvent.NEXT, R.drawable.ic_next, R.string.next))
+      .setActions(*buttons.toTypedArray())
       .setStyle(
         Notification.MediaStyle()
           .setMediaSession(session.sessionToken)
-          .setShowActionsInCompactView(0, 1),
+          .setShowActionsInCompactView(*buttons.indices.toList().toIntArray()),
       )
       .build()
   }
@@ -212,13 +217,18 @@ class MusicService : Service() {
     ).build()
   }
 
+  /** A silence has no track to skip. */
+  private fun canSkip(music: ShownMusic): Boolean = music.state != ShownMusic.State.SILENT
+
   private fun titleOf(music: ShownMusic): String = music.title ?: getString(R.string.app_name)
 
   private fun takeSound() {
     if (hasSound) return
-    hasSound = audio.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-    // There is a phone call, for example.
-    if (!hasSound) tell(MusicEvent.SOUND_LOST)
+    when (audio.requestAudioFocus(request)) {
+      AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> hasSound = true
+      AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> tell(MusicEvent.SOUND_AWAY)
+      else -> tell(MusicEvent.SOUND_LOST)
+    }
   }
 
   private fun leaveSound() {
@@ -261,6 +271,19 @@ class MusicService : Service() {
     internal fun show(context: Context, music: ShownMusic) {
       shown = music
       running?.show(music) ?: context.startService(Intent(context, MusicService::class.java))
+    }
+
+    /**
+     * Shows the music again when the app is on the screen. The system refuses to start the service in
+     * the background.
+     */
+    internal fun showAgain(context: Context) {
+      val music = shown ?: return
+      try {
+        show(context, music)
+      } catch (error: IllegalStateException) {
+        Log.w(TAG, "The system does not show the music", error)
+      }
     }
 
     /** Removes the music from the system. */

@@ -278,6 +278,23 @@ async function goBack(): Promise<void> {
   takePicture("again");
 }
 
+/** What the system says about the app, and the files where it goes. */
+const SERVICES = {
+  media_session: "media-session.txt",
+  audio: "audio.txt",
+  [`activity services ${APP}`]: "services.txt",
+  [`meminfo ${APP}`]: "memory.txt",
+};
+
+/** Keeps something that helps to understand a failure. It never hides that failure. */
+function note(what: string, keep: () => void): void {
+  try {
+    keep();
+  } catch (error) {
+    console.error(`This cannot be kept: ${what}`, error);
+  }
+}
+
 async function main(): Promise<void> {
   const file = process.argv[2];
   if (file === undefined) throw new Error("Give the path of the package");
@@ -295,22 +312,26 @@ async function main(): Promise<void> {
       await step();
     }
   } catch (error) {
-    takePicture("failed");
-    writeFileSync(
-      join(output, "screen.txt"),
-      readScreen()
-        .map(({ text, x, y }) => `${String(x)},${String(y)} ${text}`)
-        .join("\n"),
-    );
+    note("the picture", () => {
+      takePicture("failed");
+    });
+    note("the texts of the screen", () => {
+      writeFileSync(
+        join(output, "screen.txt"),
+        readScreen()
+          .map(({ text, x, y }) => `${String(x)},${String(y)} ${text}`)
+          .join("\n"),
+      );
+    });
     throw error;
   } finally {
-    writeFileSync(join(output, "log.txt"), adb("logcat", "-d"));
-    for (const service of ["media_session", "audio", "activity services", "meminfo"]) {
-      const of = service === "meminfo" || service === "activity services" ? ` ${APP}` : "";
-      writeFileSync(
-        join(output, `${service.replace(" ", "-")}.txt`),
-        shell(`dumpsys ${service}${of}`),
-      );
+    note("the log", () => {
+      writeFileSync(join(output, "log.txt"), adb("logcat", "-d"));
+    });
+    for (const [service, name] of Object.entries(SERVICES)) {
+      note(name, () => {
+        writeFileSync(join(output, name), shell(`dumpsys ${service}`));
+      });
     }
   }
 }

@@ -120,7 +120,8 @@ async function main(): Promise<void> {
   const { output, noticesOutput, library, notices } = runtime;
   // Holds the hash of the archive that the files come from.
   const stamp = join(noticesOutput, "archive.sha256");
-  if (existsSync(stamp) && readFileSync(stamp, "utf8") === runtime.sha256) return;
+  const isThere = [stamp, join(output, basename(library))].every((file) => existsSync(file));
+  if (isThere && readFileSync(stamp, "utf8") === runtime.sha256) return;
 
   const archive = await download(runtime);
   const folder = mkdtempSync(join(tmpdir(), "readsonance-runtime-"));

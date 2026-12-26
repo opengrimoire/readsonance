@@ -142,6 +142,11 @@ const fn playing(view: &StageView) -> Option<Now> {
     match view.player.status {
         Status::Playing(_) | Status::Planned(_) => Some(Now::Playing),
         Status::Paused(_) => Some(Now::Paused),
+        // The person reads on the other device and can go on at any moment. The service must live until
+        // then, because Android does not start a new one while this phone is in a pocket.
+        Status::Waiting {
+            silence: Silence::Idle,
+        } if matches!(view.place, Place::Serving { .. }) => Some(Now::Silent),
         Status::Waiting {
             silence: Silence::Idle,
         }
@@ -272,7 +277,7 @@ mod tests {
                 Some(Press::Music(false))
             );
         }
-        // A call in a silence changes nothing, because it ends.
+        // A call in a silence changes nothing. A track that starts before its end gets the event again.
         let mut controls = Controls::default();
         assert_eq!(controls.hear(Event::SoundAway, &silent("no-fit")), None);
     }
@@ -308,5 +313,21 @@ mod tests {
         };
         assert_eq!(controls.show(&there), None);
         assert_eq!(controls.hear(Event::Unplugged, &there), None);
+    }
+
+    #[test]
+    fn a_phone_that_plays_for_another_device_stays_ready_when_the_person_rests() {
+        let serving = StageView {
+            place: Place::Serving {
+                device: "0123456789abcdef0123456789abcdef"
+                    .to_owned()
+                    .try_into()
+                    .unwrap(),
+                is_connected: true,
+            },
+            ..silent("idle")
+        };
+        let quiet = Some((Now::Silent, Focus::Keep));
+        assert_eq!(shown(&mut Controls::default(), &serving), quiet);
     }
 }

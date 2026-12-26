@@ -37,6 +37,11 @@ class MainActivity : TauriActivity() {
     discovery.acquire()
   }
 
+  override fun onResume() {
+    super.onResume()
+    MusicService.showAgain(applicationContext)
+  }
+
   override fun onStop() {
     discovery.release()
     super.onStop()
@@ -45,7 +50,7 @@ class MainActivity : TauriActivity() {
   override fun onDestroy() {
     super.onDestroy()
     // The Rust code starts only once in a process, so a new screen needs a new process.
-    if (!isChangingConfigurations) Process.killProcess(Process.myPid())
+    Process.killProcess(Process.myPid())
   }
 
   override fun onWebViewCreate(webView: WebView) {

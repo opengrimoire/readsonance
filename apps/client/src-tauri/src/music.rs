@@ -360,6 +360,8 @@ pub async fn music_overview(app: State<'_, App>) -> Result<MusicOverview, AppErr
 /// Lets the person choose a folder with music. Says whether they chose one.
 #[tauri::command]
 pub async fn choose_music_folder(handle: AppHandle, app: State<'_, App>) -> Result<bool, AppError> {
+    #[cfg(mobile)]
+    let _choosing = crate::phone::phone(&handle).choose().await;
     let Some(folder) = pick_folder(&handle).await? else {
         return Ok(false);
     };
