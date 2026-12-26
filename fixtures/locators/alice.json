@@ -1,0 +1,866 @@
+{
+  "title": "Alice’s Adventures in Wonderland",
+  "authors": [
+    "Lewis Carroll"
+  ],
+  "language": "en",
+  "cover": "OEBPS/cover.png",
+  "sections": [
+    {
+      "path": "OEBPS/text/1.xhtml",
+      "length": 9079,
+      "paragraphs": [
+        {
+          "offset": 0,
+          "context": 2831990349,
+          "start": "Down the Rabbit-Hole"
+        },
+        {
+          "offset": 18,
+          "context": 3503769327,
+          "start": "Alice was beginning to g"
+        },
+        {
+          "offset": 264,
+          "context": 15542209,
+          "start": "So she was considering i"
+        },
+        {
+          "offset": 499,
+          "context": 3516203462,
+          "start": "There was nothing so ver"
+        },
+        {
+          "offset": 1092,
+          "context": 3461845991,
+          "start": "In another moment down w"
+        },
+        {
+          "offset": 1181,
+          "context": 1188025829,
+          "start": "The rabbit-hole went str"
+        },
+        {
+          "offset": 1362,
+          "context": 3499701372,
+          "start": "Either the well was very"
+        },
+        {
+          "offset": 1937,
+          "context": 4033439783,
+          "start": "“Well!” thought Alice to"
+        },
+        {
+          "offset": 2148,
+          "context": 2322868824,
+          "start": "Down, down, down. Would "
+        },
+        {
+          "offset": 2720,
+          "context": 247009021,
+          "start": "Presently she began agai"
+        },
+        {
+          "offset": 3274,
+          "context": 1826016134,
+          "start": "Down, down, down. There "
+        },
+        {
+          "offset": 4064,
+          "context": 4203778520,
+          "start": "Alice was not a bit hurt"
+        },
+        {
+          "offset": 4523,
+          "context": 3909802067,
+          "start": "There were doors all rou"
+        },
+        {
+          "offset": 4707,
+          "context": 2029476915,
+          "start": "Suddenly she came upon a"
+        },
+        {
+          "offset": 5157,
+          "context": 1245199780,
+          "start": "Alice opened the door an"
+        },
+        {
+          "offset": 5742,
+          "context": 3159237513,
+          "start": "There seemed to be no us"
+        },
+        {
+          "offset": 6084,
+          "context": 2090118875,
+          "start": "It was all very well to "
+        },
+        {
+          "offset": 6647,
+          "context": 1540637511,
+          "start": "However, this bottle was"
+        },
+        {
+          "offset": 6863,
+          "context": 2585096438,
+          "start": "“What a curious feeling!"
+        },
+        {
+          "offset": 6929,
+          "context": 3881071407,
+          "start": "And so it was indeed: sh"
+        },
+        {
+          "offset": 7412,
+          "context": 348037744,
+          "start": "After a while, finding t"
+        },
+        {
+          "offset": 7828,
+          "context": 740887871,
+          "start": "“Come, there’s no use in"
+        },
+        {
+          "offset": 8347,
+          "context": 2690201066,
+          "start": "Soon her eye fell on a l"
+        },
+        {
+          "offset": 8673,
+          "context": 1643126522,
+          "start": "She ate a little bit, an"
+        },
+        {
+          "offset": 9034,
+          "context": 2222299038,
+          "start": "So she set to work, and "
+        }
+      ]
+    },
+    {
+      "path": "OEBPS/text/2.xhtml",
+      "length": 8759,
+      "paragraphs": [
+        {
+          "offset": 0,
+          "context": 2096665710,
+          "start": "The Pool of Tears"
+        },
+        {
+          "offset": 14,
+          "context": 3792241203,
+          "start": "“Curiouser and curiouser"
+        },
+        {
+          "offset": 584,
+          "context": 2127246076,
+          "start": "And she went on planning"
+        },
+        {
+          "offset": 752,
+          "context": 3128876184,
+          "start": "Alice’s Right Foot, Esq."
+        },
+        {
+          "offset": 816,
+          "context": 2040966734,
+          "start": "Oh dear, what nonsense I"
+        },
+        {
+          "offset": 847,
+          "context": 1351468105,
+          "start": "Just then her head struc"
+        },
+        {
+          "offset": 993,
+          "context": 4176843348,
+          "start": "Poor Alice! It was as mu"
+        },
+        {
+          "offset": 1151,
+          "context": 429445221,
+          "start": "“You ought to be ashamed"
+        },
+        {
+          "offset": 1410,
+          "context": 1839188291,
+          "start": "After a time she heard a"
+        },
+        {
+          "offset": 1973,
+          "context": 4194321976,
+          "start": "Alice took up the fan an"
+        },
+        {
+          "offset": 2469,
+          "context": 330314778,
+          "start": "“I’m sure I’m not Ada,” "
+        },
+        {
+          "offset": 3222,
+          "context": 792384898,
+          "start": "“How doth the little cro"
+        },
+        {
+          "offset": 3413,
+          "context": 1316658231,
+          "start": "“I’m sure those are not "
+        },
+        {
+          "offset": 4005,
+          "context": 2416876984,
+          "start": "As she said this she loo"
+        },
+        {
+          "offset": 4451,
+          "context": 340848195,
+          "start": "“That was a narrow escap"
+        },
+        {
+          "offset": 4831,
+          "context": 4184022682,
+          "start": "As she said these words "
+        },
+        {
+          "offset": 5354,
+          "context": 1325184058,
+          "start": "“I wish I hadn’t cried s"
+        },
+        {
+          "offset": 5553,
+          "context": 374729066,
+          "start": "Just then she heard some"
+        },
+        {
+          "offset": 5799,
+          "context": 1600095997,
+          "start": "“Would it be of any use,"
+        },
+        {
+          "offset": 6329,
+          "context": 1441451946,
+          "start": "“Perhaps it doesn’t unde"
+        },
+        {
+          "offset": 6792,
+          "context": 1205720006,
+          "start": "“Not like cats!” cried t"
+        },
+        {
+          "offset": 6876,
+          "context": 3556179081,
+          "start": "“Well, perhaps not,” sai"
+        },
+        {
+          "offset": 7406,
+          "context": 479905948,
+          "start": "“We indeed!” cried the M"
+        },
+        {
+          "offset": 7574,
+          "context": 919235510,
+          "start": "“I won’t indeed!” said A"
+        },
+        {
+          "offset": 8215,
+          "context": 1704425155,
+          "start": "So she called softly aft"
+        },
+        {
+          "offset": 8549,
+          "context": 60281749,
+          "start": "It was high time to go, "
+        }
+      ]
+    },
+    {
+      "path": "OEBPS/text/3.xhtml",
+      "length": 10236,
+      "paragraphs": [
+        {
+          "offset": 0,
+          "context": 387908355,
+          "start": "A Mad Tea-Party"
+        },
+        {
+          "offset": 13,
+          "context": 842399189,
+          "start": "There was a table set ou"
+        },
+        {
+          "offset": 318,
+          "context": 226820391,
+          "start": "The table was a large on"
+        },
+        {
+          "offset": 531,
+          "context": 2730741447,
+          "start": "“Have some wine,” the Ma"
+        },
+        {
+          "offset": 582,
+          "context": 2850132350,
+          "start": "Alice looked all round t"
+        },
+        {
+          "offset": 670,
+          "context": 1045196980,
+          "start": "“There isn’t any,” said "
+        },
+        {
+          "offset": 703,
+          "context": 3790753322,
+          "start": "“Then it wasn’t very civ"
+        },
+        {
+          "offset": 758,
+          "context": 1190155086,
+          "start": "“It wasn’t very civil of"
+        },
+        {
+          "offset": 828,
+          "context": 3939579374,
+          "start": "“I didn’t know it was yo"
+        },
+        {
+          "offset": 903,
+          "context": 412313581,
+          "start": "“Your hair wants cutting"
+        },
+        {
+          "offset": 1018,
+          "context": 2015989475,
+          "start": "“You should learn not to"
+        },
+        {
+          "offset": 1100,
+          "context": 3703463577,
+          "start": "The Hatter opened his ey"
+        },
+        {
+          "offset": 1191,
+          "context": 2055410099,
+          "start": "“Come, we shall have som"
+        },
+        {
+          "offset": 1305,
+          "context": 563644694,
+          "start": "“Do you mean that you th"
+        },
+        {
+          "offset": 1372,
+          "context": 517786250,
+          "start": "“Exactly so,” said Alice"
+        },
+        {
+          "offset": 1394,
+          "context": 2227504476,
+          "start": "“Then you should say wha"
+        },
+        {
+          "offset": 1443,
+          "context": 4217902691,
+          "start": "“I do,” Alice hastily re"
+        },
+        {
+          "offset": 1527,
+          "context": 442871530,
+          "start": "“Not the same thing a bi"
+        },
+        {
+          "offset": 1635,
+          "context": 3066416270,
+          "start": "“You might just as well "
+        },
+        {
+          "offset": 1730,
+          "context": 3066416270,
+          "start": "“You might just as well "
+        },
+        {
+          "offset": 1865,
+          "context": 268463250,
+          "start": "“It is the same thing wi"
+        },
+        {
+          "offset": 2050,
+          "context": 1231167667,
+          "start": "The Hatter was the first"
+        },
+        {
+          "offset": 2239,
+          "context": 3931235106,
+          "start": "Alice considered a littl"
+        },
+        {
+          "offset": 2285,
+          "context": 2377214804,
+          "start": "“Two days wrong!” sighed"
+        },
+        {
+          "offset": 2389,
+          "context": 129211518,
+          "start": "“It was the best butter,"
+        },
+        {
+          "offset": 2436,
+          "context": 1900159530,
+          "start": "“Yes, but some crumbs mu"
+        },
+        {
+          "offset": 2537,
+          "context": 2836489425,
+          "start": "The March Hare took the "
+        },
+        {
+          "offset": 2715,
+          "context": 3564204372,
+          "start": "Alice had been looking o"
+        },
+        {
+          "offset": 2853,
+          "context": 1921389646,
+          "start": "“Why should it?” muttere"
+        },
+        {
+          "offset": 2920,
+          "context": 541330311,
+          "start": "“Of course not,” Alice r"
+        },
+        {
+          "offset": 3019,
+          "context": 3106541580,
+          "start": "“Which is just the case "
+        },
+        {
+          "offset": 3062,
+          "context": 1617643204,
+          "start": "Alice felt dreadfully pu"
+        },
+        {
+          "offset": 3222,
+          "context": 3825193846,
+          "start": "“The Dormouse is asleep "
+        },
+        {
+          "offset": 3299,
+          "context": 1710241957,
+          "start": "The Dormouse shook its h"
+        },
+        {
+          "offset": 3416,
+          "context": 383301022,
+          "start": "“Have you guessed the ri"
+        },
+        {
+          "offset": 3479,
+          "context": 1358793840,
+          "start": "“No, I give it up,” Alic"
+        },
+        {
+          "offset": 3525,
+          "context": 3520427964,
+          "start": "“I haven’t the slightest"
+        },
+        {
+          "offset": 3566,
+          "context": 2155986446,
+          "start": "“Nor I,” said the March "
+        },
+        {
+          "offset": 3590,
+          "context": 1151888757,
+          "start": "Alice sighed wearily. “I"
+        },
+        {
+          "offset": 3708,
+          "context": 2297462829,
+          "start": "“If you knew Time as wel"
+        },
+        {
+          "offset": 3789,
+          "context": 1197516530,
+          "start": "“I don’t know what you m"
+        },
+        {
+          "offset": 3823,
+          "context": 3681431458,
+          "start": "“Of course you don’t!” t"
+        },
+        {
+          "offset": 3919,
+          "context": 497071007,
+          "start": "“Perhaps not,” Alice cau"
+        },
+        {
+          "offset": 3996,
+          "context": 3555646338,
+          "start": "“Ah! that accounts for i"
+        },
+        {
+          "offset": 4298,
+          "context": 3720720944,
+          "start": "(“I only wish it was,” t"
+        },
+        {
+          "offset": 4352,
+          "context": 2188689017,
+          "start": "“That would be grand, ce"
+        },
+        {
+          "offset": 4445,
+          "context": 250989196,
+          "start": "“Not at first, perhaps,”"
+        },
+        {
+          "offset": 4530,
+          "context": 3739985495,
+          "start": "“Is that the way you man"
+        },
+        {
+          "offset": 4565,
+          "context": 3598587031,
+          "start": "The Hatter shook his hea"
+        },
+        {
+          "offset": 4767,
+          "context": 2248291977,
+          "start": "‘Twinkle, twinkle, littl"
+        },
+        {
+          "offset": 4818,
+          "context": 3648445335,
+          "start": "You know the song, perha"
+        },
+        {
+          "offset": 4842,
+          "context": 1380825409,
+          "start": "“I’ve heard something li"
+        },
+        {
+          "offset": 4879,
+          "context": 2479532265,
+          "start": "“It goes on, you know,” "
+        },
+        {
+          "offset": 4929,
+          "context": 1874534631,
+          "start": "‘Up above the world you "
+        },
+        {
+          "offset": 4992,
+          "context": 1458670319,
+          "start": "Here the Dormouse shook "
+        },
+        {
+          "offset": 5126,
+          "context": 516090286,
+          "start": "“Well, I’d hardly finish"
+        },
+        {
+          "offset": 5251,
+          "context": 1996806617,
+          "start": "“How dreadfully savage!”"
+        },
+        {
+          "offset": 5288,
+          "context": 1133116355,
+          "start": "“And ever since that,” t"
+        },
+        {
+          "offset": 5384,
+          "context": 207427451,
+          "start": "A bright idea came into "
+        },
+        {
+          "offset": 5471,
+          "context": 689150991,
+          "start": "“Yes, that’s it,” said t"
+        },
+        {
+          "offset": 5573,
+          "context": 1823248426,
+          "start": "“Then you keep moving ro"
+        },
+        {
+          "offset": 5617,
+          "context": 1284747535,
+          "start": "“Exactly so,” said the H"
+        },
+        {
+          "offset": 5666,
+          "context": 1341254514,
+          "start": "“But what happens when y"
+        },
+        {
+          "offset": 5732,
+          "context": 3888176162,
+          "start": "“Suppose we change the s"
+        },
+        {
+          "offset": 5847,
+          "context": 4043750863,
+          "start": "“I’m afraid I don’t know"
+        },
+        {
+          "offset": 5909,
+          "context": 1793787563,
+          "start": "“Then the Dormouse shall"
+        },
+        {
+          "offset": 5998,
+          "context": 3301386409,
+          "start": "The Dormouse slowly open"
+        },
+        {
+          "offset": 6111,
+          "context": 1967110771,
+          "start": "“Tell us a story!” said "
+        },
+        {
+          "offset": 6143,
+          "context": 850447717,
+          "start": "“Yes, please do!” pleade"
+        },
+        {
+          "offset": 6171,
+          "context": 2255780257,
+          "start": "“And be quick about it,”"
+        },
+        {
+          "offset": 6244,
+          "context": 397504526,
+          "start": "“Once upon a time there "
+        },
+        {
+          "offset": 6389,
+          "context": 1677879073,
+          "start": "“What did they live on?”"
+        },
+        {
+          "offset": 6477,
+          "context": 3918265425,
+          "start": "“They lived on treacle,”"
+        },
+        {
+          "offset": 6540,
+          "context": 1861966365,
+          "start": "“They couldn’t have done"
+        },
+        {
+          "offset": 6615,
+          "context": 3594879403,
+          "start": "“So they were,” said the"
+        },
+        {
+          "offset": 6654,
+          "context": 2237947333,
+          "start": "Alice tried to fancy to "
+        },
+        {
+          "offset": 6799,
+          "context": 3522140898,
+          "start": "“Take some more tea,” th"
+        },
+        {
+          "offset": 6855,
+          "context": 2520695826,
+          "start": "“I’ve had nothing yet,” "
+        },
+        {
+          "offset": 6923,
+          "context": 3354288559,
+          "start": "“You mean you can’t take"
+        },
+        {
+          "offset": 6999,
+          "context": 331239899,
+          "start": "“Nobody asked your opini"
+        },
+        {
+          "offset": 7034,
+          "context": 2008985513,
+          "start": "“Who’s making personal r"
+        },
+        {
+          "offset": 7093,
+          "context": 3850587695,
+          "start": "Alice did not quite know"
+        },
+        {
+          "offset": 7261,
+          "context": 114576213,
+          "start": "The Dormouse again took "
+        },
+        {
+          "offset": 7341,
+          "context": 2669070758,
+          "start": "“There’s no such thing!”"
+        },
+        {
+          "offset": 7517,
+          "context": 3411101562,
+          "start": "“No, please go on!” Alic"
+        },
+        {
+          "offset": 7598,
+          "context": 217761806,
+          "start": "“One, indeed!” said the "
+        },
+        {
+          "offset": 7726,
+          "context": 3768554896,
+          "start": "“What did they draw?” sa"
+        },
+        {
+          "offset": 7780,
+          "context": 2245944410,
+          "start": "“Treacle,” said the Dorm"
+        },
+        {
+          "offset": 7838,
+          "context": 404866344,
+          "start": "“I want a clean cup,” in"
+        },
+        {
+          "offset": 7901,
+          "context": 713557298,
+          "start": "He moved on as he spoke,"
+        },
+        {
+          "offset": 8181,
+          "context": 4270861026,
+          "start": "Alice did not wish to of"
+        },
+        {
+          "offset": 8299,
+          "context": 4163513295,
+          "start": "“You can draw water out "
+        },
+        {
+          "offset": 8411,
+          "context": 1655315135,
+          "start": "“But they were in the we"
+        },
+        {
+          "offset": 8491,
+          "context": 2540865457,
+          "start": "“Of course they were,” s"
+        },
+        {
+          "offset": 8536,
+          "context": 392060576,
+          "start": "This answer so confused "
+        },
+        {
+          "offset": 8624,
+          "context": 1192255231,
+          "start": "“They were learning to d"
+        },
+        {
+          "offset": 8777,
+          "context": 3379409155,
+          "start": "“Why with an M?” said Al"
+        },
+        {
+          "offset": 8800,
+          "context": 2697959982,
+          "start": "“Why not?” said the Marc"
+        },
+        {
+          "offset": 8826,
+          "context": 1114941465,
+          "start": "Alice was silent."
+        },
+        {
+          "offset": 8841,
+          "context": 3803785105,
+          "start": "The Dormouse had closed "
+        },
+        {
+          "offset": 9131,
+          "context": 277354488,
+          "start": "“Really, now you ask me,"
+        },
+        {
+          "offset": 9193,
+          "context": 1490297595,
+          "start": "“Then you shouldn’t talk"
+        },
+        {
+          "offset": 9230,
+          "context": 2290812867,
+          "start": "This piece of rudeness w"
+        },
+        {
+          "offset": 9525,
+          "context": 908538757,
+          "start": "“At any rate I’ll never "
+        },
+        {
+          "offset": 9648,
+          "context": 3869236845,
+          "start": "Just as she said this, s"
+        },
+        {
+          "offset": 9821,
+          "context": 1871490024,
+          "start": "Once more she found hers"
+        }
+      ]
+    }
+  ],
+  "chapters": [
+    {
+      "title": "Down the Rabbit-Hole",
+      "depth": 0,
+      "start": {
+        "section": 0,
+        "offset": 0,
+        "context": 2831990349
+      }
+    },
+    {
+      "title": "The Pool of Tears",
+      "depth": 0,
+      "start": {
+        "section": 1,
+        "offset": 0,
+        "context": 2096665710
+      }
+    },
+    {
+      "title": "A Mad Tea-Party",
+      "depth": 0,
+      "start": {
+        "section": 2,
+        "offset": 0,
+        "context": 387908355
+      }
+    }
+  ],
+  "found": [
+    {
+      "start": {
+        "section": 1,
+        "offset": 5041,
+        "context": 2824595463
+      },
+      "length": 3,
+      "before": " by railway,” she said to herself. (Alice had been to the se",
+      "text": "asi",
+      "after": "de once in her life, and had come to the general conclusion,"
+    },
+    {
+      "start": {
+        "section": 2,
+        "offset": 2187,
+        "context": 90918817
+      },
+      "length": 3,
+      "before": "taken his watch out of his pocket, and was looking at it une",
+      "text": "asi",
+      "after": "ly, shaking it every now and then, and holding it to his"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+packages:
+  - apps/*
+  - extensions/*
+
+# Package protections. Do not weaken them without the approval of the maintainer.
+ignoreScripts: true
+minimumReleaseAge: 4320
+strictDepBuilds: true
+blockExoticSubdeps: true
+trustPolicy: no-downgrade
+
+# PDF.js uses it only outside a browser, and it is a large program without its source.
+ignoredOptionalDependencies:
+  - "@napi-rs/canvas"

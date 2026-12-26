@@ -1,0 +1,105 @@
+{
+  "title": "<img src=x onerror=\"parent.hacked = 'title'\"> A hostile book",
+  "authors": [
+    "<script>parent.hacked = 'author'</script>"
+  ],
+  "language": "en",
+  "cover": null,
+  "sections": [
+    {
+      "path": "OEBPS/scripts.xhtml",
+      "length": 80,
+      "paragraphs": [
+        {
+          "offset": 0,
+          "context": 1080236573,
+          "start": "Scripts"
+        },
+        {
+          "offset": 7,
+          "context": 1879562835,
+          "start": "This text is safe to rea"
+        },
+        {
+          "offset": 28,
+          "context": 2961040475,
+          "start": "A script as a link"
+        },
+        {
+          "offset": 42,
+          "context": 429435003,
+          "start": "A link that replaces the"
+        },
+        {
+          "offset": 65,
+          "context": 1891867705,
+          "start": "More"
+        },
+        {
+          "offset": 69,
+          "context": 1891867705,
+          "start": "Hidden part."
+        }
+      ]
+    },
+    {
+      "path": "OEBPS/remote.xhtml",
+      "length": 66,
+      "paragraphs": [
+        {
+          "offset": 0,
+          "context": 2224046850,
+          "start": "Remote files"
+        },
+        {
+          "offset": 11,
+          "context": 2605543578,
+          "start": "A book must not say to a"
+        },
+        {
+          "offset": 55,
+          "context": 503253445,
+          "start": "Send"
+        },
+        {
+          "offset": 59,
+          "context": 503253445,
+          "start": "The end."
+        }
+      ]
+    },
+    {
+      "path": "OEBPS/page.html",
+      "length": 29,
+      "paragraphs": [
+        {
+          "offset": 0,
+          "context": 1267751684,
+          "start": "Old HTML"
+        },
+        {
+          "offset": 7,
+          "context": 1267751684,
+          "start": "This section is not XHTM"
+        }
+      ]
+    },
+    {
+      "path": "OEBPS/picture.svg",
+      "length": 0,
+      "paragraphs": []
+    }
+  ],
+  "chapters": [
+    {
+      "title": "<img src=x onerror=\"parent.hacked = 'contents'\"> Scripts",
+      "depth": 0,
+      "start": {
+        "section": 0,
+        "offset": 0,
+        "context": 1080236573
+      }
+    }
+  ],
+  "found": []
+}

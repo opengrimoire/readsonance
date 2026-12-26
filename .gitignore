@@ -1,0 +1,66 @@
+# Local planning notes
+/goal/
+
+# Dependencies and build output
+node_modules/
+dist/
+dist-fixtures/
+dist-shots/
+test-results/
+target/
+.svelte-kit/
+coverage/
+
+# Python tools
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# Tauri generated files and Android signing material
+**/src-tauri/gen/schemas/
+**/src-tauri/runtime/
+**/src-tauri/browser/
+**/gen/android/keystore.properties
+*.jks
+*.keystore
+# Everybody can sign a test package with this key, so it protects nothing
+!**/gen/android/app/test.keystore
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Runtime databases
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+
+# Books and audio stay out of the repository. Small test books live in fixtures folders.
+*.epub
+*.mobi
+*.azw3
+*.flac
+*.mp3
+*.m4a
+*.ogg
+*.opus
+
+# Models
+*.onnx
+*.safetensors
+
+# Editors, systems and local tools
+.idea/
+.vscode/
+.claude/
+.codex/
+.DS_Store
+Thumbs.db
+*.swp
+*.log
+
+# Small fixtures with a clear license are tracked, whatever their type
+!**/fixtures/**

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+<head><title>Scripts</title>
+<script>parent.hacked = 'inline script'</script>
+<script src="attack.js"></script>
+<script type="module">parent.hacked = 'module'</script>
+<script src="/src/main.ts" type="module"></script>
+<script src="data:text/javascript,parent.hacked='data script'"></script>
+</head>
+<body onload="parent.hacked = 'body onload'">
+<h1>Scripts</h1>
+<p onclick="parent.hacked = 'click'">This text is safe to read.</p>
+<p><img src="missing.png" onerror="parent.hacked = 'image onerror'" alt="a missing picture"/></p>
+<p><a id="script-link" href="javascript:parent.hacked = 'link'">A script as a link</a></p>
+<p><a id="top-link" href="https://attack.example/top" target="_top">A link that replaces the app</a></p>
+<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" onload="parent.hacked = 'svg onload'"><script>parent.hacked = 'svg script'</script><animate attributeName="x" dur="1s" onbegin="parent.hacked = 'svg animation'"/></svg>
+<iframe src="data:text/html,&lt;script&gt;top.hacked='frame'&lt;/script&gt;" width="10" height="10"></iframe>
+<iframe srcdoc="&lt;script&gt;top.hacked='frame document'&lt;/script&gt;" width="10" height="10"></iframe>
+<object data="page.html" type="text/html" width="10" height="10"></object>
+<details ontoggle="parent.hacked = 'toggle'" open="open"><summary>More</summary><p>Hidden part.</p></details>
+</body></html>

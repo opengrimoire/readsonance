@@ -1,0 +1,31 @@
+[package]
+name = "readsonance-analysis"
+description = "Analyzes the open book and the music of the person in the background, and gets the models for it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+readsonance-book.workspace = true
+readsonance-director.workspace = true
+readsonance-library.workspace = true
+readsonance-models.workspace = true
+readsonance-music.workspace = true
+readsonance-scenes.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+base64.workspace = true
+rcgen.workspace = true
+sha2.workspace = true
+zip.workspace = true
+
+[lints]
+workspace = true

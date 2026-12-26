@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same drawing in one color, which the system replaces. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1536"
+    android:viewportHeight="1536">
+    <group
+        android:translateX="256"
+        android:translateY="256">
+        <path
+            android:pathData="M512,352C432,288 328,272 216,288v432c112,-16 216,0 296,64 80,-64 184,-80 296,-64V288c-112,-16 -216,0 -296,64ZM512,352v432"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="56"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M308,452v116M392,412v212M632,412v212M716,452v116"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="44"
+            android:strokeLineCap="round" />
+    </group>
+</vector>

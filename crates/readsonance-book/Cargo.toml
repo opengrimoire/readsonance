@@ -1,0 +1,23 @@
+[package]
+name = "readsonance-book"
+description = "Reads an EPUB into sections, paragraphs and locators."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+html5ever.workspace = true
+quick-xml.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

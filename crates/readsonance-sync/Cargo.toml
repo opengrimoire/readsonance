@@ -1,0 +1,37 @@
+[package]
+name = "readsonance-sync"
+description = "Connects the devices of one person on the local network."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+getrandom.workspace = true
+if-addrs.workspace = true
+mdns-sd.workspace = true
+qrcode.workspace = true
+rcgen.workspace = true
+readsonance-book.workspace = true
+readsonance-director.workspace = true
+readsonance-library.workspace = true
+readsonance-music.workspace = true
+readsonance-playback.workspace = true
+readsonance-scenes.workspace = true
+ring.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "net"] }
+tokio-rustls.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "net", "test-util"] }
+zip.workspace = true
+
+[lints]
+workspace = true

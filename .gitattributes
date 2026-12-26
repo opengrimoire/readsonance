@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.png binary
+*.epub binary
+*.pdf binary
+*.wav binary
+*.flac binary
+*.ogg binary
+*.mp3 binary
+**/fixtures/** -text

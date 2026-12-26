@@ -1,0 +1,30 @@
+{
+  "name": "@readsonance/client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "dev": "pnpm run build:converter && vite dev",
+    "build": "vite build && pnpm run build:converter",
+    "build:converter": "vite build --config vite.converter.config.ts",
+    "build:fixtures": "vite build --mode fixtures && pnpm run build:converter --mode fixtures",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "test:reader": "playwright test",
+    "shots": "playwright test --config playwright.shots.config.ts",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@lucide/svelte": "^1.95.0",
+    "@playwright/test": "^1.66.1",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.1",
+    "axe-core": "^4.14.1",
+    "pdfjs-dist": "^6.5.438",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.5"
+  }
+}

@@ -1,0 +1,319 @@
+{
+  "title": "The rules of positions",
+  "authors": [
+    "Readsonance"
+  ],
+  "language": "en",
+  "cover": null,
+  "sections": [
+    {
+      "path": "OEBPS/spaces.xhtml",
+      "length": 356,
+      "paragraphs": [
+        {
+          "offset": 0,
+          "context": 3968903363,
+          "start": "Spaces and joiners"
+        },
+        {
+          "offset": 16,
+          "context": 1293430724,
+          "start": "A hard space, a thin spa"
+        },
+        {
+          "offset": 78,
+          "context": 3160558347,
+          "start": "A softhyphen, a wordjoin"
+        },
+        {
+          "offset": 131,
+          "context": 3963474272,
+          "start": "Entities: &, <, é, 🎵 and"
+        },
+        {
+          "offset": 165,
+          "context": 3111147466,
+          "start": "Outside the first plane:"
+        },
+        {
+          "offset": 218,
+          "context": 280920357,
+          "start": "漢字 and more text after t"
+        },
+        {
+          "offset": 244,
+          "context": 1979602806,
+          "start": "Before and after a scrip"
+        },
+        {
+          "offset": 275,
+          "context": 3028686758,
+          "start": "Hidden text counts, beca"
+        },
+        {
+          "offset": 324,
+          "context": 1050676646,
+          "start": "Counted"
+        },
+        {
+          "offset": 331,
+          "context": 1050676646,
+          "start": "The end of the section i"
+        }
+      ]
+    },
+    {
+      "path": "OEBPS/gone.xhtml",
+      "length": 0,
+      "paragraphs": []
+    },
+    {
+      "path": "OEBPS/broken.xhtml",
+      "length": 122,
+      "paragraphs": [
+        {
+          "offset": 0,
+          "context": 45202575,
+          "start": "Markup that is not valid"
+        },
+        {
+          "offset": 23,
+          "context": 2458788264,
+          "start": "This paragraph has no en"
+        },
+        {
+          "offset": 44,
+          "context": 138254848,
+          "start": "and this one has a wrong"
+        },
+        {
+          "offset": 94,
+          "context": 712366854,
+          "start": "One"
+        },
+        {
+          "offset": 97,
+          "context": 712366854,
+          "start": "Two"
+        },
+        {
+          "offset": 100,
+          "context": 712366854,
+          "start": "A last line & an ampersa"
+        }
+      ]
+    },
+    {
+      "path": "OEBPS/título uno.xhtml",
+      "length": 96,
+      "paragraphs": [
+        {
+          "offset": 0,
+          "context": 2241340873,
+          "start": "¿Dónde está el archivo?"
+        },
+        {
+          "offset": 20,
+          "context": 3077945179,
+          "start": "El nombre tiene un acent"
+        },
+        {
+          "offset": 81,
+          "context": 2312743549,
+          "start": "—Aquí —dijo ella."
+        }
+      ]
+    },
+    {
+      "path": "OEBPS/picture.svg",
+      "length": 0,
+      "paragraphs": []
+    },
+    {
+      "path": "OEBPS/blocks.xhtml",
+      "length": 235,
+      "paragraphs": [
+        {
+          "offset": 0,
+          "context": 108783927,
+          "start": "Text directly in the bod"
+        },
+        {
+          "offset": 22,
+          "context": 3201484938,
+          "start": "Blocks"
+        },
+        {
+          "offset": 28,
+          "context": 4267539582,
+          "start": "Text in a block"
+        },
+        {
+          "offset": 40,
+          "context": 1638672397,
+          "start": "with a block inside"
+        },
+        {
+          "offset": 56,
+          "context": 1257064430,
+          "start": "and text after it."
+        },
+        {
+          "offset": 71,
+          "context": 3431477642,
+          "start": "One line another line"
+        },
+        {
+          "offset": 89,
+          "context": 930410533,
+          "start": "and a new paragraph afte"
+        },
+        {
+          "offset": 120,
+          "context": 188356206,
+          "start": "Repeated. Repeated. Repe"
+        },
+        {
+          "offset": 192,
+          "context": 546397487,
+          "start": "* * *"
+        },
+        {
+          "offset": 195,
+          "context": 1792543949,
+          "start": "Cell one"
+        },
+        {
+          "offset": 202,
+          "context": 415525887,
+          "start": "Cell two"
+        },
+        {
+          "offset": 209,
+          "context": 4010320687,
+          "start": "First"
+        },
+        {
+          "offset": 214,
+          "context": 4010320687,
+          "start": "Second with nested marks"
+        }
+      ]
+    },
+    {
+      "path": "OEBPS/short.xhtml",
+      "length": 4,
+      "paragraphs": [
+        {
+          "offset": 0,
+          "context": 3590066458,
+          "start": "Fin."
+        }
+      ]
+    },
+    {
+      "path": "OEBPS/spaces.xhtml",
+      "length": 356,
+      "paragraphs": [
+        {
+          "offset": 0,
+          "context": 3968903363,
+          "start": "Spaces and joiners"
+        },
+        {
+          "offset": 16,
+          "context": 1293430724,
+          "start": "A hard space, a thin spa"
+        },
+        {
+          "offset": 78,
+          "context": 3160558347,
+          "start": "A softhyphen, a wordjoin"
+        },
+        {
+          "offset": 131,
+          "context": 3963474272,
+          "start": "Entities: &, <, é, 🎵 and"
+        },
+        {
+          "offset": 165,
+          "context": 3111147466,
+          "start": "Outside the first plane:"
+        },
+        {
+          "offset": 218,
+          "context": 280920357,
+          "start": "漢字 and more text after t"
+        },
+        {
+          "offset": 244,
+          "context": 1979602806,
+          "start": "Before and after a scrip"
+        },
+        {
+          "offset": 275,
+          "context": 3028686758,
+          "start": "Hidden text counts, beca"
+        },
+        {
+          "offset": 324,
+          "context": 1050676646,
+          "start": "Counted"
+        },
+        {
+          "offset": 331,
+          "context": 1050676646,
+          "start": "The end of the section i"
+        }
+      ]
+    }
+  ],
+  "chapters": [
+    {
+      "title": "Spaces",
+      "depth": 0,
+      "start": {
+        "section": 0,
+        "offset": 0,
+        "context": 3968903363
+      }
+    },
+    {
+      "title": "Ruby",
+      "depth": 1,
+      "start": {
+        "section": 0,
+        "offset": 218,
+        "context": 280920357
+      }
+    },
+    {
+      "title": "Broken",
+      "depth": 0,
+      "start": {
+        "section": 2,
+        "offset": 0,
+        "context": 45202575
+      }
+    },
+    {
+      "title": "A name with an accent",
+      "depth": 0,
+      "start": {
+        "section": 3,
+        "offset": 0,
+        "context": 2241340873
+      }
+    },
+    {
+      "title": "Deep inside",
+      "depth": 0,
+      "start": {
+        "section": 5,
+        "offset": 220,
+        "context": 4010320687
+      }
+    }
+  ],
+  "found": []
+}

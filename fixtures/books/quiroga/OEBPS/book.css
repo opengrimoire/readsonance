@@ -1,0 +1,4 @@
+h1 { text-align: center; font-weight: normal; margin: 3em 0 2em; }
+p { margin: 0; text-indent: 1.4em; }
+h1 + p, hr + p { text-indent: 0; }
+hr { border: 0; margin: 1.5em; }

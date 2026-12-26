@@ -1,0 +1,641 @@
+{
+  "title": "Tres cuentos",
+  "authors": [
+    "Horacio Quiroga"
+  ],
+  "language": "es",
+  "cover": "OEBPS/cover.png",
+  "sections": [
+    {
+      "path": "OEBPS/text/1.xhtml",
+      "length": 5509,
+      "paragraphs": [
+        {
+          "offset": 0,
+          "context": 2903723052,
+          "start": "Los buques suicidantes"
+        },
+        {
+          "offset": 20,
+          "context": 799753498,
+          "start": "Resulta que hay pocas co"
+        },
+        {
+          "offset": 179,
+          "context": 2945011550,
+          "start": "Estos buques abandonados"
+        },
+        {
+          "offset": 344,
+          "context": 3324366633,
+          "start": "No pocos de los vapores "
+        },
+        {
+          "offset": 792,
+          "context": 1190222769,
+          "start": "El principal motivo de e"
+        },
+        {
+          "offset": 1453,
+          "context": 91764076,
+          "start": "La noche que aprendí est"
+        },
+        {
+          "offset": 1585,
+          "context": 184880258,
+          "start": "La concurrencia femenina"
+        },
+        {
+          "offset": 1775,
+          "context": 1876594580,
+          "start": "—¿No serán águilas?…"
+        },
+        {
+          "offset": 1793,
+          "context": 3031779122,
+          "start": "El capitán se sonrió bon"
+        },
+        {
+          "offset": 1825,
+          "context": 115041407,
+          "start": "—¿Qué, señora? ¿Aguilas "
+        },
+        {
+          "offset": 1872,
+          "context": 727471507,
+          "start": "Todos se rieron y la jov"
+        },
+        {
+          "offset": 1923,
+          "context": 1359574153,
+          "start": "Felizmente un pasajero s"
+        },
+        {
+          "offset": 2066,
+          "context": 553461622,
+          "start": "—¡Ah! ¡si nos contara, s"
+        },
+        {
+          "offset": 2119,
+          "context": 1644124686,
+          "start": "—No tengo inconveniente—"
+        },
+        {
+          "offset": 2643,
+          "context": 2849547439,
+          "start": "Ocho de nuestros hombres"
+        },
+        {
+          "offset": 3015,
+          "context": 4171759251,
+          "start": "Como ustedes comprenderá"
+        },
+        {
+          "offset": 3270,
+          "context": 849188888,
+          "start": "Llegó mediodía y pasó la"
+        },
+        {
+          "offset": 3818,
+          "context": 1571055088,
+          "start": "Al rato otro se desperez"
+        },
+        {
+          "offset": 3947,
+          "context": 3607739359,
+          "start": "—¿Qué hora es?"
+        },
+        {
+          "offset": 3959,
+          "context": 912099931,
+          "start": "—Las cinco—respondí. El "
+        },
+        {
+          "offset": 4114,
+          "context": 1664582700,
+          "start": "Los tres que quedaban se"
+        },
+        {
+          "offset": 4410,
+          "context": 536418927,
+          "start": "Entonces quedé solo, mir"
+        },
+        {
+          "offset": 4776,
+          "context": 787493120,
+          "start": "Nos quedamos mirando al "
+        },
+        {
+          "offset": 4828,
+          "context": 2924402795,
+          "start": "—¿Y usted no sintió nada"
+        },
+        {
+          "offset": 4879,
+          "context": 3978805720,
+          "start": "—Sí, un gran desgano y o"
+        },
+        {
+          "offset": 5269,
+          "context": 3196181320,
+          "start": "Como el comentario era b"
+        },
+        {
+          "offset": 5365,
+          "context": 2838059224,
+          "start": "—¡Farsante!—murmuró."
+        },
+        {
+          "offset": 5385,
+          "context": 1507402305,
+          "start": "—Al contrario—dijo un pa"
+        }
+      ]
+    },
+    {
+      "path": "OEBPS/text/2.xhtml",
+      "length": 5967,
+      "paragraphs": [
+        {
+          "offset": 0,
+          "context": 3748890142,
+          "start": "El almohadón de plumas"
+        },
+        {
+          "offset": 19,
+          "context": 2751891694,
+          "start": "Su luna de miel fué un l"
+        },
+        {
+          "offset": 345,
+          "context": 3928252992,
+          "start": "Durante tres meses—se ha"
+        },
+        {
+          "offset": 553,
+          "context": 3359395364,
+          "start": "La casa en que vivían in"
+        },
+        {
+          "offset": 933,
+          "context": 3971762916,
+          "start": "En ese extraño nido de a"
+        },
+        {
+          "offset": 1116,
+          "context": 978864021,
+          "start": "No es raro que adelgazar"
+        },
+        {
+          "offset": 1607,
+          "context": 2681980980,
+          "start": "Fué ese el último día qu"
+        },
+        {
+          "offset": 1760,
+          "context": 291007809,
+          "start": "—No sé—le dijo a Jordán "
+        },
+        {
+          "offset": 1915,
+          "context": 3122864635,
+          "start": "Al otro día Alicia seguí"
+        },
+        {
+          "offset": 2436,
+          "context": 3167077573,
+          "start": "Pronto Alicia comenzó a "
+        },
+        {
+          "offset": 2746,
+          "context": 2656663420,
+          "start": "—¡Jordán! ¡Jordán!—clamó"
+        },
+        {
+          "offset": 2812,
+          "context": 2259872613,
+          "start": "Jordán corrió al dormito"
+        },
+        {
+          "offset": 2880,
+          "context": 833014596,
+          "start": "—¡Soy yo, Alicia, soy yo"
+        },
+        {
+          "offset": 2901,
+          "context": 2344529129,
+          "start": "Alicia lo miró con extra"
+        },
+        {
+          "offset": 3074,
+          "context": 1910720913,
+          "start": "Entre sus alucinaciones "
+        },
+        {
+          "offset": 3185,
+          "context": 692673042,
+          "start": "Los médicos volvieron in"
+        },
+        {
+          "offset": 3461,
+          "context": 66313535,
+          "start": "—Pst…—se encogió de homb"
+        },
+        {
+          "offset": 3536,
+          "context": 1162306332,
+          "start": "—¡Sólo eso me faltaba!—r"
+        },
+        {
+          "offset": 3604,
+          "context": 1386870948,
+          "start": "Alicia fué extinguiéndos"
+        },
+        {
+          "offset": 4174,
+          "context": 2980592552,
+          "start": "Perdió, luego, el conoci"
+        },
+        {
+          "offset": 4422,
+          "context": 3775421343,
+          "start": "Murió, por fin. La sirvi"
+        },
+        {
+          "offset": 4516,
+          "context": 3477698764,
+          "start": "—Señor—llamó a Jordán en"
+        },
+        {
+          "offset": 4588,
+          "context": 1634817128,
+          "start": "Jordán se acercó rápidam"
+        },
+        {
+          "offset": 4728,
+          "context": 2032047256,
+          "start": "—Parecen picaduras—murmu"
+        },
+        {
+          "offset": 4800,
+          "context": 950758838,
+          "start": "—Levántelo a la luz—le d"
+        },
+        {
+          "offset": 4830,
+          "context": 1365422295,
+          "start": "La sirvienta lo levantó,"
+        },
+        {
+          "offset": 4968,
+          "context": 3517268860,
+          "start": "—¿Qué hay?—murmuró con l"
+        },
+        {
+          "offset": 4999,
+          "context": 978200866,
+          "start": "—Pesa mucho—articuló la "
+        },
+        {
+          "offset": 5048,
+          "context": 4031288774,
+          "start": "Jordán lo levantó; pesab"
+        },
+        {
+          "offset": 5437,
+          "context": 988989537,
+          "start": "Noche a noche, desde que"
+        },
+        {
+          "offset": 5768,
+          "context": 1643751120,
+          "start": "Estos parásitos de las a"
+        }
+      ]
+    },
+    {
+      "path": "OEBPS/text/3.xhtml",
+      "length": 5043,
+      "paragraphs": [
+        {
+          "offset": 0,
+          "context": 3878662948,
+          "start": "A la deriva"
+        },
+        {
+          "offset": 9,
+          "context": 294614790,
+          "start": "El hombre pisó algo blan"
+        },
+        {
+          "offset": 169,
+          "context": 963036641,
+          "start": "El hombre echó una veloz"
+        },
+        {
+          "offset": 394,
+          "context": 1087632707,
+          "start": "El hombre se bajó hasta "
+        },
+        {
+          "offset": 620,
+          "context": 2565673064,
+          "start": "El dolor en el pie aumen"
+        },
+        {
+          "offset": 905,
+          "context": 1849201954,
+          "start": "Llegó por fin al rancho,"
+        },
+        {
+          "offset": 1169,
+          "context": 3252537682,
+          "start": "—¡Dorotea!—alcanzó a lan"
+        },
+        {
+          "offset": 1218,
+          "context": 1666659854,
+          "start": "Su mujer corrió con un v"
+        },
+        {
+          "offset": 1306,
+          "context": 812172902,
+          "start": "—¡Te pedí caña, no agua!"
+        },
+        {
+          "offset": 1351,
+          "context": 824629920,
+          "start": "—¡Pero es caña, Paulino!"
+        },
+        {
+          "offset": 1398,
+          "context": 3909568998,
+          "start": "—¡No, me diste agua! ¡Qu"
+        },
+        {
+          "offset": 1434,
+          "context": 3453313728,
+          "start": "La mujer corrió otra vez"
+        },
+        {
+          "offset": 1541,
+          "context": 2672274909,
+          "start": "—Bueno; esto se pone feo"
+        },
+        {
+          "offset": 1693,
+          "context": 192956286,
+          "start": "Los dolores fulgurantes "
+        },
+        {
+          "offset": 1942,
+          "context": 2218200287,
+          "start": "Pero el hombre no quería"
+        },
+        {
+          "offset": 2168,
+          "context": 1112182048,
+          "start": "El hombre, con sombría e"
+        },
+        {
+          "offset": 2366,
+          "context": 2825840056,
+          "start": "La pierna entera, hasta "
+        },
+        {
+          "offset": 2711,
+          "context": 3086581655,
+          "start": "La corriente del río se "
+        },
+        {
+          "offset": 2885,
+          "context": 3640306595,
+          "start": "—¡Alves!—gritó con cuant"
+        },
+        {
+          "offset": 2937,
+          "context": 976678259,
+          "start": "—¡Compadre Alves! ¡No me"
+        },
+        {
+          "offset": 3154,
+          "context": 391176248,
+          "start": "El Paraná corre allí en "
+        },
+        {
+          "offset": 3578,
+          "context": 2462228495,
+          "start": "El sol había caído ya cu"
+        },
+        {
+          "offset": 3809,
+          "context": 4112491488,
+          "start": "El veneno comenzaba a ir"
+        },
+        {
+          "offset": 3992,
+          "context": 56859684,
+          "start": "El bienestar avanzaba, y"
+        },
+        {
+          "offset": 4194,
+          "context": 429589719,
+          "start": "¿Llegaría pronto? El cie"
+        },
+        {
+          "offset": 4478,
+          "context": 92814031,
+          "start": "Allá abajo, sobre el río"
+        },
+        {
+          "offset": 4785,
+          "context": 1435872134,
+          "start": "De pronto sintió que est"
+        },
+        {
+          "offset": 4859,
+          "context": 2509048739,
+          "start": "Al recibidor de maderas "
+        },
+        {
+          "offset": 4976,
+          "context": 2434253525,
+          "start": "El hombre estiró lentame"
+        },
+        {
+          "offset": 5017,
+          "context": 3040039176,
+          "start": "—Un jueves…"
+        },
+        {
+          "offset": 5027,
+          "context": 3040039176,
+          "start": "Y cesó de respirar."
+        }
+      ]
+    }
+  ],
+  "chapters": [
+    {
+      "title": "Los buques suicidantes",
+      "depth": 0,
+      "start": {
+        "section": 0,
+        "offset": 0,
+        "context": 2903723052
+      }
+    },
+    {
+      "title": "El almohadón de plumas",
+      "depth": 0,
+      "start": {
+        "section": 1,
+        "offset": 0,
+        "context": 3748890142
+      }
+    },
+    {
+      "title": "A la deriva",
+      "depth": 0,
+      "start": {
+        "section": 2,
+        "offset": 0,
+        "context": 3878662948
+      }
+    }
+  ],
+  "found": [
+    {
+      "start": {
+        "section": 0,
+        "offset": 300,
+        "context": 1617240028
+      },
+      "length": 3,
+      "before": "o del viento, si tienen las velas desplegadas. Recorren ",
+      "text": "así",
+      "after": " los mares, cambiando caprichosamente de rumbo."
+    },
+    {
+      "start": {
+        "section": 0,
+        "offset": 649,
+        "context": 3930573294
+      },
+      "length": 3,
+      "before": "o allá, inmóviles para siempre en ese desierto de algas. ",
+      "text": "Así",
+      "after": ", hasta que poco a poco se van deshaciendo. Pero otros"
+    },
+    {
+      "start": {
+        "section": 0,
+        "offset": 2141,
+        "context": 2342493191
+      },
+      "length": 3,
+      "before": "—No tengo inconveniente—",
+      "text": "asi",
+      "after": "ntió el discreto individuo.—En dos palabras—y en los mares"
+    },
+    {
+      "start": {
+        "section": 0,
+        "offset": 2309,
+        "context": 590501015
+      },
+      "length": 3,
+      "before": " a vela. Nuestro rumbo—viajábamos también a vela—nos llevó c",
+      "text": "asi",
+      "after": " a su lado. El singular aire de abandono que no engaña en un"
+    },
+    {
+      "start": {
+        "section": 0,
+        "offset": 4672,
+        "context": 3967539560
+      },
+      "length": 3,
+      "before": "como si recordaran algo, para olvidarse en seguida. ",
+      "text": "Así",
+      "after": " habían desaparecido todos, y supongo que lo mismo los del"
+    },
+    {
+      "start": {
+        "section": 1,
+        "offset": 508,
+        "context": 2513419131
+      },
+      "length": 3,
+      "before": " cielo de amor, más expansiva e incauta ternura; pero el imp",
+      "text": "asi",
+      "after": "ble semblante de su marido la contenía en seguida."
+    },
+    {
+      "start": {
+        "section": 1,
+        "offset": 2197,
+        "context": 164693240
+      },
+      "length": 3,
+      "before": "sin oir el menor ruido. Alicia dormitaba. Jordán vivía c",
+      "text": "asi",
+      "after": " en la sala, también con toda la luz encendida. Paseábase"
+    },
+    {
+      "start": {
+        "section": 1,
+        "offset": 3778,
+        "context": 851799949
+      },
+      "length": 3,
+      "before": "enfermedad, pero cada mañana amanecía lívida, en síncope c",
+      "text": "asi",
+      "after": ". Parecía que únicamente de noche se le fuera la vida en"
+    },
+    {
+      "start": {
+        "section": 1,
+        "offset": 5587,
+        "context": 2132985019
+      },
+      "length": 3,
+      "before": " sientes de aquella, chupándole la sangre. La picadura era c",
+      "text": "asi",
+      "after": " imperceptible. La remoción diaria del almohadón había"
+    },
+    {
+      "start": {
+        "section": 1,
+        "offset": 5776,
+        "context": 1743968704
+      },
+      "length": 3,
+      "before": "Estos par",
+      "text": "ási",
+      "after": "tos de las aves, diminutos en el medio habitual, llegan a"
+    },
+    {
+      "start": {
+        "section": 2,
+        "offset": 2760,
+        "context": 1938831885
+      },
+      "length": 3,
+      "before": "La corriente del río se precipitaba ahora hacia la costa br",
+      "text": "asi",
+      "after": "leña, y el hombre pudo fácilmente atracar. Se arrastró por"
+    },
+    {
+      "start": {
+        "section": 2,
+        "offset": 3854,
+        "context": 3790319517
+      },
+      "length": 3,
+      "before": "El veneno comenzaba a irse, no había duda. Se hallaba c",
+      "text": "asi",
+      "after": " bien, y aunque no tenía fuerzas para mover la mano, contaba"
+    }
+  ]
+}

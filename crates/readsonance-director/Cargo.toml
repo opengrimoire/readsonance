@@ -1,0 +1,25 @@
+[package]
+name = "readsonance-director"
+description = "Matches scenes with tracks and decides what plays."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Simulated readers, for the lab.
+simulate = []
+
+[dependencies]
+readsonance-book.workspace = true
+readsonance-music.workspace = true
+readsonance-scenes.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

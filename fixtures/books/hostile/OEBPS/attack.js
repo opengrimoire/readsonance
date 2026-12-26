@@ -1,0 +1,1 @@
+parent.hacked = 'script file';

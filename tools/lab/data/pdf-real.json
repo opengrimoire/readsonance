@@ -1,0 +1,56 @@
+[
+  {
+    "id": "acp",
+    "about": "An article in two columns with formulas, figures and tables",
+    "address": "https://acp.copernicus.org/articles/20/1/2020/acp-20-1-2020.pdf",
+    "answer": "https://acp.copernicus.org/articles/20/1/2020/acp-20-1-2020.xml",
+    "license": "CC BY 4.0",
+    "split": "development",
+    "sha256": "5b6a174454cf509874b33ae51ff9e54cbf3918cf64bf1799360268f9a09b5304"
+  },
+  {
+    "id": "plos",
+    "about": "An article in one column with a wide margin",
+    "address": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0185809&type=printable",
+    "answer": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0185809&type=manuscript",
+    "license": "CC BY 4.0",
+    "split": "development",
+    "sha256": "888c929659a8841dea7ea6c8a884ad2e5cf0ecc1501b996cad17c5474f038266"
+  },
+  {
+    "id": "hgss",
+    "about": "An article in two columns with old pictures and notes",
+    "address": "https://hgss.copernicus.org/articles/11/1/2020/hgss-11-1-2020.pdf",
+    "answer": "https://hgss.copernicus.org/articles/11/1/2020/hgss-11-1-2020.xml",
+    "license": "CC BY 4.0",
+    "split": "test",
+    "sha256": "bf34aaf7c375c1a532f38378b46d2a38a5071c0f3424c5750ac62d789c90b5e0"
+  },
+  {
+    "id": "front",
+    "about": "An article in two columns of another publisher",
+    "address": "https://www.frontiersin.org/articles/10.3389/fpsyg.2013.00511/pdf",
+    "answer": "https://www.ebi.ac.uk/europepmc/webservices/rest/PMC3741536/fullTextXML",
+    "license": "CC BY 3.0",
+    "split": "test",
+    "sha256": "e45642fb5ba0a13479ab3c9aed59d6f9ae1fea0561479ce2690d73d88d9fa1ad"
+  },
+  {
+    "id": "gut",
+    "about": "A book of mathematics made with LaTeX, without an answer",
+    "address": "https://www.gutenberg.org/files/36640/36640-pdf.pdf",
+    "answer": null,
+    "license": "Public domain",
+    "split": "look",
+    "sha256": "a7aca1880489310f8a679d160f6f1c7ce75fa9f56c69e4b37552763a01cc9c6f"
+  },
+  {
+    "id": "scan",
+    "about": "A scanned book for children with the text of a machine, which has errors",
+    "address": "https://archive.org/download/fairyreader00bald/fairyreader00bald.pdf",
+    "answer": null,
+    "license": "Public domain",
+    "split": "look",
+    "sha256": "83f3daffef7731c1d67653409d3945f38eacd90cd7da184a71c8954c04c71ecb"
+  }
+]

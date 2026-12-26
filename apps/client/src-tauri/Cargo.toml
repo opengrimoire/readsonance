@@ -1,0 +1,45 @@
+[package]
+name = "readsonance-app"
+description = "The desktop and mobile app."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "readsonance_app"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "readsonance"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+base64.workspace = true
+readsonance-analysis.workspace = true
+readsonance-book.workspace = true
+readsonance-browser.workspace = true
+readsonance-director.workspace = true
+readsonance-library.workspace = true
+readsonance-music.workspace = true
+readsonance-playback.workspace = true
+readsonance-scenes.workspace = true
+readsonance-sync.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri.workspace = true
+tauri-plugin-dialog.workspace = true
+tauri-plugin-opener.workspace = true
+tokio.workspace = true
+url.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk.workspace = true
+
+[lints]
+workspace = true

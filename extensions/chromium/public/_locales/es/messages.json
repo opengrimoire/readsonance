@@ -1,0 +1,12 @@
+{
+  "name": { "message": "Readsonance" },
+  "description": {
+    "message": "Permite que la app Readsonance ponga la música de tu libro en una pestaña de YouTube."
+  },
+  "add": { "message": "Añadir este video a Readsonance" },
+  "added": { "message": "Se añadió a tu música en Readsonance" },
+  "known": { "message": "Este video ya está en Readsonance" },
+  "failed": { "message": "Readsonance no pudo añadir este video" },
+  "noApp": { "message": "Primero abre Readsonance en esta computadora" },
+  "noVideo": { "message": "Abre un video de YouTube, o recarga esta página" }
+}

@@ -1,0 +1,22 @@
+[package]
+name = "readsonance-scenes"
+description = "Splits a book into scenes and tags them from their text."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+readsonance-book.workspace = true
+readsonance-models.workspace = true
+readsonance-music.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+zip.workspace = true
+
+[lints]
+workspace = true

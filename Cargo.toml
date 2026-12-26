@@ -1,0 +1,82 @@
+[workspace]
+resolver = "3"
+members = ["apps/client/src-tauri", "crates/*", "tools/lab"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "AGPL-3.0-only"
+repository = "https://github.com/opengrimoire/readsonance"
+publish = false
+
+[workspace.dependencies]
+readsonance-analysis = { path = "crates/readsonance-analysis" }
+readsonance-book = { path = "crates/readsonance-book" }
+readsonance-browser = { path = "crates/readsonance-browser" }
+readsonance-director = { path = "crates/readsonance-director" }
+readsonance-library = { path = "crates/readsonance-library" }
+readsonance-models = { path = "crates/readsonance-models" }
+readsonance-music = { path = "crates/readsonance-music" }
+readsonance-playback = { path = "crates/readsonance-playback" }
+readsonance-scenes = { path = "crates/readsonance-scenes" }
+readsonance-sync = { path = "crates/readsonance-sync" }
+base64 = "0.23.1"
+getrandom = { version = "0.4.4", features = ["std"] }
+html5ever = "0.40.1"
+if-addrs = "0.15.0"
+libc = "0.2.192"
+mdns-sd = { version = "0.23.1", default-features = false, features = ["async"] }
+ndk = { version = "0.9.0", default-features = false, features = ["api-level-29", "audio"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["api-24", "load-dynamic", "std"] }
+qrcode = { version = "0.15.0", default-features = false }
+quick-xml = { version = "0.43.0", features = ["escape-html"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["ring"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
+ring = "0.17.14"
+rodio = { version = "0.23.0", default-features = false, features = ["playback"] }
+rustfft = "6.4.1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+sqlx = { version = "0.9.1", default-features = false, features = ["macros", "migrate", "runtime-tokio", "sqlite-bundled"] }
+symphonia = { version = "0.6.1", default-features = false, features = ["aac", "aiff", "alac", "flac", "id3v1", "id3v2", "isomp4", "mkv", "mp3", "ogg", "opt-simd", "pcm", "vorbis", "wav"] }
+symphonia-adapter-libopus = "0.3.0"
+tauri = "2.13.1"
+tauri-build = "2.8.1"
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-opener = "2.7.3"
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", default-features = false, features = ["macros", "rt", "sync", "time"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
+tokenizers = { version = "1.0.1", default-features = false, features = ["convert", "normalizers", "regex", "unigram"] }
+unicode-normalization = "0.1.26"
+url = "2.5.9"
+webkit2gtk = { version = "3.1.0", features = ["v2_16"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+panic = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+# Analysis and decoding are too slow to test without optimization.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true

@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- A book cannot reach the network, the app or the files of the app from here. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' blob: converter: http://converter.localhost 'wasm-unsafe-eval'; worker-src blob:; img-src blob: data:; font-src blob: data:"
+    />
+    <title>Converter</title>
+    <script src="converter.js"></script>
+  </head>
+</html>

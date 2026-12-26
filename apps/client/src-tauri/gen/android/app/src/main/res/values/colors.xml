@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="icon_background">#17403C</color>
+    <!-- The surface of the page, so the app starts without a flash. -->
+    <color name="surface">#FDFDFC</color>
+    <bool name="is_light">true</bool>
+</resources>
