@@ -263,10 +263,12 @@ mod tests {
                 },
                 _ => Kind::Folder,
             };
-            let names: &[&str] = match folder.to_str() {
-                Some("/card") => &["open", "shut"],
-                Some("/card/open") => &["song.mp3"],
-                _ => return Err(ErrorKind::PermissionDenied.into()),
+            let names: &[&str] = if folder == Path::new("/card") {
+                &["open", "shut"]
+            } else if folder == Path::new("/card/open") {
+                &["song.mp3"]
+            } else {
+                return Err(ErrorKind::PermissionDenied.into());
             };
             Ok(Box::new(names.iter().map(move |name| {
                 Ok(Entry {
