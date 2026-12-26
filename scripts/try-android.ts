@@ -23,6 +23,9 @@ const CALM_MS = 480_000;
 const CALM_LOAD = 2;
 /** Longer than a phone keeps a sound without a service. */
 const DARK_MS = 15_000;
+/** How long the music can take to start, and how often something is touched that did nothing. */
+const START_MS = 30_000;
+const ATTEMPTS = 3;
 const LARGEST_ANSWER = 64 * 1024 * 1024;
 
 const TRACK = "Quiet village";
@@ -149,6 +152,21 @@ async function tap(text: RegExp, next: RegExp): Promise<void> {
   });
 }
 
+/**
+ * Touches something that a second touch would undo, such as a choice. The texts of the page can
+ * come late, so it looks for the result in another way before it touches again.
+ */
+async function tapOnce(text: RegExp, isDone: () => Promise<boolean>): Promise<void> {
+  for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
+    const { x, y } = await find(text);
+    shell(`input tap ${String(x)} ${String(y)}`);
+    await wait(PAUSE_MS * 2);
+    if (await isDone()) return;
+    console.warn(`Touch ${String(attempt)} of ${String(text)} did nothing.`);
+  }
+  throw new Error(`Touching ${String(text)} did nothing`);
+}
+
 /** The state of the media controls, such as `PLAYING`, when they belong to the app. */
 function mediaState(): string | undefined {
   const sessions = shell("dumpsys media_session");
@@ -268,9 +286,23 @@ async function play(): Promise<void> {
   await tap(/^Characters$/, alice);
   await tap(alice, /^Choose tracks$/);
   await tap(/^Choose tracks$/, new RegExp(`^${TRACK}`));
-  await tap(new RegExp(`^${TRACK}`), listen);
-  await tap(listen, /^Pause$/);
-  await waitForMedia("PLAYING");
+  await tapOnce(new RegExp(`^${TRACK}`), async () => {
+    press("BACK");
+    await find(/^Scenes of the book$/);
+    await tap(/^Characters$/, alice);
+    await tap(alice, /^Choose tracks$/);
+    if (readScreen().some((item) => listen.test(item.text))) return true;
+    await tap(/^Choose tracks$/, new RegExp(`^${TRACK}`));
+    return false;
+  });
+  await tapOnce(listen, async () => {
+    const end = Date.now() + START_MS;
+    while (mediaState() !== "PLAYING") {
+      if (Date.now() > end) return false;
+      await wait(PAUSE_MS);
+    }
+    return true;
+  });
   takePicture("playing");
 }
 
