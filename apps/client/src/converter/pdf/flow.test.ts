@@ -66,6 +66,19 @@ describe("toFlow", () => {
     expect(blocks.map(textOf).join(" ")).toBe(expected);
   });
 
+  it("finds a title in bold without space around it, but not a label before a text", () => {
+    const bold = { size: 9.5, look: { isBold: true } };
+    const page = inventedPage([
+      ...body(100, LINES.slice(0, 3)),
+      ...wordsOfLine({ left: 80, baseline: 136, text: "THE OLD LIGHTHOUSE", ...bold }),
+      ...body(148, LINES.slice(3, 6)),
+      ...wordsOfLine({ left: 80, baseline: 184, text: "A note.", ...bold }),
+      ...body(196, LINES.slice(6)),
+    ]);
+    const headings = toFlow([page]).blocks.filter(({ kind }) => kind === "heading");
+    expect(headings.map(textOf)).toEqual(["THE OLD LIGHTHOUSE"]);
+  });
+
   it("joins a word that the end of a line cuts, and keeps a real hyphen", () => {
     const { blocks } = toFlow([
       inventedPage(
